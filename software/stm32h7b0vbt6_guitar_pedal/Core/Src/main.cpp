@@ -110,6 +110,9 @@ volatile float  prevControlSetting[CONTROL_SETTING_COUNT]	__attribute__ ((sectio
 #define TAP_MAX_INTERVAL_MS 2000u   // 30 BPM; a longer gap starts a new tap sequence
 #define TAP_AVG_INTERVALS   4       // Moving average over the last 4 intervals (= last 5 taps)
 #define TAP_MATCH_BPM_X100  1000u   // A tap within +-10.00 BPM of the current tempo joins the average
+#define RELAY_MUTE_MS       40u     // Output muted this long around a relay switch to hide the click
+#define TREMOLO_DEFAULT_BPM 100.0f  // Used until FS2 has been tapped twice
+#define TREMOLO_EDGE_COEFF  0.0104f // One-pole smoothing on the on/off edges (~2 ms at 48 kHz) to avoid clicks
 
 // ---- USART3 (register level; the HAL UART driver isn't part of this project) ----
 
@@ -265,6 +268,36 @@ static void PrintToggle(int index)
     UART3_Printf("SW%d (%s) = %s\n", index + 1, index == 0 ? "left" : "right", TogglePositionName(toggle[index].stable));
 }
 
+// ---- Tremolo (square wave, 50% duty, one on/off cycle per beat) ----
+
+volatile float tremoloPhaseInc = TREMOLO_DEFAULT_BPM / 60.0f / SAMPLING_FREQUENCY_HZ;  // Cycles per sample
+volatile bool  tremoloResetPhase = false;  // Set on each tap so "on" starts on the beat
+
+static void Tremolo_SetBpmX100(uint32_t bpmX100)
+{
+    tremoloPhaseInc = (bpmX100 / 100.0f) / 60.0f / SAMPLING_FREQUENCY_HZ;
+}
+
+// Called per sample from the audio interrupt
+static float Tremolo_Process(float in)
+{
+    static float phase = 0.0f;
+    static float gain = 1.0f;
+
+    if (tremoloResetPhase) {
+        tremoloResetPhase = false;
+        phase = 0.0f;
+    }
+    phase += tremoloPhaseInc;
+    if (phase >= 1.0f) {
+        phase -= 1.0f;
+    }
+
+    float target = (phase < 0.5f) ? 1.0f : 0.0f;
+    gain += (target - gain) * TREMOLO_EDGE_COEFF;
+    return in * gain;
+}
+
 // ---- Tap tempo (FS2) ----
 
 uint32_t tapLastMs = 0;        // Tick of the previous tap (for the 2 s timeout; DWT wraps every ~15 s)
@@ -339,12 +372,51 @@ static void TapTempo_Tap(uint32_t nowMs, uint32_t edgeCycles)
             sum += tapIntervals[i];
         }
         tapBpmX100 = CyclesToBpmX100((sum + tapIntervalCount / 2) / tapIntervalCount);
+        Tremolo_SetBpmX100(tapBpmX100);
         PrintTapTempo();
     }
 
+    tremoloResetPhase = true;  // Every tap re-aligns the tremolo to the beat
     tapHaveFirst = true;
     tapLastMs = nowMs;
     tapLastCycles = edgeCycles;
+}
+
+// ---- Bypass relay (FS1) ----
+
+volatile bool effectOn = false;   // false = true bypass (relay off), true = audio through codec + MCU
+bool     relayMuted = false;
+uint32_t relayMutedAt = 0;
+
+static void PrintEffectMode(void)
+{
+    if (effectOn) {
+        uint32_t bpmX100 = tapBpmX100 ? tapBpmX100 : (uint32_t) (TREMOLO_DEFAULT_BPM * 100.0f);
+        UART3_Printf("Effect = ON (relay on: tremolo at %lu.%02lu BPM%s)\n", (unsigned long) (bpmX100 / 100),
+                     (unsigned long) (bpmX100 % 100), tapBpmX100 ? "" : ", default");
+    } else {
+        UART3_Write("Effect = BYPASS (relay off: true bypass)\n");
+    }
+}
+
+// Mute the output, switch the relay and LED, and unmute RELAY_MUTE_MS later (see Relay_Update)
+static void Relay_Set(bool on, uint32_t now)
+{
+    HAL_GPIO_WritePin(GPIO_Out_Mute_GPIO_Port, GPIO_Out_Mute_Pin, GPIO_PIN_SET);
+    relayMuted = true;
+    relayMutedAt = now;
+
+    effectOn = on;
+    HAL_GPIO_WritePin(GPIO_Out_Bypass_GPIO_Port, GPIO_Out_Bypass_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
+    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_11, on ? GPIO_PIN_SET : GPIO_PIN_RESET);  // Right LED
+}
+
+static void Relay_Update(uint32_t now)
+{
+    if (relayMuted && (now - relayMutedAt) >= RELAY_MUTE_MS) {
+        HAL_GPIO_WritePin(GPIO_Out_Mute_GPIO_Port, GPIO_Out_Mute_Pin, GPIO_PIN_RESET);
+        relayMuted = false;
+    }
 }
 
 static void PrintStatus(void)
@@ -358,6 +430,7 @@ static void PrintStatus(void)
     PrintToggle(0);
     PrintToggle(1);
     PrintTapTempo();
+    PrintEffectMode();
     UART3_Write("--------------\n");
 }
 
@@ -432,8 +505,9 @@ void Process_HalfBuffer() {
         // BEGIN DSP ////////////////////////////////////////////////////////////
         ///////////////////////////////////////////////////////////////////////// 
 
-        // fx/test: audio is not tested yet, pass input straight through
-        leftOut = leftIn;
+        // fx/test: tap-tempo tremolo, only heard when the relay is on (FS1).
+        // The clean signal chopping on/off at the tempo proves the codec in/out and processing work.
+        leftOut = Tremolo_Process(leftIn);
 
         /////////////////////////////////////////////////////////////////////////
         // END DSP ////////////////////////////////////////////////////////////
@@ -572,7 +646,7 @@ int main(void)
   halStatus = HAL_SAI_Init(&hsai_BlockA1);
   halStatus = HAL_SAI_Init(&hsai_BlockB1);
 
-  // Set bypass as default when powering on (true bypass relay stays off in fx/test)
+  // Start in true bypass (relay off); FS1 toggles the relay
   HAL_GPIO_WritePin(GPIOD, GPIO_PIN_0, GPIO_PIN_RESET);
 
   /*
@@ -639,7 +713,12 @@ int main(void)
     // Footswitches
     if (footswitch[0].Update(HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_11) == GPIO_PIN_RESET, now)) {
         PrintFootswitch(0);
+        if (footswitch[0].stable) {  // FS1 pressed: toggle bypass relay
+            Relay_Set(!effectOn, now);
+            PrintEffectMode();
+        }
     }
+    Relay_Update(now);
     if (footswitch[1].Update(HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8) == GPIO_PIN_RESET, now)) {
         PrintFootswitch(1);
         if (footswitch[1].stable) {  // FS2 pressed: tap tempo
