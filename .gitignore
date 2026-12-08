@@ -4,6 +4,10 @@ _autosave-*
 *.lck
 ~*
 fp-info-cache
+*.kicad_prl
+
+# Editor local history
+.history/
 
 # Firmware build output
 build/
