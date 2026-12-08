@@ -1,6 +1,6 @@
 # Development Notes
 
-Notes for building, flashing and writing effects for this fork from Linux, without STM32CubeIDE.
+Notes for building, flashing and writing effects for this fork from Linux or Windows, without STM32CubeIDE.
 See [README.md](README.md) for the hardware build and the original project docs.
 
 ## Setup
@@ -14,6 +14,18 @@ git submodule update --init      # pulls DaisySP into software/deps/DaisySP
 Tools:
 - [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) (tested with 13.2). Set `TOOLCHAIN=` on the make command line if it isn't at `/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-`.
 - OpenOCD 0.11+, ST-LINK V3 on the 10-pin JTAG header. The pedal must also be powered from 9 V.
+
+### Windows
+
+```powershell
+winget install ezwinports.make xpack-dev-tools.openocd-xpack   # both are added to the user PATH
+```
+- Arm GNU Toolchain 13.2: unzip `arm-gnu-toolchain-13.2.rel1-mingw-w64-i686-arm-none-eabi.zip` to
+  `%USERPROFILE%\tools\` and add its `bin` folder to the user PATH. The `.vscode` configs expect it there.
+- [Git for Windows](https://git-scm.com/download/win) at the default location. On Windows the Makefile runs its recipes with
+  Git's `sh.exe`, so `make` works from PowerShell, cmd or Git Bash. Set `GIT_USR_BIN=` if Git is installed elsewhere.
+- The ST-LINK V3 driver installs automatically. Its virtual COM port shows up as `COMx` in Device Manager (instead of `/dev/ttyACM0`).
+- Restart VS Code after installing, so it picks up the new PATH.
 
 ## Build and flash
 
