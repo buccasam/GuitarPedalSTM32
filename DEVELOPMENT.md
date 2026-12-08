@@ -70,7 +70,8 @@ These steps are only needed once on a new board.
 
 **UART:** USART3 on PB10 (TX) / PB11 (RX) is wired to the ST-LINK V3's virtual COM port, which appears as `/dev/ttyACM0`.
 The pedal firmware does not enable USART3 yet. To use it, enable it in the `.ioc` (or by registers), then open the port with
-`picocom -b 115200 /dev/ttyACM0`. Don't print from the audio callback; set a flag there and print from the main loop.
+`picocom -b 115200 /dev/ttyACM0`. On Windows, use the VS Code **Serial Monitor** extension (`ms-vscode.vscode-serial-monitor`) on the ST-LINK's
+`COMx` port at 115200. Flashing works with the port left open. Don't print from the audio callback; set a flag there and print from the main loop.
 
 **GDB:**
 ```bash
