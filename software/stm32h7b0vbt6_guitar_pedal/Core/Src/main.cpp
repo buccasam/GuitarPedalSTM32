@@ -23,9 +23,10 @@
 /* USER CODE BEGIN Includes */
 #include "CS4270-Codec.h"
 #include "../../../deps/DaisySP/Source/daisysp.h"
-#include "../../../util/reverbsc_int16.h"
-#include "../../../util/Delays/delayline_reverse.h"
-#include "../../../util/Delays/delayline_revoct.h"
+#include <cctype>
+#include <cmath>
+#include <cstdarg>
+#include <cstdio>
 
 
 
@@ -94,145 +95,193 @@ float controlSettingAtAlt[CONTROL_SETTING_COUNT];  // Used for knob movement det
 volatile float  prevControlSetting[CONTROL_SETTING_COUNT]	__attribute__ ((section(".audiobuffer"))); // TODO Moved to global, see if knob turning works better
 
 
-volatile float delayMix						        __attribute__ ((section(".audiobuffer")));
-volatile float reverbMix						        __attribute__ ((section(".audiobuffer")));
-volatile float verbTime					       	__attribute__ ((section(".audiobuffer")));
-volatile float verbFreq					        __attribute__ ((section(".audiobuffer")));
+/////////////////////////////////////////////////////////////////////////////////
+// fx/test: hardware test firmware
+// Reports pots, expression, footswitches and toggles on USART3 (PB10 TX / PB11 RX,
+// 115200 8N1, ST-LINK V3 virtual COM port). Send "status" for a full readout.
+/////////////////////////////////////////////////////////////////////////////////
 
-volatile float previousDelayTimeKnob					        __attribute__ ((section(".audiobuffer")));
-volatile float previousDelayTimeExp					        __attribute__ ((section(".audiobuffer")));
+#define ADC_VREF_VOLTS      3.3f
+#define POT_REPORT_DELTA_V  0.05f   // Print a pot/exp change only when it moves more than this
+#define DEBOUNCE_MS         20u
+#define UART_BAUD           115200u
+#define POT_COUNT           6
+#define EXP_INDEX           6
 
-// Expression
-bool expressionControl = false;
+// ---- USART3 (register level; the HAL UART driver isn't part of this project) ----
 
-//Bypass footswitch
-uint32_t bypass_threshold = 100;
-uint32_t bypass_wait_timer = 100;
-bool bypass = true;
-uint8_t bypass_reset = 0;
+static char     uartRxLine[32];
+static volatile uint8_t uartRxLen   = 0;
+static volatile bool    uartRxReady = false;
 
-uint32_t quiet_bypass_threshold = 40;  // TODO Test minumum threshold this will work (in milliseconds)
-uint32_t quiet_bypass_wait_timer = 40;
-uint8_t quiet_bypass_reset = 0;
-
-//Aux footswitch
-uint32_t aux_threshold = 100;
-uint32_t aux_wait_timer = 100;
-bool aux = false;
-uint8_t aux_reset = 0;
-bool holdMode = false;
-
-float preHoldReverbFeedback = 0.0;
-float preHoldDelayFeedback = 0.0;
-
-// Toggle switches
-int leftTogglePosition = 0; // 0=up, 1=middle. 2=down
-int rightTogglePosition = 0;
-
-float volume = 1.0;
-float counter = -0.0001;
-
-
-//Reverb
-using namespace daisysp;
-ReverbSc16 verb;
-
-
-float signedINT16_to_float(int16_t s)
+static void UART3_Init(void)
 {
-    return s * INT16_TO_FLOAT;
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_USART3_CLK_ENABLE();
+
+    GPIO_InitTypeDef gpio = {0};
+    gpio.Pin       = GPIO_PIN_10 | GPIO_PIN_11;
+    gpio.Mode      = GPIO_MODE_AF_PP;
+    gpio.Pull      = GPIO_PULLUP;
+    gpio.Speed     = GPIO_SPEED_FREQ_LOW;
+    gpio.Alternate = GPIO_AF7_USART3;
+    HAL_GPIO_Init(GPIOB, &gpio);
+
+    // USART3 kernel clock defaults to PCLK1
+    uint32_t pclk = HAL_RCC_GetPCLK1Freq();
+    USART3->CR1 = 0;
+    USART3->BRR = (pclk + UART_BAUD / 2) / UART_BAUD;
+    USART3->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE | USART_CR1_UE;
+
+    // Lower priority than the audio DMA interrupts (priority 0)
+    HAL_NVIC_SetPriority(USART3_IRQn, 5, 0);
+    HAL_NVIC_EnableIRQ(USART3_IRQn);
 }
 
-int16_t float_to_signedINT16(float sample)
+static void UART3_Write(const char *s)
 {
-    // Clamp the float to range [-1.0, 1.0]
-    float clamped = std::max(-1.0f, std::min(1.0f, sample));
-
-    // Scale to 16-bit integer range
-    return (int16_t)(clamped * FLOAT_TO_INT16);
+    while (*s) {
+        if (*s == '\n') {
+            while (!(USART3->ISR & USART_ISR_TXE_TXFNF)) {}
+            USART3->TDR = '\r';
+        }
+        while (!(USART3->ISR & USART_ISR_TXE_TXFNF)) {}
+        USART3->TDR = *s++;
+    }
 }
 
-// Delay
-constexpr size_t MAX_DELAY_NORM = static_cast<size_t>(48000.0f * 1.f);
-constexpr size_t MAX_DELAY_REV = static_cast<size_t>(48000.0f * 2.f); // 2 second max delay (needs to be double for reverse, since read/write pointers are going
-                                                                             // opposite directions in the buffer)
+static void UART3_Printf(const char *fmt, ...)
+{
+    char buf[96];
+    va_list args;
+    va_start(args, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, args);
+    va_end(args);
+    UART3_Write(buf);
+}
 
-DelayLineRevOct<int16_t, MAX_DELAY_NORM> delayLine;
-DelayLineReverse<int16_t, MAX_DELAY_REV> delayLineRev;
-
-
-// This is the core delay struct, which actually includes two delays,
-// one for forwared/octave, and one for reverse. This is required
-// because the reverse delayline needs to be double the size of the
-// normal delayline to have the same range of the Time control. Both
-// delays are processed, with the main delay feeding into the reverse
-// delay to allow for Reverse Octave. A lowpass filter is included in
-// the feedback loop, which can tame the harsh high frequencies of the
-// octave delay, or create a "fading into the distance" effect for the
-// forward and reverse delays. A "level" param is included for modulation
-// of the output volume, for stereo panning.
-struct delayRevOct {
-    DelayLineRevOct<int16_t, MAX_DELAY_NORM> *del;
-    DelayLineReverse<int16_t, MAX_DELAY_REV> *delreverse;
-    float currentDelay;
-    float delayTarget;
-    float feedback = 0.0;
-    float active = false;
-    bool reverseMode = false;
-    Svf toneOctLP;            // Low Pass Filter removed for now
-    float level = 1.0;         // Level multiplier of output, added for stereo modulation (unused here)
-    float level_reverse = 1.0; // Level multiplier of output, added for stereo modulation
-    bool dual_delay = false;
-    bool secondTapOn = false;
-    bool octMode = false;
-
-    float Process(float in) {
-        // set delay times
-        fonepole(currentDelay, delayTarget, .0002f);
-        del->SetDelay(currentDelay);
-        delreverse->SetDelay1(currentDelay * 2);
-
-        float del_read = signedINT16_to_float(del->Read());
-
-        float read_reverse = signedINT16_to_float(delreverse->ReadRev()); // REVERSE
-
-        float read = 0.0;
-        if (reverseMode) {
-            //read = toneOctLP.Process(read_reverse);
-            read = read_reverse;
-        } else if (octMode) {
-            toneOctLP.Process(del_read);
-            read = toneOctLP.Low();
-        } else {
-            read = del_read;
+// Collects one line of input; the main loop handles it when uartRxReady is set
+extern "C" void USART3_IRQHandler(void)
+{
+    uint32_t isr = USART3->ISR;
+    if (isr & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE)) {
+        USART3->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF;
+    }
+    if (isr & USART_ISR_RXNE_RXFNE) {
+        char c = (char) USART3->RDR;
+        if (uartRxReady) {
+            return;  // Previous line not handled yet, drop input
         }
+        if (c == '\r' || c == '\n') {
+            if (uartRxLen > 0) {
+                uartRxLine[uartRxLen] = '\0';
+                uartRxReady = true;
+            }
+        } else if (uartRxLen < sizeof(uartRxLine) - 1) {
+            uint8_t len = uartRxLen;
+            uartRxLine[len] = c;
+            uartRxLen = len + 1;
+        }
+    }
+}
 
-        float secondTap = 0.0;
-        if (secondTapOn) {
-            secondTap = signedINT16_to_float(del->ReadSecondTap());
-        }
-        // float read2 = delreverse->ReadFwd();
-        if (active) {
-            del->Write(float_to_signedINT16((feedback * read) + in));
-            delreverse->Write(float_to_signedINT16((feedback * read) + in)); // Writing the read from fwd/oct delay line allows for combining oct and rev for reverse octave!
-            // delreverse->Write((feedback * read2) + in);
-        } else {
-            del->Write(float_to_signedINT16(feedback * read)); // if not active, don't write any new sound to buffer
-            delreverse->Write(float_to_signedINT16(feedback * read));
-            // delreverse->Write((feedback * read2));
-        }
+// ---- Control state ----
 
-        if (dual_delay) {
-            return read_reverse * level_reverse * 0.5 + (read + secondTap) * level * 0.5; // Half the volume to keep total level consistent
-        } else if (reverseMode) {
-            return read_reverse * level_reverse;
-        } else {
-            return (read + secondTap) * level;
+// Prints a voltage as "1.23V" without needing float printf support
+static void FormatVolts(char *out, size_t len, float volts)
+{
+    uint32_t centivolts = (uint32_t) (volts * 100.0f + 0.5f);
+    snprintf(out, len, "%lu.%02luV", (unsigned long) (centivolts / 100), (unsigned long) (centivolts % 100));
+}
+
+static float AdcToVolts(uint16_t raw)
+{
+    return raw * (ADC_VREF_VOLTS / 65535.0f);
+}
+
+float reportedVolts[CONTROL_SETTING_COUNT];
+
+struct DebouncedInput {
+    int stable;           // Debounced value
+    int pending;          // Last raw value seen
+    uint32_t changedAt;   // Tick when pending last changed
+
+    // Returns true when the debounced value changes
+    bool Update(int raw, uint32_t now) {
+        if (raw != pending) {
+            pending = raw;
+            changedAt = now;
         }
+        if (pending != stable && (now - changedAt) >= DEBOUNCE_MS) {
+            stable = pending;
+            return true;
+        }
+        return false;
     }
 };
 
-delayRevOct delay1;
+// Footswitches pull the pin low when pressed
+DebouncedInput footswitch[2];   // [0] = FS1 (PC11, bypass), [1] = FS2 (PA8, aux)
+DebouncedInput toggle[2];       // [0] = SW1 left toggle (PE9/PA3), [1] = SW2 right toggle (PE13/PE11)
+
+static const char *TogglePositionName(int pos)
+{
+    return pos == 0 ? "up" : (pos == 2 ? "down" : "middle");
+}
+
+// 0 = up, 1 = middle, 2 = down (pins read low in the selected position)
+static int ReadToggle(GPIO_TypeDef *upPort, uint16_t upPin, GPIO_TypeDef *downPort, uint16_t downPin)
+{
+    if (HAL_GPIO_ReadPin(upPort, upPin) == GPIO_PIN_RESET) return 0;
+    if (HAL_GPIO_ReadPin(downPort, downPin) == GPIO_PIN_RESET) return 2;
+    return 1;
+}
+
+static void PrintControl(int index)
+{
+    char volts[16];
+    FormatVolts(volts, sizeof(volts), reportedVolts[index]);
+    if (index == EXP_INDEX) {
+        UART3_Printf("EXP = %s\n", volts);
+    } else {
+        UART3_Printf("POT%d = %s\n", index + 1, volts);
+    }
+}
+
+static void PrintFootswitch(int index)
+{
+    UART3_Printf("FS%d %s\n", index + 1, footswitch[index].stable ? "down" : "up");
+}
+
+static void PrintToggle(int index)
+{
+    UART3_Printf("SW%d (%s) = %s\n", index + 1, index == 0 ? "left" : "right", TogglePositionName(toggle[index].stable));
+}
+
+static void PrintStatus(void)
+{
+    UART3_Write("--- status ---\n");
+    for (int i = 0; i < CONTROL_SETTING_COUNT; i++) {
+        PrintControl(i);
+    }
+    PrintFootswitch(0);
+    PrintFootswitch(1);
+    PrintToggle(0);
+    PrintToggle(1);
+    UART3_Write("--------------\n");
+}
+
+static bool CommandIs(const char *line, const char *cmd)
+{
+    // Case-insensitive match, ignoring surrounding spaces
+    while (*line == ' ') line++;
+    while (*cmd) {
+        if (tolower((unsigned char) *line++) != *cmd++) return false;
+    }
+    while (*line == ' ') line++;
+    return *line == '\0';
+}
+
 
 
 
@@ -265,21 +314,6 @@ void Process_HalfBuffer() {
     static float leftOut	= 0.0f;
     static float rightOut	= 0.0f;
 
-    // Timers used for footswitch debouncing and hardware mute for quiet relay bypass
-    if (bypass_wait_timer < bypass_threshold) {
-        bypass_wait_timer += 1;
-    }
-
-    if (quiet_bypass_wait_timer < quiet_bypass_threshold) {
-        quiet_bypass_wait_timer += 1;
-    }
-
-    if (aux_wait_timer < aux_threshold) {
-        aux_wait_timer += 1;
-    }
-
-
-
     // Loop through half of audio buffer (double buffering), convert int->float, apply processing, convert float->int, set output buffers
     for (uint16_t sampleIndex = 0; sampleIndex < (AUDIO_BUFFER_SIZE/2) - 1; sampleIndex += 2) {
 
@@ -308,52 +342,8 @@ void Process_HalfBuffer() {
         // BEGIN DSP ////////////////////////////////////////////////////////////
         ///////////////////////////////////////////////////////////////////////// 
 
-        if (!bypass) { // Note: Originally did not bypass effect when true bypassed, but it produced a pop on start up
-			float dryLevelAdjust = 1.2; // Level adjustment for dry signal to match true bypass level
-
-			float sendl, sendr, wetl, wetr;  // Reverb Inputs/Outputs
-			float reverb_out = 0.0;
-			float delay_out = 0.0;
-
-			float effectIn = leftIn;
-			if (holdMode) {
-				effectIn = 0.0;
-			}
-
-			if (leftTogglePosition == 1) { // Parallel Delay/Reverb
-				sendl = sendr = effectIn;
-				verb.Process(sendl, sendr, &wetl, &wetr);
-				reverb_out = (wetl + wetr) / 2;
-
-				// Process Delay
-				delay_out = delay1.Process(effectIn);
-
-			} else if (leftTogglePosition == 0) { //  Delay into Reverb
-				// Process Delay
-				delay_out = delay1.Process(effectIn) * delayMix;
-
-				sendl = sendr = delay_out + effectIn;
-				verb.Process(sendl, sendr, &wetl, &wetr);
-				reverb_out = (wetl + wetr) / 2;
-
-			} else if (leftTogglePosition == 2) { //  Reverb into Delay
-				sendl = sendr = effectIn;
-				verb.Process(sendl, sendr, &wetl, &wetr);
-				reverb_out = (wetl + wetr) / 2;
-
-				// Process Delay
-				delay_out = delay1.Process(reverb_out * reverbMix + effectIn); // TODO should leftIn be included here? see what sounds better
-			}
-
-
-			if (leftTogglePosition == 1) { // Parallel Delay/Reverb
-				leftOut = leftIn * dryLevelAdjust + reverbMix * reverb_out + delayMix * delay_out;
-			} else if (leftTogglePosition == 0) { //  Delay into Reverb
-				leftOut = leftIn * dryLevelAdjust + reverbMix * reverb_out;
-			} else if (leftTogglePosition == 2) { //  Reverb into Delay
-				leftOut = leftIn * dryLevelAdjust + delayMix * delay_out;
-			}
-        }
+        // fx/test: audio is not tested yet, pass input straight through
+        leftOut = leftIn;
 
         /////////////////////////////////////////////////////////////////////////
         // END DSP ////////////////////////////////////////////////////////////
@@ -476,40 +466,6 @@ int main(void)
   MX_TIM3_Init();
   /* USER CODE BEGIN 2 */
 
-  // Potentiometer controls
-  controlSetting[0] = 0.5f;
-  controlSetting[1] = 0.5f;
-  controlSetting[2] = 0.5f;
-  controlSetting[3] = 0.5f;
-  controlSetting[4] = 0.5f;
-  controlSetting[5] = 0.5f;
-  controlSetting[6] = 0.5f;
-
-  prevControlSetting[0] = 0.0f;
-  prevControlSetting[1] = 0.0f;
-  prevControlSetting[2] = 0.0f;
-  prevControlSetting[3] = 0.0f;
-  prevControlSetting[4] = 0.0f;
-  prevControlSetting[5] = 0.0f;
-  prevControlSetting[6] = 0.0f;
-
-
-
-  // Effects
-  delayLine.Init();
-  delayLineRev.Init();
-  delay1.del = &delayLine;
-  delay1.delreverse = &delayLineRev;
-  delay1.delayTarget = 24000; // in samples
-  delay1.feedback = 0.0;
-  delay1.active = true;
-  delay1.toneOctLP.Init(SAMPLING_FREQUENCY_HZ);
-  delay1.toneOctLP.SetFreq(1000.0);
-
-  previousDelayTimeKnob = 0.1;
-  previousDelayTimeExp = 0.0;
-
-  verb.Init(SAMPLING_FREQUENCY_HZ);
 
   HAL_StatusTypeDef halStatus;
 
@@ -526,7 +482,7 @@ int main(void)
   halStatus = HAL_SAI_Init(&hsai_BlockA1);
   halStatus = HAL_SAI_Init(&hsai_BlockB1);
 
-  // Set bypass as default when powering on
+  // Set bypass as default when powering on (true bypass relay stays off in fx/test)
   HAL_GPIO_WritePin(GPIOD, GPIO_PIN_0, GPIO_PIN_RESET);
 
   /*
@@ -550,6 +506,21 @@ int main(void)
   //HAL_TIM_PWM_Start(&htim1, TIM_CHANNEL_4);
 
 
+  UART3_Init();
+  UART3_Write("\n\n=== GuitarPedalSTM32 hardware test (fx/test) ===\n"
+              "Move pots, press footswitches, flip toggles. Send 'status' for all readings.\n");
+
+  // Seed the inputs so only real changes are printed, then show the starting state
+  HAL_Delay(100);  // ADC is triggered by TIM3 roughly every 11 ms
+  for (int i = 0; i < CONTROL_SETTING_COUNT; i++) {
+      reportedVolts[i] = AdcToVolts(controlSettingBuf[i]);
+  }
+  footswitch[0].stable = footswitch[0].pending = (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_11) == GPIO_PIN_RESET);
+  footswitch[1].stable = footswitch[1].pending = (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8) == GPIO_PIN_RESET);
+  toggle[0].stable = toggle[0].pending = ReadToggle(GPIOE, GPIO_PIN_9, GPIOA, GPIO_PIN_3);
+  toggle[1].stable = toggle[1].pending = ReadToggle(GPIOE, GPIO_PIN_13, GPIOE, GPIO_PIN_11);
+  PrintStatus();
+
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -559,256 +530,49 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-        ////////////////////////////////////////////////////////////////////////////////////////////////
-        // Begin Knob Controls and Expression //////////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////////////////////////////////////////////////
+    uint32_t now = HAL_GetTick();
 
-	if ( controlSettingsFlag && !controlSettingsLocked ) {
-
-		for (uint8_t controlSettingNum = 0; controlSettingNum < CONTROL_SETTING_COUNT; controlSettingNum++) {
-
-			// Convert raw ADC readings to float (0 ... 1), and low-pass filter  TODO Removed for now, test if it helps later
-			controlSetting[controlSettingNum] = UINT16_TO_FLOAT * controlSettingBuf[controlSettingNum];
-
-			// UPDATE detecting change in parameters, if knob turned to slowly, wont detect change. compare to last time the controls were changed, not the previous adc reading
-			// If large enough control setting change set control parameters
-			float time_temp= 0.0;
-			if ( (controlSetting[controlSettingNum] > (1.0f + CONTROL_SETTING_CHANGE_THRESHOLD) * prevControlSetting[controlSettingNum]) || (controlSetting[controlSettingNum] < (1.0f - CONTROL_SETTING_CHANGE_THRESHOLD) * prevControlSetting[controlSettingNum]) ) {
-
-				// Shift samples  TODO Moved this here, see if it works better
-				prevControlSetting[controlSettingNum] = controlSetting[controlSettingNum];
-
-				switch (controlSettingNum) {
-
-					case 0: {
-						reverbMix = controlSetting[0];
-
-						break;
-                    }
-
-					case 1: {
-                    	verbTime = controlSetting[1];
-                        time_temp = (float) verbTime;
-                    	verb.SetFeedback(time_temp);
-                    	preHoldReverbFeedback = time_temp;
-						break;
-                    }
-
-					case 2: {
-                    	verbFreq = controlSetting[2];
-                    	verb.SetLpFreq(verbFreq * verbFreq * 16000.0 + 500.0); // 500 to 16500 Hz low pass filter on reverb
-
-						break;
-                    }
-
-					case 3: {
-						delayMix = controlSetting[3];
-
-						break;
-                    }
-
-					case 4: {
-
-                        // If the Knob4 ADC reading has changed, and currently under expression control +/- 0.005 then give control to Knob2
-                        if ((controlSetting[4] > previousDelayTimeKnob + 0.003 || controlSetting[4] < previousDelayTimeKnob - 0.003) && expressionControl == true) {
-                            expressionControl = false;
-                        }
-
-                        if (!expressionControl) {
-    						float delayTime = controlSetting[4];
-    						previousDelayTimeKnob = delayTime;
-    						delay1.delayTarget = delayTime * 48000;
-
-                        }
-
-
-						break;
-					}
-
-					case 5: {
-						float delayFeedback = controlSetting[5];
-						delay1.feedback = delayFeedback;
-
-
-					    break;
-
-
-					}
-
-					case 6: {  // EXPRESSION INPUT
-                        // If the expression ADC reading has changed +/- 0.005 and currently under Knob2 control, then give control to expression
-                        if ((controlSetting[6] > previousDelayTimeExp + 0.003 || controlSetting[6] < previousDelayTimeExp - 0.003) && expressionControl == false) {
-                            expressionControl = true;
-                        }
-
-                        if (expressionControl) {
-    						float delayTime = controlSetting[6];
-    						previousDelayTimeExp = delayTime;
-    						delay1.delayTarget = delayTime * 48000;
-
-                        }
-
-						break;
-                    }
-
-				}
-
-			}
-
-		}
-
-		controlSettingsFlag = 0;
-	}
-
-        ////////////////////////////////////////////////////////////////////////////////////////////////
-        // End Knob Controls and Expression ////////////////////////////////////////////////////////////
-        ////////////////////////////////////////////////////////////////////////////////////////////////
-
-
-        //////////////////////////////////////////////////////////////////////////////////////////////////
-        // Begin Footswitches ////////////////////////////////////////////////////////////////////////////
-        //////////////////////////////////////////////////////////////////////////////////////////////////
-
-	// TODO Limit the frequency of pin reads here, as is done when reading the analog pins
-
-	// Bypass Footswitch Action //////////////////////////////////////////////////////////////////////
-	uint32_t bypass_footswitch = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_11);
-	//uint32_t aux_footswitch = HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_7);
-
-	// GPIO_PIN_SET means not pressed
-	// GPIO_PIN_RESET means pressed
-
-	// Check if footswitch is pressed, the debouce wait is done, and the footswitch was previously not pressed (not held)
-
-	if (bypass_footswitch == GPIO_PIN_RESET && bypass_wait_timer == bypass_threshold && bypass_reset == 0) {
-		bypass_wait_timer = 0; // Start bypass wait timer for debouce
-		bypass_reset = 1;      // 1 means footswitch is still held
-
-	}
-
-	if (bypass_wait_timer == bypass_threshold && bypass_footswitch == GPIO_PIN_SET && bypass_reset == 1) { // If the footswitch is let go
-
-    // Mute audio for quiet bypass and start timer for unmuting
-    HAL_GPIO_WritePin(GPIOD, GPIO_PIN_2, GPIO_PIN_SET);
-    quiet_bypass_reset = 1;
-    quiet_bypass_wait_timer = 0;
-
-    bypass_reset = 0;
-	bypass_wait_timer = 0; // Start bypass wait timer for debouce
-    bypass = (bypass == false) ? true : false;
-
-    if (bypass) {
-      HAL_GPIO_WritePin(GPIOD, GPIO_PIN_0, GPIO_PIN_RESET);  // Bypass audio (true bypass relay)
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_11, GPIO_PIN_RESET); // Turn off led
-        	
-    } else {
-      HAL_GPIO_WritePin(GPIOD, GPIO_PIN_0, GPIO_PIN_SET);  // Route audio through effect
-      HAL_GPIO_WritePin(GPIOA, GPIO_PIN_11, GPIO_PIN_SET); // Turn on led
-
+    // Pots and expression: report when one moves more than POT_REPORT_DELTA_V
+    if (controlSettingsFlag) {
+        controlSettingsFlag = 0;
+        for (int i = 0; i < CONTROL_SETTING_COUNT; i++) {
+            float volts = AdcToVolts(controlSettingBuf[i]);
+            controlSetting[i] = volts / ADC_VREF_VOLTS;
+            if (fabsf(volts - reportedVolts[i]) > POT_REPORT_DELTA_V) {
+                reportedVolts[i] = volts;
+                PrintControl(i);
+            }
+        }
     }
 
-	}
-
-    // If bypass muting was triggered and timer has finished, unmute audio and reset timer
-    if (quiet_bypass_wait_timer == quiet_bypass_threshold && quiet_bypass_reset == 1) {
-      HAL_GPIO_WritePin(GPIOD, GPIO_PIN_2, GPIO_PIN_RESET);
-      quiet_bypass_reset = 0;
+    // Footswitches
+    if (footswitch[0].Update(HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_11) == GPIO_PIN_RESET, now)) {
+        PrintFootswitch(0);
+    }
+    if (footswitch[1].Update(HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8) == GPIO_PIN_RESET, now)) {
+        PrintFootswitch(1);
     }
 
-
-
-	// Aux Footswitch Action (Hold to engage, let go to disengage) //////////////////////////////////////
-	    uint32_t aux_footswitch = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8);
-
-	  // GPIO_PIN_SET means NOT pressed (1) (Opposite of what I usually think)
-	  // GPIO_PIN_RESET means pressed (0) (because the pin reads low, pressing footswitch connects pin to GND)
-
-        // Initial check for when aux footswitch is pressed
-	  if (aux_footswitch == GPIO_PIN_RESET && aux_wait_timer == aux_threshold && aux == false && aux_reset == 0) {
-	    aux_wait_timer = 0; // Start aux wait timer for debouce
-        aux_reset = 1;
-	  }
-
-        // Once debounce is complete and aux footswitch is still pressed, turn on Aux
-	  if (aux_footswitch == GPIO_PIN_RESET && aux_wait_timer == aux_threshold && aux == false && aux_reset == 1) { // If the footswitch is held, turn on led, do any other aux action
-        aux = true;
-        aux_reset = 0;
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_SET); // Turn on left led
-        //HAL_GPIO_WritePin(GPIOD, GPIO_PIN_2, GPIO_PIN_SET); // Mute audio (testing mute)
-        holdMode = true;
-        preHoldDelayFeedback = delay1.feedback;
-
-    	verb.SetFeedback(1.0);
-    	delay1.feedback = 1.0;
-      }
-
-        // Initial check for once aux is let go
-  	if (aux_footswitch == GPIO_PIN_SET && aux_wait_timer == aux_threshold && aux == true && aux_reset == 0) {
-	    aux_wait_timer = 0; // Start aux wait timer for debouce
-      aux_reset = 1; 
-	  }
-
-        // Once debounce is complete and aux footswitch is let go, turn off Aux
-	  if (aux_footswitch == GPIO_PIN_SET && aux_wait_timer == aux_threshold && aux == true && aux_reset == 1) {
-        aux = false;
-        aux_reset = 0;
-        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_9, GPIO_PIN_RESET); // Turn off left led
-        holdMode = false;
-        verb.SetFeedback(preHoldReverbFeedback);
-        delay1.feedback = preHoldDelayFeedback;
-        //HAL_GPIO_WritePin(GPIOD, GPIO_PIN_2, GPIO_PIN_RESET); // Unmute audio (testing mute)
-	  }
-
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-    // End Footswitches ////////////////////////////////////////////////////////////////////////////
-    ////////////////////////////////////////////////////////////////////////////////////////////////
-
-    //////////////////////////////////////////////////////////////////////////////////////////////////
-    // Begin Toggle Switches /////////////////////////////////////////////////////////////////////////
-    //////////////////////////////////////////////////////////////////////////////////////////////////
-
-    // Read the two toggle switch positions (Three-way toggles, using two GPIO inputs each)  /////////
-
-    uint32_t right_toggle_up = HAL_GPIO_ReadPin(GPIOE, GPIO_PIN_13); // Use your configured Port & Pin
-    uint32_t right_toggle_down = HAL_GPIO_ReadPin(GPIOE, GPIO_PIN_11); // Use your configured Port & Pin
-
-
-    uint32_t left_toggle_up = HAL_GPIO_ReadPin(GPIOE, GPIO_PIN_9); // Use your configured Port & Pin
-    uint32_t left_toggle_down = HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_3); // Use your configured Port & Pin
-
-
-    if (left_toggle_up == 0) {  // 0 means pressed, or toggle position is up
-    	leftTogglePosition = 0;
-    } else if (left_toggle_down == 0) { // 0 means pressed, or toggle position is down
-    	leftTogglePosition = 2;
-    } else {
-    	leftTogglePosition = 1;
+    // Toggle switches
+    if (toggle[0].Update(ReadToggle(GPIOE, GPIO_PIN_9, GPIOA, GPIO_PIN_3), now)) {
+        PrintToggle(0);
+    }
+    if (toggle[1].Update(ReadToggle(GPIOE, GPIO_PIN_13, GPIOE, GPIO_PIN_11), now)) {
+        PrintToggle(1);
     }
 
-
-    if (right_toggle_up == 0) {
-    	rightTogglePosition = 0;
-        delay1.reverseMode = false;
-        delay1.del->setOctave(false);
-        delay1.octMode = false;
-
-    } else if (right_toggle_down == 0) {
-    	rightTogglePosition = 2;
-        delay1.reverseMode = true;
-        delay1.del->setOctave(false);
-        delay1.octMode = false;
-
-    } else {
-    	rightTogglePosition = 1;
-        delay1.reverseMode = false;
-        delay1.del->setOctave(true);
-        delay1.octMode = true;
-
+    // Commands
+    if (uartRxReady) {
+        __asm volatile ("" ::: "memory");  // Read the line the UART interrupt just finished writing
+        if (CommandIs(uartRxLine, "status")) {
+            PrintStatus();
+        } else {
+            UART3_Printf("Unknown command '%s'. Try: status\n", uartRxLine);
+        }
+        uartRxLen = 0;
+        uartRxReady = false;
     }
 
-    //////////////////////////////////////////////////////////////////////////////////////////////////
-    // End Toggle Switches ///////////////////////////////////////////////////////////////////////////
-    //////////////////////////////////////////////////////////////////////////////////////////////////
 
   } // end while
   /* USER CODE END 3 */
