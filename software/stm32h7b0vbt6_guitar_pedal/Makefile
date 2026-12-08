@@ -5,6 +5,14 @@
 
 TARGET  := pedal
 BUILD   := build
+
+ifeq ($(OS),Windows_NT)
+# Recipes need a POSIX shell (find, mkdir -p, rm -rf): use Git for Windows' sh. Toolchain is expected on PATH.
+GIT_USR_BIN ?= C:/Program Files/Git/usr/bin
+export PATH := $(GIT_USR_BIN);$(PATH)
+SHELL := sh.exe
+TOOLCHAIN ?= arm-none-eabi-
+endif
 TOOLCHAIN ?= /opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-
 CC      := $(TOOLCHAIN)gcc
 CXX     := $(TOOLCHAIN)g++

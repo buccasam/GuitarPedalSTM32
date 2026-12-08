@@ -10,6 +10,7 @@
             "executable": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/build/pedal.elf",
             "configFiles": ["interface/stlink.cfg", "target/stm32h7x.cfg"],
             "armToolchainPath": "/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin",
+            "windows": { "armToolchainPath": "${userHome}/tools/arm-gnu-toolchain-13.2.Rel1-mingw-w64-i686-arm-none-eabi/bin" },
             "svdFile": "${userHome}/STMicroelectronics/STM32Cube/STM32CubeProgrammer/SVD/STM32H7B0x.svd",
             "preLaunchTask": "Build",
             "runToEntryPoint": "main",
@@ -24,6 +25,7 @@
             "executable": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/build/pedal.elf",
             "configFiles": ["interface/stlink.cfg", "target/stm32h7x.cfg"],
             "armToolchainPath": "/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin",
+            "windows": { "armToolchainPath": "${userHome}/tools/arm-gnu-toolchain-13.2.Rel1-mingw-w64-i686-arm-none-eabi/bin" },
             "svdFile": "${userHome}/STMicroelectronics/STM32Cube/STM32CubeProgrammer/SVD/STM32H7B0x.svd",
             "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
         }
