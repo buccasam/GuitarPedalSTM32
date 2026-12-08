@@ -1,0 +1,31 @@
+{
+    "version": "0.2.0",
+    "configurations": [
+        {
+            "name": "Debug (OpenOCD, ST-LINK)",
+            "type": "cortex-debug",
+            "request": "launch",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal",
+            "executable": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/build/pedal.elf",
+            "configFiles": ["interface/stlink.cfg", "target/stm32h7x.cfg"],
+            "armToolchainPath": "/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin",
+            "svdFile": "${userHome}/STMicroelectronics/STM32Cube/STM32CubeProgrammer/SVD/STM32H7B0x.svd",
+            "preLaunchTask": "Build",
+            "runToEntryPoint": "main",
+            "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+        },
+        {
+            "name": "Attach (no flash, no reset)",
+            "type": "cortex-debug",
+            "request": "attach",
+            "servertype": "openocd",
+            "cwd": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal",
+            "executable": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/build/pedal.elf",
+            "configFiles": ["interface/stlink.cfg", "target/stm32h7x.cfg"],
+            "armToolchainPath": "/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin",
+            "svdFile": "${userHome}/STMicroelectronics/STM32Cube/STM32CubeProgrammer/SVD/STM32H7B0x.svd",
+            "liveWatch": { "enabled": true, "samplesPerSecond": 4 }
+        }
+    ]
+}

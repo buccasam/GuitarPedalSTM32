@@ -1,0 +1,24 @@
+{
+    "configurations": [
+        {
+            "name": "STM32H7B0",
+            "compilerPath": "/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-g++",
+            "compilerArgs": ["-mcpu=cortex-m7", "-mthumb", "-mfpu=fpv5-d16", "-mfloat-abi=hard"],
+            "intelliSenseMode": "linux-gcc-arm",
+            "cStandard": "gnu11",
+            "cppStandard": "gnu++20",
+            "defines": ["DEBUG", "USE_PWR_LDO_SUPPLY", "USE_HAL_DRIVER", "STM32H7B0xx"],
+            "includePath": [
+                "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/Core/Inc",
+                "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/Drivers/STM32H7xx_HAL_Driver/Inc",
+                "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/Drivers/STM32H7xx_HAL_Driver/Inc/Legacy",
+                "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/Drivers/CMSIS/Device/ST/STM32H7xx/Include",
+                "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal/Drivers/CMSIS/Include",
+                "${workspaceFolder}/software/deps/DaisySP/Source",
+                "${workspaceFolder}/software/deps/DaisySP/Source/Utility",
+                "${workspaceFolder}/software/util"
+            ]
+        }
+    ],
+    "version": 4
+}

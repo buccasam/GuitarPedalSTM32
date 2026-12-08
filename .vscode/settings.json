@@ -1,0 +1,4 @@
+{
+    "makefile.configureOnOpen": false,
+    "files.associations": { "*.h": "cpp" }
+}

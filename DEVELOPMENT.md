@@ -58,6 +58,22 @@ arm-none-eabi-gdb build/pedal.elf -ex "target extended-remote :3333"   # termina
 A quick health check is to halt and look at `pc`. A healthy board is somewhere in `main`'s loop (usually `HAL_GPIO_ReadPin`).
 If `pc` is in `Error_Handler` or `HardFault_Handler`, something failed during init.
 
+## VS Code
+
+Open the repo root folder. The `.vscode/` folder provides:
+- **IntelliSense** (`c_cpp_properties.json`): uses the same defines and include paths as the Makefile. Needs the Microsoft C/C++ extension.
+- **Tasks**: Ctrl+Shift+B builds. Use Terminal → Run Task for **Flash** and **Clean**.
+- **Debugging** (`launch.json`, needs the Cortex-Debug extension `marus25.cortex-debug`):
+  - **Debug (OpenOCD, ST-LINK)**: builds, flashes, and stops at `main`.
+  - **Attach**: connects to the running pedal without reflashing or resetting it.
+
+  Use the Live Watch panel to see variables such as `controlSetting` update while audio runs.
+  The peripheral register view uses the SVD file from STM32CubeProgrammer (`~/STMicroelectronics/STM32Cube/STM32CubeProgrammer/SVD/STM32H7B0x.svd`).
+
+The toolchain path in these files is `/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi`. Change it if yours is elsewhere.
+Breakpoints that stop audio processing will glitch the audio, and `-O3` makes stepping jump around.
+For a hard-to-follow function, add `__attribute__((optimize("O0")))` to it temporarily.
+
 ## Branch workflow
 
 | Remote     | Repo                       | Use                    |

@@ -1,0 +1,28 @@
+{
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "Build",
+            "type": "shell",
+            "command": "make -j$(nproc)",
+            "options": { "cwd": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal" },
+            "group": { "kind": "build", "isDefault": true },
+            "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal"] }
+        },
+        {
+            "label": "Flash",
+            "type": "shell",
+            "command": "make -j$(nproc) flash",
+            "options": { "cwd": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal" },
+            "group": "build",
+            "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal"] }
+        },
+        {
+            "label": "Clean",
+            "type": "shell",
+            "command": "make clean",
+            "options": { "cwd": "${workspaceFolder}/software/stm32h7b0vbt6_guitar_pedal" },
+            "problemMatcher": []
+        }
+    ]
+}
