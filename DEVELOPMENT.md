@@ -40,9 +40,19 @@ These steps are only needed once on a new board.
      -c init -c "reset halt" -c "stm32h7x option_write 0 0x3c 0xffffffff" -c shutdown
    ```
    This only changes write protection. Read-out protection (RDP) is untouched.
-2. **BOOT0 floats on this PCB.** Nothing is connected to pin 94, so the chip can randomly start in ST's ROM bootloader instead of your program.
-   The README describes setting both boot addresses to `0x08000000` in the option bytes. A hardware fix is a 10 kΩ resistor from BOOT0 to GND.
-   Symptom: the program counter sits at `0x1FFxxxxx` and USART3 sends nothing (the bootloader takes over USART3 on PB10/PB11).
+2. **BOOT0 floats on this PCB.** Nothing is connected to pin 94, so after a power cycle the chip can start ST's ROM bootloader instead of your program.
+   Point both boot addresses at flash so BOOT0 no longer matters. This is the same fix as the README's STM32CubeProgrammer steps:
+   ```bash
+   openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
+     -c init -c "reset halt" -c "stm32h7x option_write 0 0x44 0x08000800" \
+     -c "mdw 0x52002040" -c "reset run" -c shutdown
+   ```
+   The `mdw` readback should show `08000800`.
+   - **Symptoms:** the program counter sits at `0x1FFxxxxx`, USART3 sends nothing (the bootloader takes over USART3 on PB10/PB11), and the 3V3 regulator stays cool (about 35 °C instead of about 60 °C).
+   - **Persistence:** the setting is stored in the chip's option bytes, so it survives reflashing and flash erase. Each new board needs it once.
+   - **Hardware fix:** a 10 kΩ resistor from BOOT0 to GND.
+
+   The 3V3 regulator (TLV76733) drops 9 V to 3.3 V, so running at about 60 °C with the firmware active is normal.
 
 ## Debugging
 
