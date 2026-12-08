@@ -107,6 +107,9 @@ volatile float  prevControlSetting[CONTROL_SETTING_COUNT]	__attribute__ ((sectio
 #define UART_BAUD           115200u
 #define POT_COUNT           6
 #define EXP_INDEX           6
+#define TAP_MAX_INTERVAL_MS 2000u   // 30 BPM; a longer gap starts a new tap sequence
+#define TAP_AVG_INTERVALS   4       // Moving average over the last 4 intervals (= last 5 taps)
+#define TAP_MATCH_BPM_X100  1000u   // A tap within +-10.00 BPM of the current tempo joins the average
 
 // ---- USART3 (register level; the HAL UART driver isn't part of this project) ----
 
@@ -205,10 +208,14 @@ struct DebouncedInput {
     int stable;           // Debounced value
     int pending;          // Last raw value seen
     uint32_t changedAt;   // Tick when pending last changed
+    uint32_t edgeCycles;  // DWT cycle count at the first edge away from 'stable' (before contact bounce)
 
     // Returns true when the debounced value changes
     bool Update(int raw, uint32_t now) {
         if (raw != pending) {
+            if (pending == stable) {
+                edgeCycles = DWT->CYCCNT;
+            }
             pending = raw;
             changedAt = now;
         }
@@ -258,6 +265,88 @@ static void PrintToggle(int index)
     UART3_Printf("SW%d (%s) = %s\n", index + 1, index == 0 ? "left" : "right", TogglePositionName(toggle[index].stable));
 }
 
+// ---- Tap tempo (FS2) ----
+
+uint32_t tapLastMs = 0;        // Tick of the previous tap (for the 2 s timeout; DWT wraps every ~15 s)
+uint32_t tapLastCycles = 0;    // DWT cycle count of the previous tap's first edge (for precise timing)
+bool     tapHaveFirst = false; // A first tap is waiting for its second
+uint32_t tapBpmX100 = 0;       // BPM * 100; 0 until two taps have been made
+uint32_t tapIntervals[TAP_AVG_INTERVALS]; // Recent tap intervals in CPU cycles (ring buffer)
+uint8_t  tapIntervalCount = 0; // How many entries of tapIntervals are valid
+uint8_t  tapIntervalNext = 0;  // Ring buffer write position
+
+static uint32_t CyclesToBpmX100(uint64_t cycles)
+{
+    // BPM * 100 = 60 s * 100 * cycles_per_second / interval_cycles, rounded
+    return (uint32_t) ((6000ull * SystemCoreClock + cycles / 2) / cycles);
+}
+
+static void TapTempo_ClearWindow(void)
+{
+    tapIntervalCount = 0;
+    tapIntervalNext = 0;
+}
+
+static void TapTempo_AddInterval(uint32_t cycles)
+{
+    tapIntervals[tapIntervalNext] = cycles;
+    tapIntervalNext = (tapIntervalNext + 1) % TAP_AVG_INTERVALS;
+    if (tapIntervalCount < TAP_AVG_INTERVALS) {
+        tapIntervalCount++;
+    }
+}
+
+// Cycle counter used to time taps precisely (one count per CPU clock)
+static void CycleCounter_Init(void)
+{
+    CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
+    *(volatile uint32_t *) 0xE0001FB0 = 0xC5ACCE55;  // DWT lock access register: unlock (needed on some H7s without a debugger)
+    DWT->CYCCNT = 0;
+    DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;
+}
+
+static void PrintTapTempo(void)
+{
+    if (tapBpmX100 == 0) {
+        UART3_Write("Tap Tempo = -- (tap FS2 twice)\n");
+    } else {
+        UART3_Printf("Tap Tempo = %lu.%02lu BPM (avg of %u)\n", (unsigned long) (tapBpmX100 / 100),
+                     (unsigned long) (tapBpmX100 % 100), (unsigned) tapIntervalCount);
+    }
+}
+
+// Call on each FS2 press with the tick it was detected and the cycle count of its first edge.
+// - A gap longer than TAP_MAX_INTERVAL_MS makes this tap the first of a new sequence.
+// - An interval within +-10 BPM of the current tempo joins a moving average of the last 4 taps.
+// - An interval outside that range starts a new tempo.
+static void TapTempo_Tap(uint32_t nowMs, uint32_t edgeCycles)
+{
+    uint32_t intervalMs = nowMs - tapLastMs;
+    uint32_t intervalCycles = edgeCycles - tapLastCycles;
+
+    if (!tapHaveFirst || intervalMs > TAP_MAX_INTERVAL_MS || intervalCycles == 0) {
+        TapTempo_ClearWindow();  // First tap of a new sequence
+    } else {
+        uint32_t tapBpm = CyclesToBpmX100(intervalCycles);
+        uint32_t diff = (tapBpm > tapBpmX100) ? tapBpm - tapBpmX100 : tapBpmX100 - tapBpm;
+        if (tapIntervalCount > 0 && diff > TAP_MATCH_BPM_X100) {
+            TapTempo_ClearWindow();  // Too far from the current tempo: treat as a new tempo
+        }
+        TapTempo_AddInterval(intervalCycles);
+
+        uint64_t sum = 0;
+        for (uint8_t i = 0; i < tapIntervalCount; i++) {
+            sum += tapIntervals[i];
+        }
+        tapBpmX100 = CyclesToBpmX100((sum + tapIntervalCount / 2) / tapIntervalCount);
+        PrintTapTempo();
+    }
+
+    tapHaveFirst = true;
+    tapLastMs = nowMs;
+    tapLastCycles = edgeCycles;
+}
+
 static void PrintStatus(void)
 {
     UART3_Write("--- status ---\n");
@@ -268,6 +357,7 @@ static void PrintStatus(void)
     PrintFootswitch(1);
     PrintToggle(0);
     PrintToggle(1);
+    PrintTapTempo();
     UART3_Write("--------------\n");
 }
 
@@ -507,6 +597,7 @@ int main(void)
 
 
   UART3_Init();
+  CycleCounter_Init();
   UART3_Write("\n\n=== GuitarPedalSTM32 hardware test (fx/test) ===\n"
               "Move pots, press footswitches, flip toggles. Send 'status' for all readings.\n");
 
@@ -551,6 +642,9 @@ int main(void)
     }
     if (footswitch[1].Update(HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8) == GPIO_PIN_RESET, now)) {
         PrintFootswitch(1);
+        if (footswitch[1].stable) {  // FS2 pressed: tap tempo
+            TapTempo_Tap(now, footswitch[1].edgeCycles);
+        }
     }
 
     // Toggle switches
