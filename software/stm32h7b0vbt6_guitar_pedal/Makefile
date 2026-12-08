@@ -1,0 +1,60 @@
+# Command-line build for the STM32H7B0 guitar pedal (mirrors the CubeIDE Debug config).
+#   make            build build/pedal.elf/.hex/.bin
+#   make flash      build and program via ST-LINK (OpenOCD)
+#   make clean
+
+TARGET  := pedal
+BUILD   := build
+TOOLCHAIN ?= /opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-
+CC      := $(TOOLCHAIN)gcc
+CXX     := $(TOOLCHAIN)g++
+OBJCOPY := $(TOOLCHAIN)objcopy
+SIZE    := $(TOOLCHAIN)size
+
+DAISYSP := ../deps/DaisySP/Source
+UTIL    := ../util
+
+C_SRCS   := $(shell find Core Drivers -name '*.c')
+CXX_SRCS := $(shell find Core -name '*.cpp') $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
+ASM_SRCS := Core/Startup/startup_stm32h7b0vbtx.s
+
+MCU  := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard
+DEFS := -DDEBUG -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H7B0xx
+INCS := -ICore/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc/Legacy \
+        -IDrivers/CMSIS/Device/ST/STM32H7xx/Include -IDrivers/CMSIS/Include \
+        -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL)
+COMMON := $(MCU) $(DEFS) $(INCS) -g3 -ffunction-sections -fdata-sections -Wall -MMD -MP --specs=nano.specs
+
+CFLAGS   := $(COMMON) -std=gnu11 -O0
+CXXFLAGS := $(COMMON) -std=gnu++20 -O3 -fno-exceptions -fno-rtti -fno-use-cxa-atexit
+LDFLAGS  := $(MCU) -TSTM32H7B0VBTX_FLASH.ld --specs=nano.specs --specs=nosys.specs \
+            -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map -static \
+            -Wl,--start-group -lc -lm -lstdc++ -lsupc++ -Wl,--end-group
+
+# Map ../ paths into the build dir so objects don't escape it
+obj = $(patsubst %,$(BUILD)/%.o,$(subst ../,_up/,$(1)))
+OBJS := $(call obj,$(C_SRCS)) $(call obj,$(CXX_SRCS)) $(call obj,$(ASM_SRCS))
+
+all: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).hex $(BUILD)/$(TARGET).bin
+
+$(BUILD)/_up/%.c.o: ../%.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
+$(BUILD)/_up/%.cpp.o: ../%.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+$(BUILD)/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
+$(BUILD)/%.cpp.o: %.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+$(BUILD)/%.s.o: %.s ; @mkdir -p $(@D); $(CC) $(MCU) -x assembler-with-cpp -c $< -o $@
+
+$(BUILD)/$(TARGET).elf: $(OBJS)
+	$(CXX) $(OBJS) $(LDFLAGS) -o $@
+	$(SIZE) $@
+
+%.hex: %.elf ; $(OBJCOPY) -O ihex $< $@
+%.bin: %.elf ; $(OBJCOPY) -O binary $< $@
+
+flash: $(BUILD)/$(TARGET).elf
+	openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
+	  -c "program $< verify reset exit"
+
+clean: ; rm -rf $(BUILD)
+
+-include $(OBJS:.o=.d)
+.PHONY: all flash clean

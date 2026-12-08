@@ -1,0 +1,9 @@
+# KiCad autosaves, backups and local state
+*-backups/
+_autosave-*
+*.lck
+~*
+fp-info-cache
+
+# Firmware build output
+build/
