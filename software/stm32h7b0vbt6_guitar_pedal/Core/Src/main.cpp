@@ -27,6 +27,8 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
+#include <strings.h>
 
 
 
@@ -96,29 +98,35 @@ volatile float  prevControlSetting[CONTROL_SETTING_COUNT]	__attribute__ ((sectio
 
 
 /////////////////////////////////////////////////////////////////////////////////
-// fx/test: hardware test firmware
-// Reports pots, expression, footswitches and toggles on USART3 (PB10 TX / PB11 RX,
-// 115200 8N1, ST-LINK V3 virtual COM port). Send "status" for a full readout.
+// fx/flinch: momentary semiquaver stutter
+// FS2 taps the tempo. The relay is always on. While FS1 is held, the last semiquaver
+// played before the press is frozen and retriggered every semiquaver. With FS1 up the
+// codec input passes straight through.
+// The duty cycle is set over USART3 (PB10 TX / PB11 RX, 115200 8N1, ST-LINK V3 virtual
+// COM port): send "duty 50" or just "50". Send "status" for the current settings.
 /////////////////////////////////////////////////////////////////////////////////
 
-#define ADC_VREF_VOLTS      3.3f
-#define POT_REPORT_DELTA_V  0.05f   // Print a pot/exp change only when it moves more than this
 #define DEBOUNCE_MS         20u
 #define UART_BAUD           115200u
-#define POT_COUNT           6
-#define EXP_INDEX           6
 #define TAP_MAX_INTERVAL_MS 2000u   // 30 BPM; a longer gap starts a new tap sequence
 #define TAP_AVG_INTERVALS   4       // Moving average over the last 4 intervals (= last 5 taps)
 #define TAP_MATCH_BPM_X100  1000u   // A tap within +-10.00 BPM of the current tempo joins the average
 #define RELAY_MUTE_MS       40u     // Output muted this long around a relay switch to hide the click
-#define TREMOLO_DEFAULT_BPM 100.0f  // Used until FS2 has been tapped twice
-#define TREMOLO_EDGE_COEFF  0.0104f // One-pole smoothing on the on/off edges (~2 ms at 48 kHz) to avoid clicks
+#define FLINCH_DEFAULT_BPM_X100 10000u  // 100 BPM, used until FS2 has been tapped twice
+#define FLINCH_DUTY_MIN     10u     // 10% of each semiquaver plays, then 90% silence
+#define FLINCH_DUTY_MAX     200u    // Each repeat runs on for a second semiquaver, overlapping the next
+#define FLINCH_DUTY_DEFAULT 100u    // Repeats back to back
+#define FLINCH_EDGE_SAMPLES 144u    // 3 ms S-curves at the edges of each repeat for duty <= 100
+#define FLINCH_SLICE_MAX    24000u  // Longest semiquaver in samples (30 BPM, the slowest tap tempo)
+#define FLINCH_HISTORY_SIZE 65536u  // Input history in samples (power of 2, 256 KB). Must hold 2 x FLINCH_SLICE_MAX
+#define UART_LINE_IDLE_MS   100u    // A line also ends after this long without a character (terminals that send no line ending)
 
 // ---- USART3 (register level; the HAL UART driver isn't part of this project) ----
 
 static char     uartRxLine[32];
 static volatile uint8_t uartRxLen   = 0;
 static volatile bool    uartRxReady = false;
+static volatile uint32_t uartRxLastMs = 0;  // Tick of the last character received
 
 static void UART3_Init(void)
 {
@@ -187,25 +195,12 @@ extern "C" void USART3_IRQHandler(void)
             uint8_t len = uartRxLen;
             uartRxLine[len] = c;
             uartRxLen = len + 1;
+            uartRxLastMs = HAL_GetTick();
         }
     }
 }
 
-// ---- Control state ----
-
-// Prints a voltage as "1.23V" without needing float printf support
-static void FormatVolts(char *out, size_t len, float volts)
-{
-    uint32_t centivolts = (uint32_t) (volts * 100.0f + 0.5f);
-    snprintf(out, len, "%lu.%02luV", (unsigned long) (centivolts / 100), (unsigned long) (centivolts % 100));
-}
-
-static float AdcToVolts(uint16_t raw)
-{
-    return raw * (ADC_VREF_VOLTS / 65535.0f);
-}
-
-float reportedVolts[CONTROL_SETTING_COUNT];
+// ---- Footswitches ----
 
 struct DebouncedInput {
     int stable;           // Debounced value
@@ -231,71 +226,155 @@ struct DebouncedInput {
 };
 
 // Footswitches pull the pin low when pressed
-DebouncedInput footswitch[2];   // [0] = FS1 (PC11, bypass), [1] = FS2 (PA8, aux)
-DebouncedInput toggle[2];       // [0] = SW1 left toggle (PE9/PA3), [1] = SW2 right toggle (PE13/PE11)
+DebouncedInput footswitch[2];   // [0] = FS1 (PC11, flinch), [1] = FS2 (PA8, tap tempo)
 
-static const char *TogglePositionName(int pos)
-{
-    return pos == 0 ? "up" : (pos == 2 ? "down" : "middle");
-}
+// ---- Flinch (stutter) ----
+//
+// The relay stays on, so the codec always hears the guitar. With FS1 up the input passes
+// straight through. The input is always recorded into flinchHistory, even while FS1 is
+// down, so a quick re-press captures what was just played. On each FS1 down the slice is
+// the last semiquaver before the press, and it repeats straight away. Over the next
+// semiquaver it is copied into flinchSlice one sample at a time (no burst of work in the
+// audio interrupt), together with the semiquaver after the press, so a repeat can run up
+// to two semiquavers long (duty 200). Each sample is copied before playback reaches it.
+// Engaging and releasing crossfade between the dry input and the stutter over
+// FLINCH_EDGE_SAMPLES.
+//
+// Every semiquaver a new repeat starts at the beginning of the slice and plays for
+// duty% of a semiquaver.
+// - Up to 100: the end of each repeat S-curves down to silence, and just before the next
+//   repeat the output S-curves up to that repeat's first sample, so it starts with no jump.
+//   When the gap is too short for both (near 100) the two curves overlap; at 100 it is one
+//   S-curve from the outgoing audio to the first sample.
+// - Above 100: each repeat runs on by (duty - 100)% of a semiquaver and crossfades into
+//   the next one.
 
-// 0 = up, 1 = middle, 2 = down (pins read low in the selected position)
-static int ReadToggle(GPIO_TypeDef *upPort, uint16_t upPin, GPIO_TypeDef *downPort, uint16_t downPin)
-{
-    if (HAL_GPIO_ReadPin(upPort, upPin) == GPIO_PIN_RESET) return 0;
-    if (HAL_GPIO_ReadPin(downPort, downPin) == GPIO_PIN_RESET) return 2;
-    return 1;
-}
+float flinchHistory[FLINCH_HISTORY_SIZE];
+uint32_t flinchWritePos = 0;  // Only used in the audio interrupt
+float flinchSlice[2 * FLINCH_SLICE_MAX];  // The frozen slice: the semiquaver before the press, then the one after
 
-static void PrintControl(int index)
+volatile bool     flinchHeld = false;          // FS1 is down
+volatile uint32_t flinchSliceLen = 0;          // One semiquaver in samples, from the tap tempo
+volatile uint32_t flinchDuty = FLINCH_DUTY_DEFAULT;  // 10-200, percent of a semiquaver each repeat plays
+volatile float    flinchGain = 1.0f;           // Volume compensation for the duty cycle
+
+static uint32_t SemiquaverSamples(uint32_t bpmX100)
 {
-    char volts[16];
-    FormatVolts(volts, sizeof(volts), reportedVolts[index]);
-    if (index == EXP_INDEX) {
-        UART3_Printf("EXP = %s\n", volts);
-    } else {
-        UART3_Printf("POT%d = %s\n", index + 1, volts);
+    // A semiquaver is a quarter beat: 48000 * 60 / 4 * 100 / bpmX100, rounded
+    uint32_t samples = (72000000u + bpmX100 / 2) / bpmX100;
+    if (samples > FLINCH_SLICE_MAX) {
+        samples = FLINCH_SLICE_MAX;
     }
+    return samples;
 }
 
-static void PrintFootswitch(int index)
+static void Flinch_SetDuty(uint32_t duty)
 {
-    UART3_Printf("FS%d %s\n", index + 1, footswitch[index].stable ? "down" : "up");
+    // Below 100, keep the average power the same as duty 100: power scales with duty, so
+    // gain = sqrt(100 / duty) (+10 dB at 10). Above 100 the equal-power crossfade already keeps the level.
+    flinchGain = duty < 100 ? sqrtf(100.0f / (float) duty) : 1.0f;
+    flinchDuty = duty;
 }
 
-static void PrintToggle(int index)
+// Raised-cosine S-curve: 0 at t = 0, 1 at t = 1, flat at both ends
+static float SCurve(float t)
 {
-    UART3_Printf("SW%d (%s) = %s\n", index + 1, index == 0 ? "left" : "right", TogglePositionName(toggle[index].stable));
-}
-
-// ---- Tremolo (square wave, 50% duty, one on/off cycle per beat) ----
-
-volatile float tremoloPhaseInc = TREMOLO_DEFAULT_BPM / 60.0f / SAMPLING_FREQUENCY_HZ;  // Cycles per sample
-volatile bool  tremoloResetPhase = false;  // Set on each tap so "on" starts on the beat
-
-static void Tremolo_SetBpmX100(uint32_t bpmX100)
-{
-    tremoloPhaseInc = (bpmX100 / 100.0f) / 60.0f / SAMPLING_FREQUENCY_HZ;
+    return 0.5f - 0.5f * cosf(3.1415927f * t);
 }
 
 // Called per sample from the audio interrupt
-static float Tremolo_Process(float in)
+static float Flinch_Process(float in)
 {
-    static float phase = 0.0f;
-    static float gain = 1.0f;
+    static bool wasHeld = false;
+    static bool frozen = false;       // Stutter playing (including the release crossfade)
+    static bool repeated = false;     // At least one repeat has finished, so a previous one can still be running on
+    static uint32_t captureStart = 0; // History position of the slice start (one semiquaver before the press)
+    static uint32_t sliceLen = 0;     // Semiquaver length latched at the press
+    static uint32_t filled = 0;       // Samples since the press copied into flinchSlice (up to sliceLen)
+    static uint32_t pos = 0;          // Position in the current repeat
+    static uint32_t mixPos = 0;       // Dry/stutter crossfade: 0 = dry, FLINCH_EDGE_SAMPLES = all stutter
 
-    if (tremoloResetPhase) {
-        tremoloResetPhase = false;
-        phase = 0.0f;
+    bool held = flinchHeld;
+    if (held && !wasHeld) {  // Every press captures a new slice, even during the release crossfade
+        frozen = true;
+        sliceLen = flinchSliceLen;
+        captureStart = flinchWritePos - sliceLen;
+        filled = 0;
+        pos = 0;
+        repeated = false;
     }
-    phase += tremoloPhaseInc;
-    if (phase >= 1.0f) {
-        phase -= 1.0f;
+    wasHeld = held;
+    if (held) {
+        if (mixPos < FLINCH_EDGE_SAMPLES) mixPos++;
+    } else if (mixPos > 0) {
+        mixPos--;
+    } else {
+        frozen = false;
     }
 
-    float target = (phase < 0.5f) ? 1.0f : 0.0f;
-    gain += (target - gain) * TREMOLO_EDGE_COEFF;
-    return in * gain;
+    flinchHistory[flinchWritePos & (FLINCH_HISTORY_SIZE - 1)] = in;
+    flinchWritePos++;
+
+    if (frozen && filled < sliceLen) {
+        flinchSlice[filled] = flinchHistory[(captureStart + filled) & (FLINCH_HISTORY_SIZE - 1)];  // Before the press
+        flinchSlice[sliceLen + filled] = in;  // After the press, for repeats running on past a semiquaver
+        filled++;
+    }
+
+    if (!frozen) {
+        return in;
+    }
+
+    uint32_t duty = flinchDuty;  // Read every sample so UART changes apply straight away
+    float out = 0.0f;
+    if (duty <= 100) {
+        uint32_t playLen = sliceLen * duty / 100;
+        uint32_t fadeLen = playLen / 2 < FLINCH_EDGE_SAMPLES ? playLen / 2 : FLINCH_EDGE_SAMPLES;
+        uint32_t approachLen = FLINCH_EDGE_SAMPLES;  // A semiquaver is always far longer than this
+        if (pos < playLen) {
+            float gain = 1.0f;
+            if (pos + fadeLen >= playLen) {  // Fade-out: reaches 0 on the last played sample
+                gain = 1.0f - SCurve((float) (pos + fadeLen + 1 - playLen) / (float) fadeLen);
+            }
+            out = flinchSlice[pos] * gain;
+        }
+        if (pos + approachLen >= sliceLen) {  // Approach: reaches the first sample on the last sample of the period
+            float first = flinchSlice[0];
+            out += first * SCurve((float) (pos + approachLen + 1 - sliceLen) / (float) approachLen);
+        }
+    } else {
+        float current = flinchSlice[pos];
+        uint32_t fadeLen = sliceLen * (duty - 100) / 100;
+        if (repeated && pos < fadeLen) {
+            // Equal-power crossfade (sin/cos) from the previous repeat's run-on into this repeat.
+            // The two are unrelated audio, so their powers add and the level stays constant.
+            float x = ((float) pos + 0.5f) / (float) fadeLen * 1.5707963f;
+            float previous = flinchSlice[sliceLen + pos];
+            out = current * sinf(x) + previous * cosf(x);
+        } else {
+            out = current;  // The first repeat has nothing to fade in from; the engage crossfade covers its start
+        }
+    }
+    if (++pos >= sliceLen) {
+        pos = 0;
+        repeated = true;
+    }
+    out *= flinchGain;
+
+    if (mixPos < FLINCH_EDGE_SAMPLES) {
+        float mix = SCurve((float) mixPos / (float) FLINCH_EDGE_SAMPLES);
+        out = in * (1.0f - mix) + out * mix;
+    }
+    return out;
+}
+
+static void PrintDuty(void)
+{
+    // Gain in hundredths of a dB, without float printf: 20 * log10(gain)
+    int32_t dbX100 = (int32_t) lroundf(2000.0f * log10f(flinchGain));
+    uint32_t mag = (uint32_t) (dbX100 < 0 ? -dbX100 : dbX100);
+    UART3_Printf("Duty = %lu%% (gain %c%lu.%02lu dB)\n", (unsigned long) flinchDuty, dbX100 < 0 ? '-' : '+',
+                 (unsigned long) (mag / 100), (unsigned long) (mag % 100));
 }
 
 // ---- Tap tempo (FS2) ----
@@ -340,12 +419,10 @@ static void CycleCounter_Init(void)
 
 static void PrintTapTempo(void)
 {
-    if (tapBpmX100 == 0) {
-        UART3_Write("Tap Tempo = -- (tap FS2 twice)\n");
-    } else {
-        UART3_Printf("Tap Tempo = %lu.%02lu BPM (avg of %u)\n", (unsigned long) (tapBpmX100 / 100),
-                     (unsigned long) (tapBpmX100 % 100), (unsigned) tapIntervalCount);
-    }
+    uint32_t bpmX100 = tapBpmX100 ? tapBpmX100 : FLINCH_DEFAULT_BPM_X100;
+    uint32_t sliceMs = (flinchSliceLen + 24) / 48;
+    UART3_Printf("Tempo = %lu.%02lu BPM%s, semiquaver = %lu ms\n", (unsigned long) (bpmX100 / 100),
+                 (unsigned long) (bpmX100 % 100), tapBpmX100 ? "" : " (default, tap FS2 twice)", (unsigned long) sliceMs);
 }
 
 // Call on each FS2 press with the tick it was detected and the cycle count of its first edge.
@@ -372,43 +449,28 @@ static void TapTempo_Tap(uint32_t nowMs, uint32_t edgeCycles)
             sum += tapIntervals[i];
         }
         tapBpmX100 = CyclesToBpmX100((sum + tapIntervalCount / 2) / tapIntervalCount);
-        Tremolo_SetBpmX100(tapBpmX100);
+        flinchSliceLen = SemiquaverSamples(tapBpmX100);  // Takes effect on the next FS1 press
         PrintTapTempo();
     }
 
-    tremoloResetPhase = true;  // Every tap re-aligns the tremolo to the beat
     tapHaveFirst = true;
     tapLastMs = nowMs;
     tapLastCycles = edgeCycles;
 }
 
-// ---- Bypass relay (FS1) ----
+// ---- Relay (switched on once at startup and left on) ----
 
-volatile bool effectOn = false;   // false = true bypass (relay off), true = audio through codec + MCU
 bool     relayMuted = false;
 uint32_t relayMutedAt = 0;
 
-static void PrintEffectMode(void)
-{
-    if (effectOn) {
-        uint32_t bpmX100 = tapBpmX100 ? tapBpmX100 : (uint32_t) (TREMOLO_DEFAULT_BPM * 100.0f);
-        UART3_Printf("Effect = ON (relay on: tremolo at %lu.%02lu BPM%s)\n", (unsigned long) (bpmX100 / 100),
-                     (unsigned long) (bpmX100 % 100), tapBpmX100 ? "" : ", default");
-    } else {
-        UART3_Write("Effect = BYPASS (relay off: true bypass)\n");
-    }
-}
-
-// Mute the output, switch the relay and LED, and unmute RELAY_MUTE_MS later (see Relay_Update)
+// Mute the output, switch the relay, and unmute RELAY_MUTE_MS later (see Relay_Update)
 static void Relay_Set(bool on, uint32_t now)
 {
     HAL_GPIO_WritePin(GPIO_Out_Mute_GPIO_Port, GPIO_Out_Mute_Pin, GPIO_PIN_SET);
     relayMuted = true;
     relayMutedAt = now;
 
-    effectOn = on;
     HAL_GPIO_WritePin(GPIO_Out_Bypass_GPIO_Port, GPIO_Out_Bypass_Pin, on ? GPIO_PIN_SET : GPIO_PIN_RESET);
-    HAL_GPIO_WritePin(GPIOA, GPIO_PIN_11, on ? GPIO_PIN_SET : GPIO_PIN_RESET);  // Right LED
 }
 
 static void Relay_Update(uint32_t now)
@@ -422,15 +484,9 @@ static void Relay_Update(uint32_t now)
 static void PrintStatus(void)
 {
     UART3_Write("--- status ---\n");
-    for (int i = 0; i < CONTROL_SETTING_COUNT; i++) {
-        PrintControl(i);
-    }
-    PrintFootswitch(0);
-    PrintFootswitch(1);
-    PrintToggle(0);
-    PrintToggle(1);
     PrintTapTempo();
-    PrintEffectMode();
+    PrintDuty();
+    UART3_Printf("FS1 %s (%s)\n", footswitch[0].stable ? "down" : "up", footswitch[0].stable ? "flinch" : "dry");
     UART3_Write("--------------\n");
 }
 
@@ -443,6 +499,20 @@ static bool CommandIs(const char *line, const char *cmd)
     }
     while (*line == ' ') line++;
     return *line == '\0';
+}
+
+// Parses "duty N" or a bare "N". Returns false if the line isn't a duty command.
+static bool ParseDuty(const char *line, long *duty)
+{
+    while (*line == ' ') line++;
+    if (strncasecmp(line, "duty", 4) == 0) {
+        line += 4;
+    }
+    char *end;
+    *duty = strtol(line, &end, 10);
+    if (end == line) return false;
+    while (*end == ' ') end++;
+    return *end == '\0';
 }
 
 
@@ -505,9 +575,8 @@ void Process_HalfBuffer() {
         // BEGIN DSP ////////////////////////////////////////////////////////////
         ///////////////////////////////////////////////////////////////////////// 
 
-        // fx/test: tap-tempo tremolo, only heard when the relay is on (FS1).
-        // The clean signal chopping on/off at the tempo proves the codec in/out and processing work.
-        leftOut = Tremolo_Process(leftIn);
+        // fx/flinch: semiquaver stutter while FS1 is held
+        leftOut = Flinch_Process(leftIn);
 
         /////////////////////////////////////////////////////////////////////////
         // END DSP ////////////////////////////////////////////////////////////
@@ -646,7 +715,7 @@ int main(void)
   halStatus = HAL_SAI_Init(&hsai_BlockA1);
   halStatus = HAL_SAI_Init(&hsai_BlockB1);
 
-  // Start in true bypass (relay off); FS1 toggles the relay
+  // Relay off until the codec is running; it is switched on below and stays on
   HAL_GPIO_WritePin(GPIOD, GPIO_PIN_0, GPIO_PIN_RESET);
 
   /*
@@ -672,18 +741,15 @@ int main(void)
 
   UART3_Init();
   CycleCounter_Init();
-  UART3_Write("\n\n=== GuitarPedalSTM32 hardware test (fx/test) ===\n"
-              "Move pots, press footswitches, flip toggles. Send 'status' for all readings.\n");
+  flinchSliceLen = SemiquaverSamples(FLINCH_DEFAULT_BPM_X100);
+  Flinch_SetDuty(FLINCH_DUTY_DEFAULT);
+  Relay_Set(true, HAL_GetTick());  // Audio always goes through the codec; FS1 up passes it straight through
 
-  // Seed the inputs so only real changes are printed, then show the starting state
-  HAL_Delay(100);  // ADC is triggered by TIM3 roughly every 11 ms
-  for (int i = 0; i < CONTROL_SETTING_COUNT; i++) {
-      reportedVolts[i] = AdcToVolts(controlSettingBuf[i]);
-  }
+  UART3_Write("\n\n=== GuitarPedalSTM32 flinch (fx/flinch) ===\n"
+              "Tap FS2 for tempo, hold FS1 to stutter. Send 'duty 10'..'duty 200' (or just the number), or 'status'.\n");
+
   footswitch[0].stable = footswitch[0].pending = (HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_11) == GPIO_PIN_RESET);
   footswitch[1].stable = footswitch[1].pending = (HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8) == GPIO_PIN_RESET);
-  toggle[0].stable = toggle[0].pending = ReadToggle(GPIOE, GPIO_PIN_9, GPIOA, GPIO_PIN_3);
-  toggle[1].stable = toggle[1].pending = ReadToggle(GPIOE, GPIO_PIN_13, GPIOE, GPIO_PIN_11);
   PrintStatus();
 
   /* USER CODE END 2 */
@@ -697,50 +763,43 @@ int main(void)
     /* USER CODE BEGIN 3 */
     uint32_t now = HAL_GetTick();
 
-    // Pots and expression: report when one moves more than POT_REPORT_DELTA_V
-    if (controlSettingsFlag) {
-        controlSettingsFlag = 0;
-        for (int i = 0; i < CONTROL_SETTING_COUNT; i++) {
-            float volts = AdcToVolts(controlSettingBuf[i]);
-            controlSetting[i] = volts / ADC_VREF_VOLTS;
-            if (fabsf(volts - reportedVolts[i]) > POT_REPORT_DELTA_V) {
-                reportedVolts[i] = volts;
-                PrintControl(i);
-            }
-        }
-    }
-
     // Footswitches
     if (footswitch[0].Update(HAL_GPIO_ReadPin(GPIOC, GPIO_PIN_11) == GPIO_PIN_RESET, now)) {
-        PrintFootswitch(0);
-        if (footswitch[0].stable) {  // FS1 pressed: toggle bypass relay
-            Relay_Set(!effectOn, now);
-            PrintEffectMode();
-        }
+        // FS1 is momentary: held = stutter, released = dry
+        flinchHeld = footswitch[0].stable;
+        HAL_GPIO_WritePin(GPIOA, GPIO_PIN_11, footswitch[0].stable ? GPIO_PIN_SET : GPIO_PIN_RESET);  // Right LED
+        UART3_Write(footswitch[0].stable ? "FS1 down: flinch\n" : "FS1 up: dry\n");
     }
     Relay_Update(now);
     if (footswitch[1].Update(HAL_GPIO_ReadPin(GPIOA, GPIO_PIN_8) == GPIO_PIN_RESET, now)) {
-        PrintFootswitch(1);
         if (footswitch[1].stable) {  // FS2 pressed: tap tempo
             TapTempo_Tap(now, footswitch[1].edgeCycles);
         }
     }
 
-    // Toggle switches
-    if (toggle[0].Update(ReadToggle(GPIOE, GPIO_PIN_9, GPIOA, GPIO_PIN_3), now)) {
-        PrintToggle(0);
-    }
-    if (toggle[1].Update(ReadToggle(GPIOE, GPIO_PIN_13, GPIOE, GPIO_PIN_11), now)) {
-        PrintToggle(1);
-    }
-
     // Commands
+    if (!uartRxReady && uartRxLen > 0) {
+        NVIC_DisableIRQ(USART3_IRQn);  // Don't let a character land between the check and ending the line
+        if (uartRxLen > 0 && (HAL_GetTick() - uartRxLastMs) >= UART_LINE_IDLE_MS) {
+            uartRxLine[uartRxLen] = '\0';
+            uartRxReady = true;
+        }
+        NVIC_EnableIRQ(USART3_IRQn);
+    }
     if (uartRxReady) {
         __asm volatile ("" ::: "memory");  // Read the line the UART interrupt just finished writing
+        long duty;
         if (CommandIs(uartRxLine, "status")) {
             PrintStatus();
+        } else if (ParseDuty(uartRxLine, &duty)) {
+            if (duty < (long) FLINCH_DUTY_MIN || duty > (long) FLINCH_DUTY_MAX) {
+                UART3_Printf("Duty must be %u-%u\n", FLINCH_DUTY_MIN, FLINCH_DUTY_MAX);
+            } else {
+                Flinch_SetDuty((uint32_t) duty);
+                PrintDuty();
+            }
         } else {
-            UART3_Printf("Unknown command '%s'. Try: status\n", uartRxLine);
+            UART3_Printf("Unknown command '%s'. Try: duty 10-200, status\n", uartRxLine);
         }
         uartRxLen = 0;
         uartRxReady = false;
