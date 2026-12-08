@@ -57,11 +57,11 @@ Changes from v3.0:
   LCSC C55099228). The extra pins carry the ST-LINK virtual COM port, wired to USART3 on PB10 (TX) and PB11 (RX) through the new
   `DEBUG_TX` / `DEBUG_RX` nets.
 - **Layout and routing:** changes across the board.
-- **Part changes:**
+- **Lower-cost parts:**
   - **U8:** CPC1018N → AQY212SX (C719754).
-  - **R22:** 1K → 330R (C17630).
+  - **R22:** 1K → 330R (C17630), to give the AQY212SX's LED enough current to switch on and off reliably.
   - **K1:** G6K-2G-Y DC5 → HFD4/5-SR (C64399).
-- **LCSC substitutions (same values):** C6/C11 1u → C5199872; 2M resistors → C2984387; FB1/FB2 → C21519.
+  - **Same-value LCSC substitutions:** C6/C11 1u → C5199872; 2M resistors → C2984387; FB1/FB2 → C21519.
 - **BOM:** now also lists the off-board parts: pots, toggles, footswitches, LEDs, knobs, LED bezels and pot dust covers.
 - **Fab files:** `fab/GuitarPedalSTM32_v3.1.zip`, `fab/GuitarPedalSTM32_v3.1_BOM.csv` and `STM32H7_GuitarPedal-all.pos`.
 
