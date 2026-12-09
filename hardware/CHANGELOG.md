@@ -42,6 +42,10 @@ Open questions:
 
 - **BOOT0:** add a 10 kΩ pull-down from BOOT0 (pin 94) to GND. It floats on v3.0/v3.1, and new boards need the boot-address option-byte fix
   in [DEVELOPMENT.md](../DEVELOPMENT.md) instead.
+- **Power jack:** move the power plug to a better position.
+- **4-layer board:** move to 4 layers and redo the layout.
+- **3V3 regulator (U7) heat:** U7 runs at about 60 °C dropping 9 V to 3.3 V. Solve this.
+- **Cost down:** reduce the BOM and fab cost.
 
 ### Firmware impact
 
