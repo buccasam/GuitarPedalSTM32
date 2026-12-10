@@ -134,6 +134,8 @@ export class PedalState extends EventTarget {
           if (!p) return `unknown destination '${dest}'`;
           const lo = this.parseValue(p, a[3]), hi = this.parseValue(p, a[4]);
           if (lo === null || hi === null) return 'use: route <src> <dest> range <lo> <hi>';
+          const clash = this.sweepClash(dest);
+          if (clash) return clash;
           this.routes.push({ src, dest, amount: 1, mode: 'range', lo, hi });
           what = 'routes';
           break;
@@ -145,8 +147,23 @@ export class PedalState extends EventTarget {
         if (a[i] !== undefined) mode = a[i];
         if (!SOURCES.includes(src)) return `unknown source '${src}'`;
         if (dest !== 'tempo.tap' && !this.byId.has(dest)) return `unknown destination '${dest}'`;
+        if (mode === 'offset') {
+          const clash = this.sweepClash(dest);
+          if (clash) return clash;
+        }
         this.routes.push({ src, dest, amount, mode });
         what = 'routes';
+        break;
+      }
+      case 'range': {
+        const r = this.routes[+w[1]];
+        if (!r || r.mode !== 'range' || w.length !== 4) return `route ${w[1]} isn't a range`;
+        const p = this.byId.get(r.dest);
+        const lo = this.parseValue(p, w[2]), hi = this.parseValue(p, w[3]);
+        if (lo === null || hi === null) return 'use: range <n> <lo> <hi>';
+        r.lo = lo;
+        r.hi = hi;
+        what = 'range:' + w[1];
         break;
       }
       case 'mode':
@@ -190,6 +207,16 @@ export class PedalState extends EventTarget {
   // The abs route a source drives a parameter with, or null
   absRoute(src) {
     return this.routes.find((r) => r.src === src && r.mode === 'abs' && r.dest !== 'tempo.tap') ?? null;
+  }
+
+  // The index of the offset/range route on a parameter (one per parameter, as on the pedal), or -1
+  sweepOf(id) {
+    return this.routes.findIndex((r) => r.dest === id && (r.mode === 'offset' || r.mode === 'range'));
+  }
+
+  sweepClash(id) {
+    const i = this.sweepOf(id);
+    return i < 0 ? null : `${id} is already swept by route ${i}: one LFO/range per parameter`;
   }
 
   routesTo(id) { return this.routes.filter((r) => r.dest === id); }

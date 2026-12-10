@@ -163,7 +163,11 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
   - `offset`: added to the base value, as a fraction of the range. This is how LFOs and expression sweeps work.
   - `range`: the source sweeps the parameter between two values, in the parameter's own units: an LFO's -1 and
     +1 (a knob's 0 and 1) land exactly on them (`route lfoA lpf.freq range 300 3000`). Applied on the audio side
-    like `offset`; while routed it replaces the parameter's own value.
+    like `offset`; while routed it replaces the parameter's own value. `range <n> <lo> <hi>` moves a range
+    route's ends in place (the web app's two-handle slider sends it while you drag).
+  - **One sweep per parameter:** a parameter takes at most one `offset` or `range` route; a second is refused
+    (`err lpf.freq is already swept by route 7`), since two would add up to nonsense. Knobs (`abs`) can still
+    set its base.
   - `trigger`: fires on a rising edge. On `tempo.tap` it taps the tempo; on a parameter it flips it between its
     minimum and maximum (`route fs1 clip.on trigger` = a latching on/off switch).
 - **Destinations** are any parameter, or `tempo.tap`. Later: another route's amount (`route.3.amount`), so a knob
@@ -274,6 +278,7 @@ It's readable in any serial terminal, so every feature is tested by hand before 
 > routes                                 → lists the table
 > set lfoA.sync 1/2                      → LFOs are parameters: lfoA.rate, lfoA.sync, lfoA.shape
 > route lfoA lpf.freq range 300 3000     → sweep a parameter between two values
+> range 8 500 2000                       → new ends for range route 8
 > mode fs1 momentary
 > exprange 0.05 0.92                     → heel/toe calibration, saved in the preset
 > sources                                → current value of every source
@@ -341,7 +346,7 @@ files, run `make`/`make flash`, and run the render tool.
 - **Listen** (header): hear the Play tab's chain and settings live on the computer. The helper keeps the render
   tool running (`--live`); the page fetches ~43 ms of audio at a time, about 0.25 s ahead, and every change made
   in the page goes along with the next request, so it's heard within ~0.3 s. LFO meters and swept parameters
-  move with it. Before/After switches instantly.
+  move with it, each position shown when its audio is heard (not when it's rendered, ~0.25 s earlier). Before/After switches instantly.
 - **Render**: the Play tab's chain and settings over a generator or a sample WAV (e.g. the IDMT-SMT-GUITAR
   dataset), plus timed events; before/after playback, waveform and spectrum.
 - **Offline**: with no pedal connected the page works on a model of a chain, filled by running `list` and `dump`

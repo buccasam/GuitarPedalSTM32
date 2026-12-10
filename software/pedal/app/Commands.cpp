@@ -153,6 +153,32 @@ bool Set(const char *id, const char *text)
     return true;
 }
 
+bool AlreadySwept(int dest)
+{
+    char id[48];
+    Engine::Params().FullId(dest, id, sizeof(id));
+    Print("err %s is already swept by route %d: one LFO/range per parameter\n", id, Engine::Matrix().SweepOf(dest));
+    return false;
+}
+
+// "range <n> <lo> <hi>": new ends for range route n, in its parameter's units
+bool SetRange(char **w)
+{
+    ModMatrix &m = Engine::Matrix();
+    float index;
+    if (!ParseNumber(w[1], &index) || index < 0 || (size_t) index >= m.RouteCount() ||
+        m.GetRoute((size_t) index).mode != RouteMode::Range) {
+        return Fail("route %s isn't a range", w[1]);
+    }
+    const ParamDesc &d = Engine::Params().Desc(m.GetRoute((size_t) index).dest);
+    float lo, hi;
+    if (!ParseParamValue(d, w[2], &lo)) return Fail("bad value '%s'", w[2]);
+    if (!ParseParamValue(d, w[3], &hi)) return Fail("bad value '%s'", w[3]);
+    m.SetRange((size_t) index, ParamRegistry::ToPos(d, lo), ParamRegistry::ToPos(d, hi));
+    PrintRoute((size_t) index);
+    return true;
+}
+
 bool AddRoute(char **w, int n)
 {
     ModSource src;
@@ -174,6 +200,7 @@ bool AddRoute(char **w, int n)
         if (!ParseParamValue(d, w[5], &hi)) return Fail("bad value '%s'", w[5]);
         int index = Engine::Matrix().AddRoute(src, dest, 1.0f, RouteMode::Range, ParamRegistry::ToPos(d, lo),
                                               ParamRegistry::ToPos(d, hi));
+        if (index == -2) return AlreadySwept(dest);
         if (index < 0) return Fail("%s", "route table full");
         PrintRoute((size_t) index);
         return true;
@@ -191,6 +218,7 @@ bool AddRoute(char **w, int n)
     if (dest == kDestTempoTap && mode != RouteMode::Trigger) return Fail("%s needs mode trigger", "tempo.tap");
 
     int index = Engine::Matrix().AddRoute(src, dest, amount, mode);
+    if (index == -2) return AlreadySwept(dest);
     if (index < 0) return Fail("%s", "route table full");
     PrintRoute((size_t) index);
     return true;
@@ -281,6 +309,8 @@ bool Commands_Run(const char *line, CommandOutput out)
         matrix.SetSource(s, v);  // Like a hand on the control: knob routes still use soft takeover
     } else if (strcasecmp(cmd, "sources") == 0 && n == 1) {
         Sources();
+    } else if (strcasecmp(cmd, "range") == 0 && n == 4) {
+        ok = SetRange(w);
     } else if (strcasecmp(cmd, "dump") == 0 && n == 1) {
         Dump();
     } else if (strcasecmp(cmd, "chain") == 0 && n == 2) {

@@ -2,7 +2,7 @@
 //
 // Drag a box to move it, drag from an output (right) to an input (left) to wire them, click a box or wire to
 // select it, Delete/Backspace removes the selection. An output can feed several inputs; an input takes one wire
-// (a new one replaces it).
+// (a new one replaces it). Double-click a module to rename it.
 
 import { INPUTS, HAS_OUTPUT, label, portName } from './chaingen.js';
 
@@ -27,6 +27,10 @@ export class GraphEditor extends EventTarget {
     this.ghost = el('path', { class: 'wire ghost', d: '' }, svg);
 
     svg.addEventListener('pointerdown', (e) => { if (e.target === svg) this.select(null); });
+    // Boxes are redrawn on every click, so listen here rather than on the box
+    svg.addEventListener('dblclick', () => {
+      if (this.selectedNode()?.cls) this.dispatchEvent(new Event('rename'));
+    });
     document.addEventListener('keydown', (e) => {
       if (!this.svg.isConnected || this.svg.closest('.tab-page:not(.active)')) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
@@ -81,9 +85,12 @@ export class GraphEditor extends EventTarget {
     this.changed();
   }
 
+  // Names become C++ identifiers and parameter prefixes: "Bass Filter" -> "bass_filter"
   rename(id, name) {
     const n = this.graph.nodes.find((x) => x.id === id);
-    n.name = name;
+    const clean = name.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^[^a-z]+|_+$/g, '').slice(0, 12);
+    if (!clean) return;
+    n.name = clean;
     this.draw();
     this.changed();
   }

@@ -75,6 +75,8 @@ void ModMatrix::EndEdit()
 int ModMatrix::AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo, float hi)
 {
     if (RouteCount() >= kMaxRoutes) return -1;
+    bool sweep = mode == RouteMode::Offset || mode == RouteMode::Range;
+    if (sweep && dest >= 0 && SweepOf(dest) >= 0) return -2;
     Route *t = BeginEdit();
     int next = 1 - active_;
     size_t index = counts_[next]++;
@@ -83,6 +85,25 @@ int ModMatrix::AddRoute(ModSource src, int dest, float amount, RouteMode mode, f
     if (!IsContinuous(src)) t[index].lastPos = AbsPos(t[index]);
     EndEdit();
     return (int) index;
+}
+
+int ModMatrix::SweepOf(int dest) const
+{
+    for (size_t i = 0; i < RouteCount(); i++) {
+        const Route &r = GetRoute(i);
+        if (r.dest == dest && (r.mode == RouteMode::Offset || r.mode == RouteMode::Range)) return (int) i;
+    }
+    return -1;
+}
+
+bool ModMatrix::SetRange(size_t index, float lo, float hi)
+{
+    if (index >= RouteCount() || GetRoute(index).mode != RouteMode::Range) return false;
+    Route *t = BeginEdit();
+    t[index].lo = lo;
+    t[index].hi = hi;
+    EndEdit();
+    return true;
 }
 
 bool ModMatrix::RemoveRoute(size_t index)

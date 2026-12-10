@@ -288,6 +288,7 @@ export class LivePlayer extends EventTarget {
     this.running = true;
     this.busy = false;
     this.timer = setInterval(() => this.pump(), 20);
+    this.statusTimers = new Set();
     this.dispatchEvent(new Event('state'));
   }
 
@@ -295,17 +296,19 @@ export class LivePlayer extends EventTarget {
     if (!this.running) return;
     this.running = false;
     clearInterval(this.timer);
+    for (const t of this.statusTimers ?? []) clearTimeout(t);
     for (const s of this.sources) { try { s.stop(); } catch { /* done */ } }
     this.master?.disconnect();
     this.dispatchEvent(new Event('state'));
     await fetch('/api/live/stop', { method: 'POST', body: '{}' }).catch(() => {});
   }
 
-  // A command for the live engine. A newer `set` of the same parameter replaces one still waiting.
+  // A command for the live engine. A newer `set` of the same parameter, or `range` of the same route, replaces
+  // one still waiting.
   queue(cmd) {
     if (!this.running) return;
-    const m = cmd.match(/^set (\S+) /);
-    if (m) this.pending = this.pending.filter((c) => !c.startsWith(`set ${m[1]} `));
+    const m = cmd.match(/^(set|range) (\S+) /);
+    if (m) this.pending = this.pending.filter((c) => !c.startsWith(`${m[1]} ${m[2]} `));
     this.pending.push(cmd);
   }
 
@@ -322,7 +325,7 @@ export class LivePlayer extends EventTarget {
         if (!r.ok) throw new Error('live render stopped');
         const errors = JSON.parse(r.headers.get('X-Live-Errors') || '[]');
         for (const e of errors) this.dispatchEvent(new CustomEvent('error', { detail: e }));
-        this.dispatchEvent(new CustomEvent('status', { detail: r.headers.get('X-Live-State') || '' }));
+        const status = r.headers.get('X-Live-State') || '';
         const data = new Float32Array(await r.arrayBuffer());
         const n = data.length / 2;
         if (!this.running) break;
@@ -338,6 +341,13 @@ export class LivePlayer extends EventTarget {
           this.sources.push(src);
         }
         this.next += n / this.rate;
+        // The status is the engine at the end of this chunk: show it when that is heard, not ~LEAD early
+        const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0;
+        const t = setTimeout(() => {
+          this.statusTimers.delete(t);
+          if (this.running) this.dispatchEvent(new CustomEvent('status', { detail: status }));
+        }, Math.max(0, (this.next + latency - this.ctx.currentTime) * 1000));
+        this.statusTimers.add(t);
       }
     } catch (e) {
       this.dispatchEvent(new CustomEvent('error', { detail: e.message }));

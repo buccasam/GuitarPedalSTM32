@@ -69,8 +69,11 @@ public:
     void  ExpRange(float *heel, float *toe) const { *heel = expHeel_; *toe = expToe_; }
 
     // ---- Routes (main loop) ----
-    // Index, or -1 if full. lo and hi (positions) are for RouteMode::Range.
+    // Index; -1 if the table is full; -2 if mode is offset or range and dest already has such a route (one
+    // sweep per parameter: two would add up to nonsense). lo and hi (positions) are for RouteMode::Range.
     int          AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo = 0.0f, float hi = 1.0f);
+    int          SweepOf(int dest) const;  // Index of the offset/range route on dest, or -1
+    bool         SetRange(size_t index, float lo, float hi);  // A range route's ends, as positions
     bool         RemoveRoute(size_t index);
     void         ClearRoutes();
     size_t       RouteCount() const { return counts_[active_]; }

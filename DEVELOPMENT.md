@@ -193,14 +193,17 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   edit routes; save presets (kept in the browser, exportable as `.txt`). "Unroute knobs" helps while the knobs
   aren't fitted: unconnected ADC inputs float and would keep taking over.
 - **Chain editor**: open a chain (hand-written ones open as a copy), add modules from the left, wire outputs to
-  inputs, name the modules, write the setup commands, then Save / Build / Build + flash. It writes
+  inputs, name the modules (double-click one: two filters can be `bass` and `treble`, giving `bass.freq` and
+  `treble.freq`, grouped under those names in Play), write the setup commands, then Save / Build / Build + flash. It writes
   `software/pedal/app/chains/<name>.cpp`.
 - **🎧 Listen** (top right): plays the input chosen in the Render tab on a loop through the Play tab's chain and
   settings, on this computer, and keeps up with every change you make (about 0.3 s behind). Before/After
   switches instantly. This is the pedal's code running on the PC, not audio from the pedal.
-- **LFOs**: press `~` on a parameter to sweep it with a free LFO, then set the LFO's rate, sync and shape under
-  LFOs, and the sweep's from/to in the route table (mode `range`). An LFO's rate can itself be routed from
-  another LFO.
+- **LFOs**: press `~` on a parameter to sweep it with a free LFO (press it again to stop). The slider then
+  has two handles: where the sweep starts (hollow, the LFO at -1) and ends (filled, at +1); the white dot is
+  where it is now. Set the LFO's rate, sync and shape under LFOs. One LFO per parameter. An LFO's rate can
+  itself be routed from another LFO.
+- Parameter sections fold (click the header; remembered per chain). LEDs are at the bottom, folded.
 - **Render**: renders the Play tab's chain and settings over the chosen input, with optional timed events
   (`1.5 set flinch.hold 1`), then shows before/after waveforms and spectra. Before/After switches instantly while
   playing (or press `a`); space plays.

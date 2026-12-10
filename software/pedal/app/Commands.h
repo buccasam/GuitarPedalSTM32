@@ -8,7 +8,9 @@
 //   bpm <value>                             set the tempo
 //   route <src> <dest> [amount] [mode]      add a route; prints "route <n> ...". amount defaults to 1;
 //                                           mode to trigger for tempo.tap, else abs (offset for LFOs)
-//   route <src> <dest> range <lo> <hi>      sweep dest between two values: route lfoA lpf.freq range 300 3000
+//   route <src> <dest> range <lo> <hi>      sweep dest between two values: route lfoA lpf.freq range 300 3000.
+//                                           One offset/range route per parameter
+//   range <n> <lo> <hi>                     new ends for range route n
 //   unroute <n>|all                         remove a route
 //   routes                                  list the routes
 //   mode <fs1|fs2> momentary|latch          how a footswitch behaves as a source

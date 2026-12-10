@@ -102,8 +102,8 @@ async function send(cmd, { log: show = false } = {}) {
 }
 
 // Parameter changes from sliders and knobs: the model changes at once, the pedal gets the latest value of
-// each parameter as fast as it can take it
-const pendingSets = new Map();
+// each parameter (or range route) as fast as it can take it
+const pending = new Map();  // key -> the latest command for it
 const touched = new Map();  // id -> time of the last change made here; '@set' echoes are ignored for a moment
 let flushing = false;
 
@@ -113,18 +113,30 @@ function setParam(id, value) {
   touched.set(id, performance.now());
   state.changed('param:' + id);
   mirror(`set ${id} ${fmt(p.value)}`);
+  queueCommand('set ' + id, `set ${id} ${fmt(p.value)}`);
+}
+
+// New ends for range route i, already in the model
+function setRange(i) {
+  const r = state.routes[i];
+  const cmd = `range ${i} ${fmt(r.lo)} ${fmt(r.hi)}`;
+  mirror(cmd);
+  queueCommand('range ' + i, cmd);
+}
+
+function queueCommand(key, cmd) {
   if (!link.connected) return;
-  pendingSets.set(id, p.value);
+  pending.set(key, cmd);
   if (!flushing) flush();
 }
 
 async function flush() {
   flushing = true;
-  while (pendingSets.size) {
-    const [id, value] = pendingSets.entries().next().value;
-    pendingSets.delete(id);
-    const r = await link.command(`set ${id} ${fmt(value)}`, { quiet: true });
-    if (!r.ok) log(`set ${id}: ${r.error}`, 'err');
+  while (pending.size) {
+    const [key, cmd] = pending.entries().next().value;
+    pending.delete(key);
+    const r = await link.command(cmd, { quiet: true });
+    if (!r.ok) log(`${cmd}: ${r.error}`, 'err');
   }
   flushing = false;
 }
@@ -304,29 +316,53 @@ const rows = new Map();  // id -> {update()}
 
 const isLfo = (module) => /^lfo[A-D]$/.test(module);
 
+// Each module's class, from the chain's source ('static Lpf bass("bass");'), so a renamed module shows what it is
+let moduleClasses = { chain: '', map: new Map() };
+async function loadModuleClasses(chain) {
+  if (!chain || moduleClasses.chain === chain) return;
+  moduleClasses = { chain, map: new Map() };
+  try {
+    const c = await api('chain?name=' + encodeURIComponent(chain));
+    for (const m of (c.source ?? '').matchAll(/static\s+(\w+)\s+\w+\s*\(\s*"(\w+)"/g)) moduleClasses.map.set(m[2], m[1]);
+    buildParams();
+  } catch { /* Not one of the helper's chains */ }
+}
+
 function buildParams() {
   const root = $('params');
   root.innerHTML = '';
   rows.clear();
   const groups = [...state.modules()];
   const lfos = groups.filter(([m]) => isLfo(m));
-  for (const [module, params] of groups.filter(([m]) => !isLfo(m))) root.append(moduleBox(module, params));
+  const leds = groups.filter(([m]) => m === 'led');
+  for (const [module, params] of groups.filter(([m]) => !isLfo(m) && m !== 'led')) root.append(moduleBox(module, params));
   if (lfos.length) {
     root.append(h('h2', { className: 'section-title', textContent: 'LFOs' }),
       h('p', { className: 'hint', textContent: 'Press ~ on a parameter to sweep it with a free LFO, or add a route (mode range: from-to).' }));
     for (const [module, params] of lfos) root.append(moduleBox(module, params));
   }
+  if (leds.length) root.append(h('h2', { className: 'section-title', textContent: 'LEDs' }));
+  for (const [module, params] of leds) root.append(moduleBox(module, params));
   for (const id of rows.keys()) rows.get(id).update();
   showLfos();
 }
 
+// Which module boxes are open, kept across rebuilds and visits. Default: effects open, LFOs open when used,
+// LEDs shut.
+const OPEN_KEY = 'pedal.openModules';
+const openModules = new Map(Object.entries(JSON.parse(localStorage.getItem(OPEN_KEY) || '{}')));
+
 function moduleBox(module, params) {
   const lfo = isLfo(module);
-  const used = lfo && state.routesFrom(module).length > 0;
-  const box = h(lfo ? 'details' : 'div', { className: 'module' });
-  if (lfo) box.open = used;
+  const box = h('details', { className: 'module' });
+  const key = `${state.chain}/${module}`;
+  box.open = openModules.get(key) ?? (lfo ? state.routesFrom(module).length > 0 : module !== 'led');
+  box.addEventListener('toggle', () => {
+    openModules.set(key, box.open);
+    localStorage.setItem(OPEN_KEY, JSON.stringify(Object.fromEntries(openModules)));
+  });
   const on = params.find((p) => p.key === 'on');
-  const head = h(lfo ? 'summary' : 'div', { className: 'module-head' });
+  const head = h('summary', { className: 'module-head' });
   if (on) {
     const cb = h('input', { type: 'checkbox', className: 'onoff', title: `${module}.on` });
     cb.addEventListener('change', () => setParam(on.id, cb.checked ? 1 : 0));
@@ -334,6 +370,8 @@ function moduleBox(module, params) {
     rows.set(on.id, { update: () => { cb.checked = on.value >= 0.5; } });
   }
   head.append(h('h3', { textContent: module }));
+  const cls = moduleClasses.map.get(module);
+  if (cls && cls.toLowerCase() !== module.toLowerCase()) head.append(h('span', { className: 'hint module-cls', textContent: cls }));
   if (lfo) {
     const meter = h('span', { className: 'lfo-meter', title: 'Where the LFO is now' }, h('span'));
     meter.dataset.lfo = module;
@@ -387,7 +425,10 @@ function paramRow(p) {
   });
   value.addEventListener('focus', () => value.select());
 
-  if (p.labels) {
+  const sweep = state.sweepOf(p.id);
+  if (sweep >= 0 && state.routes[sweep].mode === 'range' && !p.labels) {
+    ({ control, update } = rangeRow(p, sweep, value));
+  } else if (p.labels) {
     control = h('select');
     p.labels.forEach((l, i) => control.append(h('option', { value: p.min + i, textContent: l })));
     control.addEventListener('change', () => setParam(p.id, +control.value));
@@ -406,11 +447,76 @@ function paramRow(p) {
     modDots.set(p.id, { dot, timer: 0 });
     control = h('div', { className: 'slider-wrap' }, control, dot);
   }
-  const lfoBtn = h('button', { className: 'lfo-btn', textContent: '~', title: 'Sweep with an LFO' });
-  lfoBtn.addEventListener('click', () => addLfoTo(p));
+  const lfoBtn = h('button', {
+    className: 'lfo-btn' + (sweep >= 0 ? ' on' : ''), textContent: '~',
+    title: sweep >= 0 ? `Swept by ${state.routes[sweep].src}: click to stop` : 'Sweep with an LFO',
+  });
+  lfoBtn.addEventListener('click', () => {
+    if (sweep >= 0) setRoutes(state.routes.filter((_, j) => j !== sweep));
+    else addLfoTo(p);
+  });
   const row = h('div', { className: 'param' }, name, control, value, p.module.startsWith('lfo') && p.key !== 'rate' ? h('span') : lfoBtn);
   rows.set(p.id, { update });
   return row;
+}
+
+// A parameter swept by range route i: two handles, where the sweep starts (the LFO at -1) and ends (at +1).
+// The parameter's own value doesn't count while it's swept, so this replaces its slider.
+function rangeRow(p, i, value) {
+  const r = state.routes[i];
+  const lo = h('span', { className: 'h lo', title: `${r.src} at -1` });
+  const hi = h('span', { className: 'h hi', title: `${r.src} at +1` });
+  const fill = h('div', { className: 'fill' });
+  const dot = h('span', { className: 'mod-dot' });
+  modDots.set(p.id, { dot, timer: 0 });
+  const el = h('div', { className: 'range2', title: `${p.id} swept by ${r.src} (route ${i}): drag the ends` },
+    h('div', { className: 'track' }), fill, lo, hi, dot);
+  const update = () => {
+    const a = toPos(p, r.lo), b = toPos(p, r.hi);
+    lo.style.left = `${a * 100}%`;
+    hi.style.left = `${b * 100}%`;
+    fill.style.left = `${Math.min(a, b) * 100}%`;
+    fill.style.width = `${Math.abs(b - a) * 100}%`;
+    if (document.activeElement !== value) value.value = `${fmt(r.lo)} – ${fmt(r.hi)}`;
+  };
+  value.title = `From – to (${p.unit || 'value'})`;
+  value.addEventListener('change', (e) => {
+    const [a, b] = value.value.trim().split(/\s*[–:]\s*|\s+/).map((t) => state.parseValue(p, t));
+    if (a != null && b != null) { r.lo = a; r.hi = b; setRange(i); state.changed('routes'); } else update();
+    e.stopImmediatePropagation();  // paramRow's handler would read this as one value
+  }, { capture: true });
+
+  const posAt = (e) => {
+    const b = el.getBoundingClientRect();
+    return Math.min(1, Math.max(0, (e.clientX - b.left) / b.width));
+  };
+  let which = null;
+  const move = (e) => {
+    if (!which) return;
+    r[which] = fromPos(p, posAt(e));
+    update();
+    setRange(i);
+  };
+  el.addEventListener('pointerdown', (e) => {
+    const x = posAt(e);
+    which = e.target === lo ? 'lo' : e.target === hi ? 'hi'
+      : Math.abs(x - toPos(p, r.lo)) <= Math.abs(x - toPos(p, r.hi)) ? 'lo' : 'hi';
+    (which === 'lo' ? lo : hi).classList.add('drag');
+    try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
+    move(e);
+    e.preventDefault();
+  });
+  el.addEventListener('pointermove', move);
+  const end = () => {
+    if (!which) return;
+    lo.classList.remove('drag');
+    hi.classList.remove('drag');
+    which = null;
+    state.changed('routes');  // The routes table shows the new ends
+  };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
+  return { control: el, update };
 }
 
 // ---- Routes panel ----
@@ -468,6 +574,17 @@ function buildRoutes() {
 
 // Replaces the whole route table: simplest way to keep the pedal's indices and the page's the same
 async function setRoutes(routes) {
+  const swept = new Map();  // dest -> route: one offset/range route per parameter, as on the pedal
+  for (const r of routes) {
+    if (r.mode !== 'offset' && r.mode !== 'range') continue;
+    const other = swept.get(r.dest);
+    if (other) {
+      log(`${r.dest} can't have two sweeps (${other.src} and ${r.src}): one LFO/range per parameter`, 'err');
+      state.changed('routes');  // Put the table back
+      return;
+    }
+    swept.set(r.dest, r);
+  }
   await send('unroute all');
   for (const r of routes) await send(routeCommand(r));
   state.changed('routes');
@@ -574,11 +691,11 @@ function download(name, text) {
 let rebuildQueued = false;
 state.addEventListener('change', (e) => {
   const what = e.detail;
-  if (what === 'all' || what === 'routes') {
+  if (what === 'all' || what === 'routes' || what.startsWith('range:')) {
     // Several route commands in a row: rebuild once, after the last
     if (!rebuildQueued) {
       rebuildQueued = true;
-      queueMicrotask(() => { rebuildQueued = false; buildRoutes(); buildParams(); });
+      queueMicrotask(() => { rebuildQueued = false; buildRoutes(); buildParams(); loadModuleClasses(state.chain); });
     }
   } else if (what.startsWith('param:')) {
     rows.get(what.slice(6))?.update();
@@ -640,13 +757,14 @@ function showInspector() {
   else box.append(h('div', { className: 'hint', textContent: '✓ Ready to build' }));
   const n = editor.selectedNode();
   if (!n) {
-    box.append(h('p', { className: 'hint', textContent: 'Click a module to name it. Its parameters will be "<name>.<param>".' }));
+    box.append(h('p', { className: 'hint', textContent: 'Double-click a module to name it, e.g. two filters "bass" and "treble". Its parameters will be "<name>.<param>", grouped under that name in Play.' }));
     return;
   }
   if (n.cls) {
     const m = modules.find((x) => x.cls === n.cls);
-    const name = h('input', { value: n.name, spellcheck: false });
+    const name = h('input', { value: n.name, spellcheck: false, id: 'node-name', title: 'Lowercase letters, digits and _, up to 12' });
     name.addEventListener('change', () => editor.rename(n.id, name.value.trim()));
+    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
     box.append(h('h3', { textContent: n.cls }), h('p', { className: 'hint', textContent: m?.desc ?? '' }),
       h('label', {}, 'Name ', name));
   } else {
@@ -660,6 +778,7 @@ function showInspector() {
 }
 
 editor.addEventListener('select', showInspector);
+editor.addEventListener('rename', () => { const f = $('node-name'); f?.focus(); f?.select(); });
 editor.addEventListener('change', () => { editing.dirty = true; showInspector(); chainMsg('unsaved changes'); });
 $('chain-setup').addEventListener('input', () => {
   editor.graph.setup = $('chain-setup').value.split('\n');
