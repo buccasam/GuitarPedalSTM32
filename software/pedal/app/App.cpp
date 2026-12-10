@@ -133,7 +133,7 @@ void App_Loop()
 
     if (fs1.Update(now)) {
         Flinch_SetHeld(fs1.Down());
-        Leds_Set(Led::Led2, fs1.Down());
+        Leds_Set(Led::Led1, fs1.Down());
         Console_Write(fs1.Down() ? "FS1 down: flinch\n" : "FS1 up: dry\n");
     }
     Relay_Update(now);

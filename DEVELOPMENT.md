@@ -135,7 +135,7 @@ the roadmap; this is where things are today.
 | Knob 1-6, expression | `Controls_Raw(0..6)` | Raw 0-65535, in ADC1 rank order. Scaling and assignment come with the mod matrix (roadmap step 4) |
 | Footswitch 1 | `Footswitch` with `FootswitchId::Fs1` | PC11 |
 | Footswitch 2 | `Footswitch` with `FootswitchId::Fs2` | PA8 |
-| LEDs | `Leds_Set(Led::Led1 / Led2, on)` | PA9 / PA11 |
+| LEDs | `Leds_Set(Led::Led1 / Led2, on)` | LED1 = PA11, LED2 = PA9 (board labels) |
 | Relay | `Relay_Set(on, nowMs)` + `Relay_Update(nowMs)` | Relay PD0, mute PD2 |
 | Toggles | not in `platform/` yet | Left PE9 / PA3, right PE13 / PE11 (up / down) |
 

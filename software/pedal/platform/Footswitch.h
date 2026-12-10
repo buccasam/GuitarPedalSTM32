@@ -10,7 +10,7 @@
 
 enum class FootswitchId : uint8_t {
     Fs1,  // PC11
-    Fs2,  // PA8
+    Fs2,  // PA8, shared with the RGB LED's red leg (net LED_R) in the one-footswitch build
 };
 
 class Footswitch {
