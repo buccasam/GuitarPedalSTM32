@@ -11,9 +11,15 @@
 
 const char *const kChainName = "playground";
 const char *const kChainSetup[] = {
-    "clip.on 0", "trem.on 0", "hpf.on 0", "bpf.on 0", "lpf.on 0", nullptr,
+    "set clip.on 0", "set trem.on 0", "set hpf.on 0", "set bpf.on 0", "set lpf.on 0",
+    "route knob1 clip.drive",
+    "route knob2 trem.rate",
+    "route knob3 trem.depth",
+    "route knob4 hpf.freq",
+    "route knob5 lpf.freq",
+    "route knob6 lpf.q",
+    nullptr,
 };
-const char *const kChainFs1Param = nullptr;
 
 static SoftClip clip("clip");
 static Tremolo  trem("trem");

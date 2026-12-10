@@ -5,8 +5,15 @@
 #include "effects/filters/Filters.h"
 
 const char *const kChainName = "filters";
-const char *const kChainSetup[] = {"bpf.on 0", nullptr};
-const char *const kChainFs1Param = nullptr;
+const char *const kChainSetup[] = {
+    "set bpf.on 0",
+    "route knob1 lpf.freq",
+    "route knob2 lpf.q",
+    "route knob3 hpf.freq",
+    "route knob4 hpf.q",
+    "route tog1 lpf.slope",  // Up 12, middle 36, down 48 dB/oct
+    nullptr,
+};
 
 static Hpf hpf("hpf");
 static Bpf bpf("bpf");

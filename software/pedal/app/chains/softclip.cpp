@@ -4,8 +4,14 @@
 #include "effects/softclip/SoftClip.h"
 
 const char *const kChainName = "softclip";
-const char *const kChainSetup[] = {"clip.on 0", nullptr};  // Off until FS1 is pressed
-const char *const kChainFs1Param = "clip.on";  // FS1 held = on
+const char *const kChainSetup[] = {
+    "set clip.on 0",
+    "route fs1 clip.on",  // Held = on
+    "route knob1 clip.drive",
+    "route knob2 clip.hardness",
+    "route knob3 clip.level",
+    nullptr,
+};
 
 static SoftClip clip("clip");
 

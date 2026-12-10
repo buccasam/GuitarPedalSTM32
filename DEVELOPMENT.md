@@ -128,12 +128,15 @@ the roadmap; this is where things are today.
 
 | Control | In code | Notes |
 |---------|---------|-------|
-| Knob 1-6, expression | `Controls_Raw(0..6)` | Raw 0-65535, in ADC1 rank order. Scaling and assignment come with the mod matrix (roadmap step 4) |
+| Knob 1-6, expression | `Controls_Raw(0..6)` | Raw 0-65535, in ADC1 rank order. The app feeds them to the mod matrix as `knob1..6`, `exp` |
 | Footswitch 1 | `Footswitch` with `FootswitchId::Fs1` | PC11 |
 | Footswitch 2 | `Footswitch` with `FootswitchId::Fs2` | PA8 |
 | LEDs | `Leds_Set(Led::Led1 / Led2, on)` | LED1 = PA11, LED2 = PA9 (board labels) |
 | Relay | `Relay_Set(on, nowMs)` + `Relay_Update(nowMs)` | Relay PD0, mute PD2 |
-| Toggles | not in `platform/` yet | Left PE9 / PA3, right PE13 / PE11 (up / down) |
+| Toggles | `Toggle` with `ToggleId::Tog1 / Tog2` | Left PE9 / PA3, right PE13 / PE11 (up / down). Position 0 up, 1 middle, 2 down |
+
+Effects never read controls. A chain's setup lines route them to parameters (`route knob1 lpf.freq`), and the routes
+can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
 
 ### Real-time budget
 
@@ -143,8 +146,7 @@ the roadmap; this is where things are today.
 - Use `float` with `f` suffixes (`0.5f`, `sinf`). A bare constant like `0.5` is a `double`, which drags the whole expression into
   double precision. The FPU handles doubles in hardware, but they are slower and `sin()`/`pow()` on doubles are much slower than `sinf()`/`powf()`.
 - Do expensive parameter maths, such as filter coefficients and `powf`, in the main loop when a knob changes, not per sample.
-- To measure load, read `Timing_Cycles()` at the start and end of the audio callback and print the max from the main loop over UART
-  (a `CpuMeter` is planned in `platform/`).
+- To measure load, send `cpu` over UART: average and peak since the last `cpu`, in percent of the time available.
 
 ### Memory
 
@@ -168,11 +170,14 @@ measure a change before flashing. It needs `g++` and `make`.
 ```bash
 cd software/tools/render
 ./render.sh flinch --list                                   # the chain's parameters
-./render.sh flinch --bpm 120 --at 1 "flinch.hold 1" --at 3 "flinch.hold 0" my_di.wav out.wav
+./render.sh flinch --bpm 120 --at 1 "set flinch.hold 1" --at 3 "set flinch.hold 0" my_di.wav out.wav
 ./render.sh flinch --set "flinch.div 1/8" gen:pluck out.wav  # generated input, no recording needed
+./render.sh tremolo --at 1 "source knob1 0.9" --at 2 "source fs1 1" gen:pluck out.wav  # turn a knob, press FS1
 ```
 
-`--set` and `--at <seconds>` take the same `<id> <value>` as the UART `set` command. Inputs can be a WAV (16/24/32-bit,
+`--cmd "<command>"` runs any UART command before starting, `--set "<id> <value>"` is short for `--cmd "set ..."`, and
+`--at <seconds> "<command>"` runs one part-way through. The knobs and switches start at 0 and do nothing until a
+`source` command moves them; knob routes then use soft takeover, as on the pedal. Inputs can be a WAV (16/24/32-bit,
 first channel used) or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `gen:noise`, `gen:impulse`. See the top of
 [render.cpp](software/tools/render/render.cpp) for all options.
 
@@ -181,16 +186,17 @@ first channel used) or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `g
 Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one build. Pick it with `make CHAIN=<name>`
 (default `flinch`), e.g. `make flash CHAIN=playground`.
 
-| Chain | What | FS1 |
-|-------|------|-----|
-| `flinch` | Flinch stutter | Hold = stutter |
-| `softclip` | SoftClip | Hold = on |
-| `tremolo` | Tremolo | Hold = on |
-| `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | - |
-| `filters` | HPF -> BPF -> LPF | - |
-| `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | - |
+| Chain | What | FS1 | Knobs 1-6 | Left toggle |
+|-------|------|-----|-----------|-------------|
+| `flinch` | Flinch stutter | Hold = stutter | duty, div, edge, mix | - |
+| `softclip` | SoftClip | Hold = on | drive, hardness, level | - |
+| `tremolo` | Tremolo | Hold = on | rate, depth | shape |
+| `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | - | carrier freq, shape, dry, wet | - |
+| `filters` | HPF -> BPF -> LPF | - | lpf freq, q, hpf freq, q | lpf slope |
+| `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | - | clip drive, trem rate, depth, hpf freq, lpf freq, q | - |
 
-FS2 always taps the tempo. Over the UART console: `list` shows the chain's parameters, `set <id> <value>` changes one, and
+FS2 always taps the tempo and LED1 shows FS1. These are only the chains' default routes (their `kChainSetup` lines):
+`routes` lists them and `route`/`unroute` change them live. Over the UART console: `list` shows the chain's parameters, `set <id> <value>` changes one, and
 `cpu` shows the audio load. With everything in `playground` on at 48 dB/oct, the load is about 19 % of the budget.
 
 ### Starting a new effect

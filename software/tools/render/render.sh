@@ -2,7 +2,7 @@
 # Builds the render tool for a chain (if needed) and runs it.
 #   software/tools/render/render.sh <chain> [options] <in.wav | gen:...> <out.wav>
 # See render.cpp for the options. Example:
-#   software/tools/render/render.sh flinch --bpm 120 --at 1 "flinch.hold 1" --at 3 "flinch.hold 0" gen:pluck out.wav
+#   software/tools/render/render.sh flinch --bpm 120 --at 1 "set flinch.hold 1" --at 3 "set flinch.hold 0" gen:pluck out.wav
 set -e
 dir=$(cd "$(dirname "$0")" && pwd)
 if [ $# -lt 1 ]; then

@@ -3,6 +3,36 @@
 #include <cmath>
 #include <cstring>
 
+namespace {
+
+constexpr float kSettled = 1e-4f;  // Smoothing snaps to the target when this close (in position)
+
+float Clamp01(float x)
+{
+    return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
+}
+
+}  // namespace
+
+float ParamRegistry::ToPos(const ParamDesc &d, float v)
+{
+    if (d.max <= d.min) return 0.0f;
+    if (d.curve == Curve::Log && d.min > 0.0f) {
+        return Clamp01(logf(v / d.min) / logf(d.max / d.min));
+    }
+    return Clamp01((v - d.min) / (d.max - d.min));
+}
+
+float ParamRegistry::FromPos(const ParamDesc &d, float pos)
+{
+    pos = Clamp01(pos);
+    if (d.curve == Curve::Log && d.min > 0.0f) {
+        return d.min * powf(d.max / d.min, pos);
+    }
+    float v = d.min + pos * (d.max - d.min);
+    return d.curve == Curve::Stepped ? roundf(v) : v;
+}
+
 bool ParamRegistry::Add(Module &module)
 {
     size_t nCommon, nOwn;
@@ -13,14 +43,11 @@ bool ParamRegistry::Add(Module &module)
     }
 
     slots_[slotCount_++] = {&module, count_, nCommon, nOwn};
-    for (size_t i = 0; i < nCommon; i++) {
-        entries_[count_] = {&module, &common[i]};
-        values_[count_] = common[i].def;
-        count_++;
-    }
-    for (size_t i = 0; i < nOwn; i++) {
-        entries_[count_] = {&module, &own[i]};
-        values_[count_] = own[i].def;
+    for (size_t i = 0; i < nCommon + nOwn; i++) {
+        const ParamDesc &d = i < nCommon ? common[i] : own[i - nCommon];
+        entries_[count_] = {&module, &d};
+        values_[count_] = effective_[count_] = d.def;
+        basePos_[count_] = pos_[count_] = ToPos(d, d.def);
         count_++;
     }
     return true;
@@ -30,18 +57,6 @@ void ParamRegistry::InitAll(float sampleRate)
 {
     for (size_t s = 0; s < slotCount_; s++) {
         slots_[s].module->Init(sampleRate);
-    }
-}
-
-void ParamRegistry::UpdateAll(const Context &ctx)
-{
-    for (size_t s = 0; s < slotCount_; s++) {
-        const Slot &slot = slots_[s];
-        const float *v = &values_[slot.first];
-        if (slot.nCommon > 0) {
-            slot.module->UpdateCommon(v);
-        }
-        slot.module->Update(v + slot.nCommon, ctx);
     }
 }
 
@@ -70,8 +85,60 @@ float ParamRegistry::Set(int index, float value)
     }
     if (value < d.min) value = d.min;
     if (value > d.max) value = d.max;
-    *(volatile float *) &values_[index] = value;  // Read by the audio interrupt
+    // Position first: if the audio side reads between the two writes, it sees the new position with the
+    // old value for one block, which only delays the change
+    *(volatile float *) &basePos_[index] = ToPos(d, value);
+    *(volatile float *) &values_[index] = value;
     return value;
+}
+
+float ParamRegistry::SetPos(int index, float pos)
+{
+    return Set(index, FromPos(*entries_[index].desc, pos));
+}
+
+void ParamRegistry::Resolve(const float *offsets, float smoothing)
+{
+    // The first block starts at the values set so far (setup, preset), instead of fading in from the defaults
+    if (!primed_) {
+        smoothing = 1.0f;
+        primed_ = true;
+    }
+    for (size_t i = 0; i < count_; i++) {
+        const ParamDesc &d = *entries_[i].desc;
+        float offset = offsets ? offsets[i] : 0.0f;
+        float base = values_[i];
+
+        if (d.curve == Curve::Stepped) {
+            // Switches and choices jump; no smoothing
+            effective_[i] = offset == 0.0f ? base : FromPos(d, basePos_[i] + offset);
+            continue;
+        }
+
+        float target = Clamp01(basePos_[i] + offset);
+        float p = pos_[i];
+        if (p == target) {
+            // Settled. With no modulation, hand over the base value itself, so a set value arrives exactly
+            if (offset == 0.0f) effective_[i] = base;
+            continue;
+        }
+        p += smoothing * (target - p);
+        if (fabsf(target - p) < kSettled) p = target;
+        pos_[i] = p;
+        effective_[i] = (p == target && offset == 0.0f) ? base : FromPos(d, p);
+    }
+}
+
+void ParamRegistry::UpdateAll(const Context &ctx)
+{
+    for (size_t s = 0; s < slotCount_; s++) {
+        const Slot &slot = slots_[s];
+        const float *v = &effective_[slot.first];
+        if (slot.nCommon > 0) {
+            slot.module->UpdateCommon(v);
+        }
+        slot.module->Update(v + slot.nCommon, ctx);
+    }
 }
 
 void ParamRegistry::FullId(int index, char *buf, size_t size) const

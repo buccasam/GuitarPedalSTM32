@@ -1,24 +1,31 @@
-// The sound engine: the chain, its parameters and the tempo, with no hardware.
+// The sound engine: the chain, its parameters, the mod matrix and the tempo, with no hardware.
 //
 // The pedal (App.cpp) and the PC render tool both drive it the same way: Init once, then Process for
-// every block, and change parameters and tempo between blocks.
+// every block. Between blocks they feed control readings into Matrix(), call ControlUpdate, and run
+// commands (app/Commands).
 #pragma once
 
 #include <cstddef>
 
+#include "lib/mod/ModMatrix.h"
 #include "lib/params/ParamRegistry.h"
 #include "lib/tempo/TempoClock.h"
 
 namespace Engine {
 
-// Registers the chain's modules and initialises them.
+// Registers the chain's modules plus the global `led` parameters (led.1, led.2), initialises them, then
+// runs the common setup (FS2 taps the tempo, LED1 follows FS1) and the chain's own setup commands.
 void Init(float sampleRate, float bpm);
 
-// One block: advance the tempo, hand every module its parameters, run the chain.
-// frames <= kMaxBlockFrames. in and out may be the same buffer.
+// Main loop: applies knob/switch routes and fires triggers (see ModMatrix::ControlUpdate).
+void ControlUpdate(ModMatrix::TriggerHandler onTapTempo);
+
+// Audio, one block: advance the tempo, apply modulation and smoothing, update every module, run the
+// chain. frames <= kMaxBlockFrames. in and out may be the same buffer.
 void Process(const float *in, float *out, size_t frames);
 
 ParamRegistry &Params();
+ModMatrix     &Matrix();
 TempoClock    &Tempo();
 
 }  // namespace Engine

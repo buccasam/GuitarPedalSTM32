@@ -4,8 +4,14 @@
 #include "effects/tremolo/Tremolo.h"
 
 const char *const kChainName = "tremolo";
-const char *const kChainSetup[] = {"trem.on 0", nullptr};  // Off until FS1 is pressed
-const char *const kChainFs1Param = "trem.on";  // FS1 held = on
+const char *const kChainSetup[] = {
+    "set trem.on 0",
+    "route fs1 trem.on",  // Held = on
+    "route knob1 trem.rate",
+    "route knob2 trem.depth",
+    "route tog1 trem.shape",  // Up sine, middle triangle, down square
+    nullptr,
+};
 
 static Tremolo trem("trem");
 

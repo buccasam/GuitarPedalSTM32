@@ -150,18 +150,22 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
 | `fs1` | `led.2` | 1.0 | `abs` |
 | `beat` | `led.1` | 1.0 | `abs` |
 
-- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**), `beat` (a short pulse on
-  each beat of `TempoClock`), later `env` (envelope follower). Each produces 0..1 (LFOs produce -1..1).
+- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**, step 7), later `beat`
+  (a short pulse on each beat of `TempoClock`) and `env` (envelope follower). Each produces 0..1 (toggles: 0 up, 0.5
+  middle, 1 down; LFOs -1..1).
 - **`exp` is calibrated per preset.** The raw ADC reading is mapped through the preset's heel/toe range
-  (`exp range 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
+  (`exprange 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
   have its range adjusted without touching its routes.
 - **Modes:**
-  - `abs`: the source sets the value across the parameter's range, scaled by amount. A knob has at most one `abs` route
-    per parameter.
+  - `abs`: the source sets the base value across the parameter's range. Amount scales the part of the range used; a
+    negative amount turns it around (`route knob1 lpf.freq -1`: clockwise = darker). Switch routes act when the switch
+    moves.
   - `offset`: added to the base value, as a fraction of the range. This is how LFOs and expression sweeps work.
-  - `trigger`: fires on a rising edge, for actions like `tempo.tap`.
-- **Destinations** can also be another route's amount (`route.3.amount`), so a knob can set an LFO's depth.
-- **Footswitch behaviour** (momentary vs latching) is a property of the source: `fs1 mode latch`.
+  - `trigger`: fires on a rising edge. On `tempo.tap` it taps the tempo; on a parameter it flips it between its
+    minimum and maximum (`route fs1 clip.on trigger` = a latching on/off switch).
+- **Destinations** are any parameter, or `tempo.tap`. Later: another route's amount (`route.3.amount`), so a knob
+  can set an LFO's depth.
+- **Footswitch behaviour** (momentary vs latching) is a property of the source: `mode fs1 latch`.
 - **Footswitches never change presets.** Presets are loaded over UART only, so the footswitches are always free
   for the effect.
 - **The LEDs are destinations, not fixed indicators.** `led.1` and `led.2` are global parameters (0..1) like any
@@ -169,21 +173,25 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
   They're GPIO on/off today (lit above 0.5); with TIM3 PWM, which `main.cpp` already has placeholders for, the
   value becomes brightness and an LFO can fade them.
 
-Every block the app:
+The work is split between the main loop and the audio interrupt:
 
-1. reads the controls (platform)
-2. advances `TempoClock` and the LFOs
-3. computes `value = clamp(base + Σ routes)`, then smooths it (one-pole, ~5 ms) to avoid zipper noise
-4. calls `Update()` on each slot, then `Process()` on each slot in chain order
+- **Main loop, every 1 ms** (`App.cpp`): reads the knobs (smoothed over ~10 ms) and expression, footswitches and
+  toggles into the matrix; `ModMatrix::ControlUpdate` applies the `abs` routes to the base values and fires the
+  triggers. A knob ignores changes under 0.5 % of its travel (ADC noise).
+- **Audio, every block** (`Engine::Process`): advances `TempoClock` (and later the LFOs), adds the `offset` routes
+  to the base positions, smooths the result (one-pole, ~5 ms) so nothing zippers, calls `Update()` on each module,
+  then runs the chain.
 
-A block is 12 frames (250 µs at 48 kHz), so this runs at 4 kHz. That's far faster than any knob needs, and the
-matrix loop for ~20 routes is a small part of the budget.
+All of this works in **positions** (0..1 along each parameter's curve), so an offset of 0.5 sweeps half the knob's
+travel on a log frequency just as on a linear mix. On/off and choice parameters jump instead of being smoothed. A
+value set before the first block (setup, preset) is in place from the first sample.
 
-**Soft takeover.** When a preset loads or a knob is reassigned, the knob's physical position won't match the value. The
-knob's route stays inactive until the knob passes through the current value, so the parameter never jumps.
+**Soft takeover.** When a preset loads, a knob is reassigned, or a value is `set`, the knob's physical position won't
+match the value. The knob's route stays inactive until the knob passes through the current value, so the parameter
+never jumps. At power-up every route takes over straight away: the knobs and switches are the truth.
 
-**Thread safety.** The main loop (Remote) writes base values (single floats, atomic on the M7). Route edits are made on a
-copy of the table and swapped in with one pointer write, so the audio side never reads a half-written route.
+**Thread safety.** The main loop writes base values (single floats, atomic on the M7). Route edits are made on a
+copy of the table and swapped in with one index write, so the audio side never reads a half-written route.
 
 ## Tempo and LFOs
 
@@ -255,13 +263,15 @@ It's readable in any serial terminal, so every feature is tested by hand before 
 > set flinch.duty 0.8
 < ok
 > route knob1 flinch.duty 1.0 abs        → assigns a route, replies with its index
-< route 0
+< route 7 knob1 flinch.duty 1 abs
 < ok
 > unroute 0
 > routes                                 → lists the table
 > lfo A tri 1/2x                         → shape, tempo multiple (or "2.5hz")
-> fs1 mode momentary
-> exp range 0.05 0.92                    → heel/toe calibration, saved in the preset
+> mode fs1 momentary
+> exprange 0.05 0.92                     → heel/toe calibration, saved in the preset
+> sources                                → current value of every source
+> source knob1 0.5                       → move a control by hand (render tool, web app)
 > save 2  |  load 2  |  dump             → presets; dump prints the current state as commands
 > watch on                               → ~20 Hz stream:
 < @meter knob 0.12 0.50 ... exp 0.00 bpm 120.0 lfo 0.25 0.75 ... cpu 31
@@ -354,8 +364,8 @@ Each step leaves the pedal working.
 | 2 ✅ | `lib/tempo`: TapTempo, TempoClock | Flinch takes its BPM from `TempoClock` |
 | 3 ✅ | `Module`/`Effect` + `ParamRegistry`; port Flinch; `list/get/set/bpm` commands | Flinch is `effects/flinch/`, declares its params; chain file `flinch.cpp` |
 | 3b ✅ | Blocks + Mixer, PC render tool (from step 9), first effects: SoftClip, Tremolo, Oscillator, Lpf/Hpf/Bpf | Each effect rendered to a WAV on the PC; filter responses plotted |
-| 4 | `ModMatrix` with knob, EXP, footswitch, toggle sources, plus default routes | Same behaviour as today, but driven by the table |
-| 5 | Remote: `route/routes/watch` (`list/get/set` came in step 3) | Every command works from a serial terminal |
+| 4 ✅ | `ModMatrix` with knob, EXP, footswitch, toggle sources, plus default routes; `route/routes/sources` commands (`app/Commands`, shared with the render tool) | Same behaviour as today, but driven by the table |
+| 5 | Remote: `watch` | Every command works from a serial terminal |
 | 6 | `tools/web`: connect, sliders, routing table, live view | Reassign a knob from the browser |
 | 7 | `SyncedLfo` sources | An LFO at ½× tap modulates a Flinch param, phase shown live |
 | 8 | Presets in flash (`dump/save/load`) | A preset survives power cycle and reflash |

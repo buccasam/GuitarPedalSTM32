@@ -3,9 +3,12 @@
 //   render.sh <chain> [options] <in.wav | gen:...> <out.wav>
 //
 // Options:
-//   --set "<id> <value>"        set a parameter before starting ("lpf.freq 800", "flinch.div 1/8")
-//   --at <seconds> "<id> <value>"  change a parameter part-way through ("--at 1.5 'flinch.hold 1'")
-//   --bpm <value>               tempo (default 120). "bpm <value>" also works in --set and --at
+//   --cmd "<command>"           run a command before starting: any console command (app/Commands.h),
+//                               e.g. "set lpf.freq 800", "route knob1 flinch.duty", "unroute all"
+//   --set "<id> <value>"        same as --cmd "set <id> <value>"
+//   --at <seconds> "<command>"  run a command part-way through ("--at 1.5 'set flinch.hold 1'").
+//                               "source knob1 0.8" turns a knob, "source fs1 1" presses a footswitch
+//   --bpm <value>               tempo (default 120). "bpm <value>" also works as a command
 //   --len <seconds>             length of a generated input (default 4)
 //   --tail <seconds>            silence added after the input, to hear tails (default 0)
 //   --list                      print the chain's parameters and exit
@@ -17,18 +20,22 @@
 //   gen:noise          white noise at -12 dBFS
 //   gen:impulse        a single full-scale sample at the start, then silence (filter responses)
 //
-// Audio runs in 12-frame blocks, like the pedal; parameter changes apply at block boundaries.
+// Audio runs in 12-frame blocks, like the pedal; commands run, and the mod matrix updates, between blocks.
+// The knobs and switches start at 0 and stay untouched (their routes don't take over) until a
+// "source" command moves them.
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <random>
 #include <string>
 #include <vector>
 
 #include "Wav.h"
 #include "app/Chain.h"
+#include "app/Commands.h"
 #include "app/Engine.h"
 #include "lib/params/ParamText.h"
 
@@ -38,46 +45,31 @@ constexpr size_t kBlock = 12;
 
 struct Event {
     double      time;
-    std::string id;
-    std::string value;
+    std::string command;
 };
 
 void Usage()
 {
     fprintf(stderr,
-            "usage: render.sh <chain> [--set \"<id> <value>\"] [--at <s> \"<id> <value>\"] [--bpm <v>]\n"
-            "                 [--len <s>] [--tail <s>] [--list] <in.wav | gen:pluck|sine|sweep|noise|impulse> <out.wav>\n");
+            "usage: render.sh <chain> [--cmd \"<command>\"] [--set \"<id> <value>\"] [--at <s> \"<command>\"]\n"
+            "                 [--bpm <v>] [--len <s>] [--tail <s>] [--list] <in.wav | gen:pluck|sine|sweep|noise|impulse> <out.wav>\n");
 }
 
-bool SplitPair(const std::string &text, Event &ev)
+// Commands' output: errors to stderr, results ("get", "routes", ...) to stdout, "ok" dropped
+void PrintOutput(const char *text)
 {
-    size_t space = text.find(' ');
-    if (space == std::string::npos) return false;
-    ev.id = text.substr(0, space);
-    ev.value = text.substr(text.find_first_not_of(' ', space));
-    return true;
+    if (strncmp(text, "err", 3) == 0) {
+        fputs(text, stderr);
+    } else if (strcmp(text, "ok\n") != 0) {
+        fputs(text, stdout);
+    }
 }
 
 bool Apply(const Event &ev)
 {
-    float v;
-    if (ev.id == "bpm") {
-        if (!ParseNumber(ev.value.c_str(), &v)) return false;
-        Engine::Tempo().SetBpm(v);
-        return true;
-    }
-    ParamRegistry &reg = Engine::Params();
-    int index = reg.Find(ev.id.c_str());
-    if (index < 0) {
-        fprintf(stderr, "unknown parameter '%s' (try --list)\n", ev.id.c_str());
-        return false;
-    }
-    if (!ParseParamValue(reg.Desc(index), ev.value.c_str(), &v)) {
-        fprintf(stderr, "bad value '%s' for %s\n", ev.value.c_str(), ev.id.c_str());
-        return false;
-    }
-    reg.Set(index, v);
-    return true;
+    if (Commands_Run(ev.command.c_str(), PrintOutput)) return true;
+    fprintf(stderr, "  in command '%s'\n", ev.command.c_str());
+    return false;
 }
 
 void List()
@@ -167,12 +159,10 @@ int main(int argc, char **argv)
 
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
-        Event ev{};
-        if (a == "--set" && i + 1 < argc && SplitPair(argv[++i], ev)) {
-            initial.push_back(ev);
-        } else if (a == "--at" && i + 2 < argc && SplitPair(argv[i + 2], ev)) {
-            ev.time = atof(argv[i + 1]);
-            timed.push_back(ev);
+        if ((a == "--cmd" || a == "--set") && i + 1 < argc) {
+            initial.push_back({0.0, (a == "--set" ? "set " : "") + std::string(argv[++i])});
+        } else if (a == "--at" && i + 2 < argc) {
+            timed.push_back({atof(argv[i + 1]), argv[i + 2]});
             i += 2;
         } else if (a == "--bpm" && i + 1 < argc) {
             bpm = (float) atof(argv[++i]);
@@ -223,6 +213,7 @@ int main(int argc, char **argv)
         while (next < timed.size() && timed[next].time <= now) {
             if (!Apply(timed[next++])) return 1;
         }
+        Engine::ControlUpdate(nullptr);  // Taps aren't timed here: use "bpm"
         size_t n = std::min(kBlock, s.size() - pos);
         Engine::Process(&s[pos], &s[pos], n);
     }

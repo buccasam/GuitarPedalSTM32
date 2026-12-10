@@ -13,11 +13,14 @@
 
 const char *const kChainName = "ringmod";
 const char *const kChainSetup[] = {
-    "carrier.freq 320",
-    "blend.gainA -60",  // Dry off
+    "set carrier.freq 320",
+    "set blend.gainA -60",  // Dry off
+    "route knob1 carrier.freq",
+    "route knob2 carrier.shape",
+    "route knob3 blend.gainA",  // Dry
+    "route knob4 blend.gainB",  // Wet
     nullptr,
 };
-const char *const kChainFs1Param = nullptr;
 
 static Oscillator carrier("carrier");
 static Mixer      blend("blend");

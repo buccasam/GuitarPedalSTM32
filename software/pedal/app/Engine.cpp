@@ -1,15 +1,44 @@
 #include "app/Engine.h"
 
-#include "app/Chain.h"
-#include "lib/params/ParamText.h"
+#include <cmath>
 
-#include <cstring>
+#include "app/Chain.h"
+#include "app/Commands.h"
 
 namespace {
 
+// LEDs as parameters, so any source can be routed to them. The app reads their effective values.
+class LedParams : public Module {
+public:
+    using Module::Module;
+    const ParamDesc *Params(size_t &count) const override
+    {
+        static const ParamDesc kParams[] = {
+            {"1", "LED 1", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+            {"2", "LED 2", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+        };
+        count = 2;
+        return kParams;
+    }
+    void Init(float) override {}
+    void Update(const float *, const Context &) override {}
+};
+
+// Every chain starts with these, before its own setup
+const char *const kCommonSetup[] = {
+    "route fs2 tempo.tap",
+    "route fs1 led.1",
+    nullptr,
+};
+
+constexpr float kSmoothingMs = 5.0f;
+
 ParamRegistry registry;
+ModMatrix     matrix;
 TempoClock    tempoClock;
+LedParams     leds("led");
 float         engineSampleRate = 48000.0f;
+float         offsets[ParamRegistry::kMaxParams];
 
 }  // namespace
 
@@ -25,27 +54,27 @@ void Init(float sampleRate, float bpm)
     for (size_t i = 0; i < count; i++) {
         registry.Add(*modules[i]);
     }
+    registry.Add(leds);
     registry.InitAll(sampleRate);
+    matrix.Init(&registry);
 
-    // The chain's own starting values: "<id> <value>"
-    for (const char *const *line = kChainSetup; *line; line++) {
-        char id[48];
-        const char *space = strchr(*line, ' ');
-        if (!space || (size_t) (space - *line) >= sizeof(id)) continue;
-        memcpy(id, *line, (size_t) (space - *line));
-        id[space - *line] = '\0';
-        int index = registry.Find(id);
-        float value;
-        if (index >= 0 && ParseParamValue(registry.Desc(index), space + 1, &value)) {
-            registry.Set(index, value);
-        }
-    }
+    for (const char *const *line = kCommonSetup; *line; line++) Commands_Run(*line, nullptr);
+    for (const char *const *line = kChainSetup; *line; line++) Commands_Run(*line, nullptr);
+}
+
+void ControlUpdate(ModMatrix::TriggerHandler onTapTempo)
+{
+    matrix.ControlUpdate(onTapTempo);
 }
 
 void Process(const float *in, float *out, size_t frames)
 {
     tempoClock.Advance(frames);
     Context ctx = {engineSampleRate, tempoClock.Bpm(), tempoClock.BeatPhase()};
+
+    matrix.ComputeOffsets(offsets, registry.Count());
+    float blockMs = 1000.0f * (float) frames / engineSampleRate;
+    registry.Resolve(offsets, 1.0f - expf(-blockMs / kSmoothingMs));
     registry.UpdateAll(ctx);
 
     if (out != in) {
@@ -57,6 +86,11 @@ void Process(const float *in, float *out, size_t frames)
 ParamRegistry &Params()
 {
     return registry;
+}
+
+ModMatrix &Matrix()
+{
+    return matrix;
 }
 
 TempoClock &Tempo()

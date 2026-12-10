@@ -1,13 +1,15 @@
-// Every parameter of every module in the chain, with its current value.
+// Every parameter of every module in the chain.
 //
-// At start-up the chain's modules are added; each gets a run of entries: its common parameters (an
-// Effect's on/mix) then its own. Values are looked up by full id ("flinch.duty") or index.
+// Each parameter has two values:
+//   base       what was set: by a command, a preset, or a knob (an `abs` route in the mod matrix)
+//   effective  what the module gets: base, plus modulation offsets (`offset` routes: LFOs, expression),
+//              smoothed over ~5 ms so changes don't click
 //
-// Threads: Set() is for the main loop. UpdateAll() runs at the start of each audio block and hands each
-// module its values. A value is a single float, which the Cortex-M7 writes in one go, so the audio side
-// never sees half a value.
+// Positions: modulation works along each parameter's own scale, as a position from 0 to 1 (ToPos/FromPos).
+// For a Log parameter like a frequency, equal steps of position are equal musical intervals.
 //
-// Doesn't: smooth values or apply knob/LFO routing: that's the mod matrix (roadmap step 4).
+// Threads: Set/SetPos are for the main loop. Resolve and UpdateAll run at the start of each audio block.
+// Values are single floats, which the Cortex-M7 writes in one go, so the audio side never sees half a value.
 #pragma once
 
 #include <cstddef>
@@ -22,21 +24,32 @@ public:
     // Registers a module and sets its parameters to their defaults. False if the registry is full.
     bool Add(Module &module);
 
-    void InitAll(float sampleRate);         // Calls Init on every module
-    void UpdateAll(const Context &ctx);     // Audio side, once per block
+    void InitAll(float sampleRate);  // Calls Init on every module
 
     size_t Count() const { return count_; }
     int    Find(const char *fullId) const;  // "flinch.duty" -> index, or -1
 
-    // Clamps to the range and rounds Stepped values. Returns the value stored.
+    // ---- Main loop ----
+    // Clamps to the range and rounds Stepped values. Returns the base value stored.
     float Set(int index, float value);
-    float Get(int index) const { return values_[index]; }
+    float SetPos(int index, float pos);  // Same, by position 0..1
+    float Get(int index) const { return values_[index]; }       // Base value
+    float BasePos(int index) const { return basePos_[index]; }
+    float Effective(int index) const { return effective_[index]; }
+
+    // ---- Audio, once per block ----
+    // offsets: one position offset per parameter (from the mod matrix), or nullptr.
+    // smoothing: one-pole coefficient per block for continuous parameters (1 = no smoothing).
+    void Resolve(const float *offsets, float smoothing);
+    void UpdateAll(const Context &ctx);  // Hands each module its effective values
 
     const ParamDesc &Desc(int index) const { return *entries_[index].desc; }
     const char      *ModuleName(int index) const { return entries_[index].module->Name(); }
+    void FullId(int index, char *buf, size_t size) const;  // "module.id"
 
-    // Writes "module.id" into buf.
-    void FullId(int index, char *buf, size_t size) const;
+    // Position 0..1 along a parameter's scale, and back (FromPos rounds Stepped values).
+    static float ToPos(const ParamDesc &desc, float value);
+    static float FromPos(const ParamDesc &desc, float pos);
 
 private:
     struct Entry {
@@ -51,8 +64,12 @@ private:
     };
 
     Entry  entries_[kMaxParams] = {};
-    float  values_[kMaxParams] = {};
+    float  values_[kMaxParams] = {};     // Base values
+    float  basePos_[kMaxParams] = {};    // Base values as positions
+    float  pos_[kMaxParams] = {};        // Smoothed effective positions (audio side)
+    float  effective_[kMaxParams] = {};  // What modules get (audio side)
     size_t count_ = 0;
     Slot   slots_[kMaxModules] = {};
     size_t slotCount_ = 0;
+    bool primed_ = false;  // Resolve has run once
 };

@@ -2,7 +2,8 @@
 // (default: flinch).
 //
 // A chain file declares its modules as static objects, lists them in Chain_Modules() so their parameters
-// are registered, and wires them together in Chain_Process(), using lib/dsp/Blocks.h to split, mix and
+// are registered, sets its starting values and routes in kChainSetup, and wires the modules together in
+// Chain_Process(), using lib/dsp/Blocks.h to split, mix and
 // multiply signals. Changing a chain means a reflash; changing its parameters doesn't.
 //
 // No hardware access: chains also build into the PC render tool.
@@ -14,12 +15,10 @@
 
 extern const char *const kChainName;
 
-// Starting values that differ from the modules' defaults, as "<id> <value>" lines (same format as the
-// UART `set` command), ending with nullptr.
+// Setup commands run at start-up (app/Commands.h), ending with nullptr: starting values that differ from
+// the modules' defaults ("set bpf.on 0") and the default routes ("route knob1 lpf.freq"). Every chain
+// already has "route fs2 tempo.tap" and "route fs1 led.1".
 extern const char *const kChainSetup[];
-
-// Parameter driven by footswitch 1 (held = 1), or nullptr. Replaced by the mod matrix in roadmap step 4.
-extern const char *const kChainFs1Param;
 
 // The chain's modules, in the order their parameters are listed.
 Module *const *Chain_Modules(size_t &count);
