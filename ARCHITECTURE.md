@@ -79,7 +79,7 @@ Anything with parameters is a **Module** ([lib/Module.h](software/pedal/lib/Modu
 
 | Kind | Signal | Examples |
 |---|---|---|
-| `Effect` | 1 in → 1 out, in place | Flinch, SoftClip, Tremolo, Lpf/Hpf/Bpf |
+| `Effect` | 1 in → 1 out, in place | Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Lpf/Hpf/Bpf |
 | `Source` | 0 in → 1 out | Oscillator (ring-mod carrier) |
 | `Mixer` | up to 8 in → 1 out | sums up to eight signals (channels A-H) with a gain each; the chain sets how many: `Mixer mix("mix", 4)` (default 2) |
 

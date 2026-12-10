@@ -1,8 +1,9 @@
 // The chain editor's canvas: boxes for modules, wires between them.
 //
 // Drag a box to move it, drag from an output (right) to an input (left) to wire them, click a box or wire to
-// select it, Delete/Backspace removes the selection. An output can feed several inputs; an input takes one wire
-// (a new one replaces it). Double-click a module to rename it.
+// select it, Delete/Backspace (or a selected box's ✕) removes the selection. An output can feed several inputs;
+// an input takes one wire (a new one replaces it). To rename a module, click it again, double-click it, or just
+// start typing while it's selected: its name becomes a text box, Enter or a click elsewhere keeps it, Esc cancels.
 
 import { INPUTS, HAS_OUTPUT, label, portName } from './chaingen.js';
 
@@ -29,12 +30,18 @@ export class GraphEditor extends EventTarget {
     svg.addEventListener('pointerdown', (e) => { if (e.target === svg) this.select(null); });
     // Boxes are redrawn on every click, so listen here rather than on the box
     svg.addEventListener('dblclick', () => {
-      if (this.selectedNode()?.cls) this.dispatchEvent(new Event('rename'));
+      const n = this.selectedNode();
+      if (n?.cls) this.editName(n.id);
     });
     document.addEventListener('keydown', (e) => {
       if (!this.svg.isConnected || this.svg.closest('.tab-page:not(.active)')) return;
       if (['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-      if ((e.key === 'Delete' || e.key === 'Backspace') && this.selected) { e.preventDefault(); this.deleteSelected(); }
+      if ((e.key === 'Delete' || e.key === 'Backspace') && this.selected) { e.preventDefault(); this.deleteSelected(); return; }
+      // Typing with a module selected renames it: the first key starts the new name
+      const n = this.selectedNode();
+      if (!n?.cls || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); this.editName(n.id); }
+      else if (/^[a-zA-Z0-9_]$/.test(e.key)) { e.preventDefault(); this.editName(n.id, e.key); }
     });
   }
 
@@ -93,6 +100,40 @@ export class GraphEditor extends EventTarget {
     n.name = clean;
     this.draw();
     this.changed();
+  }
+
+  // The module's name as a text box over its box. initial: the text to start with (a typed key), else its name
+  editName(id, initial = null) {
+    const n = this.graph.nodes.find((x) => x.id === id);
+    if (!n?.cls) return;
+    this.nameBox?.remove();
+    const top = (GraphEditor.height(n) - H) / 2;
+    const input = document.createElement('input');
+    input.className = 'name-edit';
+    input.spellcheck = false;
+    input.maxLength = 12;
+    input.title = 'Lowercase letters, digits and _, up to 12. Enter keeps it, Esc cancels';
+    input.value = initial ?? n.name;
+    Object.assign(input.style, { left: `${n.x + 9}px`, top: `${n.y + top + 8}px` });
+    this.svg.parentElement.append(input);
+    this.nameBox = input;
+    let done = false;
+    const finish = (keep) => {
+      if (done) return;
+      done = true;
+      input.remove();
+      if (this.nameBox === input) this.nameBox = null;
+      if (keep && input.value.trim() && input.value.trim() !== n.name) this.rename(n.id, input.value.trim());
+    };
+    input.addEventListener('keydown', (e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') finish(true);
+      if (e.key === 'Escape') finish(false);
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.focus();
+    if (initial === null) input.select();
+    else input.setSelectionRange(input.value.length, input.value.length);
   }
 
   select(sel) {
@@ -157,9 +198,10 @@ export class GraphEditor extends EventTarget {
 
     // Moving
     g.addEventListener('pointerdown', (e) => {
-      if (e.target.classList.contains('port')) return;
+      if (e.target.classList.contains('port') || e.target.classList.contains('del')) return;
       e.stopPropagation();
-      if (!(this.selected?.kind === 'node' && this.selected.id === n.id)) this.select({ kind: 'node', id: n.id });
+      const wasSelected = this.selected?.kind === 'node' && this.selected.id === n.id;
+      if (!wasSelected) this.select({ kind: 'node', id: n.id });
       const start = { x: e.clientX, y: e.clientY, nx: n.x, ny: n.y };
       const move = (ev) => {
         n.x = Math.max(0, Math.round((start.nx + ev.clientX - start.x) / 10) * 10);
@@ -170,6 +212,7 @@ export class GraphEditor extends EventTarget {
         window.removeEventListener('pointermove', move);
         window.removeEventListener('pointerup', up);
         if (n.x !== start.nx || n.y !== start.ny) this.changed();
+        else if (wasSelected && n.cls) this.editName(n.id);  // A second click on a module: rename it
       };
       window.addEventListener('pointermove', move);
       window.addEventListener('pointerup', up);
@@ -201,6 +244,14 @@ export class GraphEditor extends EventTarget {
         window.addEventListener('pointermove', move);
         window.addEventListener('pointerup', up);
       });
+    }
+    // Delete, on the selected box
+    if (sel && !io) {
+      const del = el('g', { class: 'del', transform: `translate(${W - 13} 13)` }, g);
+      el('circle', { class: 'del', r: 8 }, del);
+      el('text', { x: 0, y: 4, 'text-anchor': 'middle' }, del).textContent = '✕';
+      el('title', {}, del).textContent = 'Delete (or the Delete key)';
+      del.addEventListener('pointerdown', (e) => { e.stopPropagation(); this.deleteSelected(); });
     }
     g.querySelector('title')?.remove();
     el('title', {}, g).textContent = label(n);

@@ -176,6 +176,16 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 #chain-log { font: 11px/1.3 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; color: var(--dim); }
 #inspector label { display: block; margin: 6px 0; }
 #inspector .problems { color: var(--warn); font-size: 12px; }
+#inspector .mod-title { margin: 12px 0 2px; }
+.param-ref { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
+.param-ref button { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; text-align: left; padding: 3px 6px; font-size: 12px; }
+.param-ref code { grid-column: 1 / -1; color: var(--accent); }
+.param-ref .hint { margin: 0; text-align: right; }
+.graph-wrap { position: relative; }
+.name-edit { position: absolute; width: 118px; z-index: 2; font-size: 13px; padding: 1px 4px; background: var(--panel2);
+  border: 1px solid var(--accent); border-radius: 4px; color: var(--text); }
+.node .del circle { fill: #3a2226; stroke: var(--err); cursor: pointer; }
+.node .del text { fill: var(--err); font-size: 10px; }
 
 .node rect.body { fill: #252b32; stroke: #46505b; stroke-width: 1.5; rx: 8; }
 .node.selected rect.body { stroke: var(--accent); stroke-width: 2.5; }

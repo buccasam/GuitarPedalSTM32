@@ -159,7 +159,7 @@ the roadmap; this is where things are today.
 |--------|------|------|
 | [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
 | [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
-| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Oscillator, filters | No hardware: builds on a PC |
+| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Oscillator, filters | No hardware: builds on a PC |
 | [`app/`](software/pedal/app/) | `chains/` (one file per build), `envelopes/` (input envelope settings a chain starts with), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
 | `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
@@ -258,9 +258,11 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
 - **Chain editor**: shows the chain picked in the top bar (a hand-written one opens as a copy; New starts a fresh
   one), add modules from the left, wire outputs to
   inputs (a Mixer has eight, A-H: wire the ones you need, and it gets a gain for each up to the last one wired),
-  name the modules (double-click one: two filters can be `bass` and `treble`, giving `bass.freq` and
-  `treble.freq`, grouped under those names in Play), write the setup commands, then Save / Build / Build + flash. It writes
-  `software/pedal/app/chains/<name>.cpp`.
+  name the modules (click a module and type, or click it again: two filters can be `bass` and `treble`, giving
+  `bass.freq` and `treble.freq`, grouped under those names in Play; ✕ or Delete removes it), write the setup
+  commands, then Save / Build / Build + flash. The side panel shows the selected module: what it does and its
+  parameters (once the chain is saved and picked in the top bar); click a parameter to add a `set` line for it to
+  the setup commands. It writes `software/pedal/app/chains/<name>.cpp`.
 - **🎧 Listen** (top right): plays the input chosen in the Render tab on a loop through the Play tab's chain and
   settings, on this computer, and keeps up with every change you make (about 0.3 s behind). Before/After
   switches instantly. This is the pedal's code running on the PC, not audio from the pedal.
@@ -378,7 +380,10 @@ Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one b
 |-------|------|-----|-----------|-------------|
 | `flinch` | Flinch stutter | Hold = stutter | duty, div, edge, mix | - |
 | `softclip` | SoftClip | Hold = on | drive, hardness, level | - |
-| `tremolo` | Tremolo | Hold = on | rate, depth | shape |
+| `tremolo` | Tremolo (`trem.sync` locks it to the tap tempo: 1/4, 1/8T, ...) | Hold = on | rate, depth | shape |
+| `detune` | Detune: copies a few cents up and down (micro-pitch doubling) | Hold = on | cents, delay, mix, window | - |
+| `chorus` | Chorus: 1-3 swaying delayed voices (`chorus.sync` locks the sway to the tap tempo) | Hold = on | rate, depth, delay, mix | voices (1, 2, 3) |
+| `flanger` | Flanger: swept short delay with feedback (`flanger.sync` locks the sweep to the tap tempo) | Hold = on | rate, depth, delay, feedback, mix | - |
 | `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | - | carrier freq, shape, dry, wet | - |
 | `filters` | HPF -> BPF -> LPF | - | lpf freq, q, hpf freq, q | lpf slope |
 | `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | - | clip drive, trem rate, depth, hpf freq, lpf freq, q | - |

@@ -1,4 +1,5 @@
-// Tremolo on its own. Try: set trem.shape square, set trem.rate 8, set trem.depth 1.
+// Tremolo on its own. Try: set trem.shape square, set trem.rate 8, set trem.depth 1, or lock it to the tap
+// tempo with set trem.sync 1/8 (knob 1 turns the rate only while sync is off).
 
 #include "app/Chain.h"
 #include "effects/tremolo/Tremolo.h"

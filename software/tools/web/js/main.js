@@ -834,8 +834,11 @@ function routeDetails(p, r, i) {
   return out;
 }
 
-// The speed a synced LFO runs at (Hz), or null when it isn't synced. "1/4" is a beat, "4/1" four bars,
-// "T" a triplet.
+// Modules with a rate and a tempo sync beside it: the LFOs, Tremolo
+const hasSync = (module) => state.byId.has(module + '.sync') && state.byId.has(module + '.rate');
+
+// The speed a synced LFO (or tremolo) runs at (Hz), or null when it isn't synced. "1/4" is a beat, "4/1" four
+// bars, "T" a triplet.
 function syncedHz(module) {
   const s = state.byId.get(module + '.sync');
   if (!s || Math.round(s.value) === s.min) return null;
@@ -845,17 +848,17 @@ function syncedHz(module) {
   return state.bpm / 60 / beats;
 }
 
-// A change made in the parameters panel. LFOs: picking a sync moves the rate to the speed it gives (and turning
-// sync off keeps that speed); moving the rate turns sync off.
+// A change made in the parameters panel. LFOs and tremolos: picking a sync moves the rate to the speed it gives
+// (and turning sync off keeps that speed); moving the rate turns sync off.
 function setFromPanel(p, v) {
-  if (isLfo(p.module) && p.key === 'sync') {
+  if (hasSync(p.module) && p.key === 'sync') {
     const before = syncedHz(p.module);
     setParam(p.id, v);
     const hz = syncedHz(p.module) ?? before;
     if (hz !== null) setParam(`${p.module}.rate`, hz);
     return;
   }
-  if (isLfo(p.module) && p.key === 'rate' && syncedHz(p.module) !== null) setParam(`${p.module}.sync`, 0);
+  if (hasSync(p.module) && p.key === 'rate' && syncedHz(p.module) !== null) setParam(`${p.module}.sync`, 0);
   setParam(p.id, v);
 }
 
@@ -887,8 +890,8 @@ function paramRow(p, { routable = true } = {}) {
     control.addEventListener('dblclick', () => set(p.def));
     control.title = `${p.id}: ${fmt(p.min)}..${fmt(p.max)} ${p.unit}, default ${fmt(p.def)} (double-click)`;
     update = () => {
-      // A synced LFO's rate shows the speed the tempo gives it
-      const synced = p.key === 'rate' && isLfo(p.module) ? syncedHz(p.module) : null;
+      // A synced LFO's (or tremolo's) rate shows the speed the tempo gives it
+      const synced = p.key === 'rate' && hasSync(p.module) ? syncedHz(p.module) : null;
       const v = synced === null ? p.value : Math.min(p.max, Math.max(p.min, synced));
       slider.value = Math.round(toPos(p, v) * 1000);
       if (document.activeElement !== value) value.value = display(p, v);
@@ -927,9 +930,12 @@ function rangeRow(p, i, value) {
     fill.style.left = `${Math.min(a, b) * 100}%`;
     fill.style.width = `${Math.abs(b - a) * 100}%`;
     if (!sweep) {
+      // A synced rate shows the speed the tempo gives it: the control's route has no say until sync is off
+      const synced = p.key === 'rate' && hasSync(p.module) ? syncedHz(p.module) : null;
+      const v = synced === null ? p.value : Math.min(p.max, Math.max(p.min, synced));
       dot.style.display = 'block';
-      dot.style.left = `${toPos(p, p.value) * 100}%`;
-      if (document.activeElement !== value) value.value = display(p, p.value);
+      dot.style.left = `${toPos(p, v) * 100}%`;
+      if (document.activeElement !== value) value.value = display(p, v);
     } else if (document.activeElement !== value) value.value = `${fmt(r.lo)} – ${fmt(r.hi)}`;
   };
   if (sweep) {
@@ -1364,7 +1370,7 @@ state.addEventListener('change', (e) => {
     if (/^env[12]\./.test(id)) { drawEnvCurves(); showLfos(); }  // The curves, and the trigger marks in Play
     if (id.endsWith('.sync')) rows.get(id.replace(/sync$/, 'rate'))?.update();
   } else if (what === 'bpm') {
-    for (const l of ['lfoA', 'lfoB', 'lfoC', 'lfoD']) rows.get(l + '.rate')?.update();
+    for (const p of state.params) if (p.key === 'rate' && hasSync(p.module)) rows.get(p.id)?.update();
   }
   showChain();
   showRenderWhat();
@@ -1425,29 +1431,39 @@ function showInspector() {
   if (problems.length) box.append(h('div', { className: 'problems' }, ...problems.map((p) => h('div', { textContent: '⚠ ' + p }))));
   else box.append(h('div', { className: 'hint', textContent: '✓ Ready to build' }));
   const n = editor.selectedNode();
-  if (!n) {
-    box.append(h('p', { className: 'hint', textContent: 'Double-click a module to name it, e.g. two filters "bass" and "treble". Its parameters will be "<name>.<param>", grouped under that name in Play.' }));
+  if (!n?.cls) {
+    box.append(h('p', { className: 'hint', textContent: 'Click a module, then click it again or just type to rename it '
+      + '(e.g. two filters "bass" and "treble": their parameters become bass.freq, treble.freq). '
+      + 'Select a module to see what it does and its parameters, for the setup commands below.' }));
     return;
   }
-  if (n.cls) {
-    const m = modules.find((x) => x.cls === n.cls);
-    const name = h('input', { value: n.name, spellcheck: false, id: 'node-name', title: 'Lowercase letters, digits and _, up to 12' });
-    name.addEventListener('change', () => editor.rename(n.id, name.value.trim()));
-    name.addEventListener('keydown', (e) => { if (e.key === 'Enter') name.blur(); });
-    box.append(h('h3', { textContent: n.cls }), h('p', { className: 'hint', textContent: m?.desc ?? '' }),
-      h('label', {}, 'Name ', name));
-  } else {
-    box.append(h('h3', { textContent: n.type === 'multiply' ? 'Multiply' : n.type }));
+  // The selected module: what it does, and its parameters (click one to add it to the setup commands)
+  const m = modules.find((x) => x.cls === n.cls);
+  box.append(h('h3', { className: 'mod-title' }, h('span', { textContent: n.name }), h('span', { className: 'hint', textContent: ' ' + n.cls })),
+    h('p', { className: 'hint', textContent: m?.desc ?? '' }));
+  const built = editorChain === state.chain ? state.params.filter((p) => p.module === n.name && !['on', 'mix'].includes(p.key)) : [];
+  if (!built.length) {
+    box.append(h('p', { className: 'hint', textContent: 'Its parameters are listed here once the chain is saved and picked in the top bar.' }));
+    return;
   }
-  if (n.type !== 'input' && n.type !== 'output') {
-    const del = h('button', { textContent: 'Delete' });
-    del.addEventListener('click', () => editor.deleteSelected());
-    box.append(del);
+  const list = h('div', { className: 'param-ref' });
+  for (const p of built) {
+    const range = p.labels ? p.labels.join(' / ') : `${fmt(p.min)}..${fmt(p.max)} ${p.unit}`.trim();
+    const row = h('button', { title: `Add "set ${p.id} ${fmt(p.def)}" to the setup commands` },
+      h('code', { textContent: p.id }), h('span', { textContent: p.name }),
+      h('span', { className: 'hint', textContent: `${range} · ${p.labels ? p.labels[p.def - p.min] ?? fmt(p.def) : fmt(p.def)}` }));
+    row.addEventListener('click', () => {
+      const ta = $('chain-setup');
+      ta.value = ta.value.replace(/\s*$/, '') + (ta.value.trim() ? '\n' : '') + `set ${p.id} ${fmt(p.def)}`;
+      ta.dispatchEvent(new Event('input'));
+      ta.scrollTop = ta.scrollHeight;
+    });
+    list.append(row);
   }
+  box.append(list);
 }
 
 editor.addEventListener('select', showInspector);
-editor.addEventListener('rename', () => { const f = $('node-name'); f?.focus(); f?.select(); });
 editor.addEventListener('change', () => { editing.dirty = true; showInspector(); chainMsg('unsaved changes'); });
 $('chain-envelope').addEventListener('change', (e) => {
   editor.graph.envelope = e.target.value;

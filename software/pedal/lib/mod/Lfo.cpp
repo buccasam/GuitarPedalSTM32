@@ -4,17 +4,13 @@
 
 namespace {
 
-const char *const kSyncLabels[] = {"off", "4/1", "2/1", "1/1", "1/2", "1/4", "1/4T", "1/8", "1/8T", "1/16"};
-// Beats (quarter notes) per cycle for each sync setting; 0 = off
-const float kSyncBeats[] = {0.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 2.0f / 3.0f, 0.5f, 1.0f / 3.0f, 0.25f};
-
 const char *const kShapeLabels[] = {"sine", "triangle", "square", "saw-up", "saw-down", "random"};
 enum { kSine, kTriangle, kSquare, kSawUp, kSawDown, kRandom };
 
 enum { kRate, kSync, kShape };
 const ParamDesc kParams[] = {
     {"rate",  "Rate",  0.02f, 20.0f, 1.0f, "Hz", Curve::Log},
-    {"sync",  "Sync",  0.0f,  9.0f,  0.0f, "",   Curve::Stepped, kSyncLabels},
+    {"sync",  "Sync",  0.0f,  BeatSync::kSyncMax, 0.0f, "", Curve::Stepped, BeatSync::kSyncLabels},
     {"shape", "Shape", 0.0f,  5.0f,  0.0f, "",   Curve::Stepped, kShapeLabels},
 };
 
@@ -30,24 +26,19 @@ const ParamDesc *Lfo::Params(size_t &count) const
 
 void Lfo::Init(float)
 {
-    phase_ = beats_ = lastBeatPhase_ = value_ = 0.0f;
+    phase_ = value_ = 0.0f;
+    sync_.Reset();
 }
 
 void Lfo::Update(const float *p, const Context &ctx)
 {
     shape_ = (int) lroundf(p[kShape]);
-    float beatsPerCycle = kSyncBeats[(int) lroundf(p[kSync])];
-
-    // Count whole beats, so cycles longer than one beat stay in step with the tempo
-    if (ctx.beatPhase < lastBeatPhase_) beats_ += 1.0f;
-    lastBeatPhase_ = ctx.beatPhase;
+    float beatsPerCycle = BeatSync::Beats(p[kSync]);
+    sync_.Advance(ctx);
 
     float before = phase_;
     if (beatsPerCycle > 0.0f) {
-        // 48 beats is a whole number of cycles of every length (16 beats down to 1/3), so wrapping the
-        // count there keeps the phase continuous and the float precise
-        if (beats_ >= 48.0f) beats_ -= 48.0f;
-        phase_ = fmodf((beats_ + ctx.beatPhase) / beatsPerCycle, 1.0f);
+        phase_ = sync_.Phase(ctx, beatsPerCycle);
     } else {
         phase_ += p[kRate] * (float) ctx.frames / ctx.sampleRate;
         phase_ -= floorf(phase_);

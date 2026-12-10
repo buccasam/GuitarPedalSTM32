@@ -14,6 +14,7 @@
 #include <cstdint>
 
 #include "lib/Module.h"
+#include "lib/tempo/BeatSync.h"
 
 class Lfo : public Module {
 public:
@@ -29,8 +30,7 @@ private:
     float Shape(float phase);
 
     float    phase_ = 0.0f;      // 0..1 within the cycle
-    float    beats_ = 0.0f;      // Whole beats counted since start, for synced cycles longer than a beat
-    float    lastBeatPhase_ = 0.0f;
+    BeatSync sync_;              // Counts the beats, for synced cycles
     float    value_ = 0.0f;
     float    random_ = 0.0f;     // Level held by the random shape
     uint32_t seed_ = 22222u;
