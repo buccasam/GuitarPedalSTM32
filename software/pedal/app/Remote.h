@@ -2,7 +2,8 @@
 // one command only the pedal has:
 //
 //   cpu        audio CPU load (average and peak) since the last `cpu`
-//   watch on   every 50 ms: "@src <knob1..6> <exp> <fs1> <fs2> <tog1> <tog2>", "@led <1> <2>", and
+//   watch on   every 50 ms: "@src <knob1..6> <exp> <fs1> <fs2> <tog1> <tog2> <lfoA..D>", "@led <1> <2>",
+//              "@eff <id> <value>" for each parameter an LFO or range sweeps (where it is now), and
 //              "@set <id> <value>" for each parameter changed since (by a knob, a switch, a command)
 //   watch off
 //

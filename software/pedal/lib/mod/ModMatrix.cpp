@@ -10,7 +10,7 @@ const char *const kSourceNames[] = {
     "knob1", "knob2", "knob3", "knob4", "knob5", "knob6", "exp", "fs1", "fs2", "tog1", "tog2",
     "lfoA", "lfoB", "lfoC", "lfoD",
 };
-const char *const kModeNames[] = {"abs", "offset", "trigger"};
+const char *const kModeNames[] = {"abs", "offset", "trigger", "range"};
 
 constexpr float kTakeoverWindow = 0.02f;  // A knob within 2% of the value takes over
 constexpr float kHysteresis = 0.005f;  // Ignore knob changes smaller than this (ADC noise is about +-0.004 after smoothing)
@@ -72,13 +72,13 @@ void ModMatrix::EndEdit()
     active_ = (uint8_t) (1 - active_);
 }
 
-int ModMatrix::AddRoute(ModSource src, int dest, float amount, RouteMode mode)
+int ModMatrix::AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo, float hi)
 {
     if (RouteCount() >= kMaxRoutes) return -1;
     Route *t = BeginEdit();
     int next = 1 - active_;
     size_t index = counts_[next]++;
-    t[index] = {src, (int16_t) dest, amount, mode, false, -1.0f};
+    t[index] = {src, (int16_t) dest, amount, mode, lo, hi, false, -1.0f};
     // Switches act when they next move (or on PickAll/PickSource); knobs wait for takeover
     if (!IsContinuous(src)) t[index].lastPos = AbsPos(t[index]);
     EndEdit();
@@ -191,8 +191,14 @@ void ModMatrix::ComputeOffsets(float *offsets, size_t count)
     size_t n = counts_[table];
     for (size_t i = 0; i < n; i++) {
         const Route &r = t[i];
-        if (r.mode == RouteMode::Offset && r.dest >= 0 && (size_t) r.dest < count) {
-            offsets[r.dest] += r.amount * out_[(int) r.src];
+        if (r.dest < 0 || (size_t) r.dest >= count) continue;
+        float v = out_[(int) r.src];
+        if (r.mode == RouteMode::Offset) {
+            offsets[r.dest] += r.amount * v;
+        } else if (r.mode == RouteMode::Range) {
+            // LFOs swing -1..1, other sources 0..1: either way, the ends land on lo and hi
+            float u = r.src >= ModSource::LfoA ? 0.5f * (v + 1.0f) : v;
+            offsets[r.dest] += r.lo + (r.hi - r.lo) * u - registry_->BasePos(r.dest);
         }
     }
 }
@@ -222,7 +228,7 @@ const char *ModMatrix::ModeName(RouteMode m)
 
 bool ModMatrix::ParseMode(const char *name, RouteMode *m)
 {
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < (int) (sizeof(kModeNames) / sizeof(kModeNames[0])); i++) {
         if (strcasecmp(name, kModeNames[i]) == 0) {
             *m = (RouteMode) i;
             return true;

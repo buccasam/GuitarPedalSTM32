@@ -4,6 +4,7 @@
 
 #include "app/Chain.h"
 #include "app/Commands.h"
+#include "lib/mod/Lfo.h"
 
 namespace {
 
@@ -37,6 +38,7 @@ ParamRegistry registry;
 ModMatrix     matrix;
 TempoClock    tempoClock;
 LedParams     leds("led");
+Lfo           lfos[] = {Lfo("lfoA"), Lfo("lfoB"), Lfo("lfoC"), Lfo("lfoD")};
 float         engineSampleRate = 48000.0f;
 float         offsets[ParamRegistry::kMaxParams];
 
@@ -55,6 +57,7 @@ void Init(float sampleRate, float bpm)
         registry.Add(*modules[i]);
     }
     registry.Add(leds);
+    for (Lfo &lfo : lfos) registry.Add(lfo);
     registry.InitAll(sampleRate);
     matrix.Init(&registry);
 
@@ -70,12 +73,13 @@ void ControlUpdate(ModMatrix::TriggerHandler onTapTempo)
 void Process(const float *in, float *out, size_t frames)
 {
     tempoClock.Advance(frames);
-    Context ctx = {engineSampleRate, tempoClock.Bpm(), tempoClock.BeatPhase()};
+    Context ctx = {engineSampleRate, tempoClock.Bpm(), tempoClock.BeatPhase(), frames};
 
     matrix.ComputeOffsets(offsets, registry.Count());
     float blockMs = 1000.0f * (float) frames / engineSampleRate;
     registry.Resolve(offsets, 1.0f - expf(-blockMs / kSmoothingMs));
-    registry.UpdateAll(ctx);
+    registry.UpdateAll(ctx);  // The LFOs move on here; the matrix uses their new values next block
+    for (int i = 0; i < 4; i++) matrix.SetLfo(i, lfos[i].Value());
 
     if (out != in) {
         for (size_t i = 0; i < frames; i++) out[i] = in[i];

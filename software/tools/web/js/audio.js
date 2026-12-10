@@ -243,3 +243,117 @@ function legend(g, w) {
   g.fillStyle = COLORS.wet; g.fillRect(w - 66, 8, 10, 10);
   g.fillStyle = COLORS.text; g.fillText('after', w - 52, 17);
 }
+
+// ---- Live listening ----
+//
+// The helper keeps the render tool running with the chain; this asks it for the next block of audio (before
+// and after) every ~43 ms and queues it a little ahead of the playhead. Changes made meanwhile ride along with
+// the next request, so they're heard about LEAD seconds later.
+
+const CHUNK = 2048;
+const LEAD = 0.25;  // Seconds of audio kept queued: lower = quicker response, higher = fewer dropouts
+
+export class LivePlayer extends EventTarget {
+  constructor() {
+    super();
+    this.ctx = null;
+    this.running = false;
+    this.which = 'wet';
+    this.volume = 0.7;
+    this.pending = [];  // Commands for the next request
+  }
+
+  async start(chain, input, commands) {
+    await this.stop();
+    const r = await fetch('/api/live/start', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chain, input, commands }),
+    });
+    const info = await r.json();
+    if (!r.ok || !info.ok) throw new Error(info.error || 'live render did not start');
+    this.ctx ??= new AudioContext({ latencyHint: 'interactive' });
+    await this.ctx.resume();
+    this.rate = info.rate;
+    this.chain = chain;
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.volume;
+    this.master.connect(this.ctx.destination);
+    this.gains = { dry: this.ctx.createGain(), wet: this.ctx.createGain() };
+    for (const k of ['dry', 'wet']) {
+      this.gains[k].gain.value = k === this.which ? 1 : 0;
+      this.gains[k].connect(this.master);
+    }
+    this.sources = [];
+    this.pending = [];
+    this.next = this.ctx.currentTime + 0.08;
+    this.running = true;
+    this.busy = false;
+    this.timer = setInterval(() => this.pump(), 20);
+    this.dispatchEvent(new Event('state'));
+  }
+
+  async stop() {
+    if (!this.running) return;
+    this.running = false;
+    clearInterval(this.timer);
+    for (const s of this.sources) { try { s.stop(); } catch { /* done */ } }
+    this.master?.disconnect();
+    this.dispatchEvent(new Event('state'));
+    await fetch('/api/live/stop', { method: 'POST', body: '{}' }).catch(() => {});
+  }
+
+  // A command for the live engine. A newer `set` of the same parameter replaces one still waiting.
+  queue(cmd) {
+    if (!this.running) return;
+    const m = cmd.match(/^set (\S+) /);
+    if (m) this.pending = this.pending.filter((c) => !c.startsWith(`set ${m[1]} `));
+    this.pending.push(cmd);
+  }
+
+  async pump() {
+    if (!this.running || this.busy) return;
+    this.busy = true;
+    try {
+      while (this.running && this.next - this.ctx.currentTime < LEAD) {
+        const commands = this.pending;
+        this.pending = [];
+        const r = await fetch('/api/live/chunk', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commands, frames: CHUNK }),
+        });
+        if (!r.ok) throw new Error('live render stopped');
+        const errors = JSON.parse(r.headers.get('X-Live-Errors') || '[]');
+        for (const e of errors) this.dispatchEvent(new CustomEvent('error', { detail: e }));
+        this.dispatchEvent(new CustomEvent('status', { detail: r.headers.get('X-Live-State') || '' }));
+        const data = new Float32Array(await r.arrayBuffer());
+        const n = data.length / 2;
+        if (!this.running) break;
+        if (this.next < this.ctx.currentTime) this.next = this.ctx.currentTime + 0.03;  // Fell behind: restart the queue
+        for (const [k, offset] of [['dry', 0], ['wet', n]]) {
+          const buf = this.ctx.createBuffer(1, n, this.rate);
+          buf.copyToChannel(data.subarray(offset, offset + n), 0);
+          const src = this.ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(this.gains[k]);
+          src.start(this.next);
+          src.onended = () => { this.sources = this.sources.filter((x) => x !== src); };
+          this.sources.push(src);
+        }
+        this.next += n / this.rate;
+      }
+    } catch (e) {
+      this.dispatchEvent(new CustomEvent('error', { detail: e.message }));
+      this.stop();
+    }
+    this.busy = false;
+  }
+
+  select(which) {
+    this.which = which;
+    if (!this.running) return;
+    for (const k of ['dry', 'wet']) this.gains[k].gain.setTargetAtTime(k === which ? 1 : 0, this.ctx.currentTime, 0.005);
+  }
+
+  setVolume(v) {
+    this.volume = v;
+    if (this.master) this.master.gain.value = v;
+  }
+}

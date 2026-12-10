@@ -35,7 +35,7 @@ bool Toggle::Update(uint32_t nowMs)
 
 uint8_t Toggle::Read() const
 {
-    bool up, down;
+    bool up, down;  // Schematic names: up = left, down = right
     if (id_ == ToggleId::Tog1) {
         up = Low(GPIO_INP_SW1_UP_GPIO_Port, GPIO_INP_SW1_UP_Pin);
         down = Low(GPIO_INP_SW1_DOWN_GPIO_Port, GPIO_INP_SW1_DOWN_Pin);
@@ -43,5 +43,5 @@ uint8_t Toggle::Read() const
         up = Low(GPIO_INP_SW2_UP_GPIO_Port, GPIO_INP_SW2_UP_Pin);
         down = Low(GPIO_INP_SW2_DOWN_GPIO_Port, GPIO_INP_SW2_DOWN_Pin);
     }
-    return up ? 0 : (down ? 2 : 1);
+    return up ? 0 : (down ? 2 : 1);  // Left 0, middle 1, right 2
 }

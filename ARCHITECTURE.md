@@ -151,8 +151,8 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
 | `beat` | `led.1` | 1.0 | `abs` |
 
 - **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**, step 7), later `beat`
-  (a short pulse on each beat of `TempoClock`) and `env` (envelope follower). Each produces 0..1 (toggles: 0 up, 0.5
-  middle, 1 down; LFOs -1..1).
+  (a short pulse on each beat of `TempoClock`) and `env` (envelope follower). Each produces 0..1 (toggles: 0 left, 0.5
+  middle, 1 right; LFOs -1..1).
 - **`exp` is calibrated per preset.** The raw ADC reading is mapped through the preset's heel/toe range
   (`exprange 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
   have its range adjusted without touching its routes.
@@ -161,6 +161,9 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
     negative amount turns it around (`route knob1 lpf.freq -1`: clockwise = darker). Switch routes act when the switch
     moves.
   - `offset`: added to the base value, as a fraction of the range. This is how LFOs and expression sweeps work.
+  - `range`: the source sweeps the parameter between two values, in the parameter's own units: an LFO's -1 and
+    +1 (a knob's 0 and 1) land exactly on them (`route lfoA lpf.freq range 300 3000`). Applied on the audio side
+    like `offset`; while routed it replaces the parameter's own value.
   - `trigger`: fires on a rising edge. On `tempo.tap` it taps the tempo; on a parameter it flips it between its
     minimum and maximum (`route fs1 clip.on trigger` = a latching on/off switch).
 - **Destinations** are any parameter, or `tempo.tap`. Later: another route's amount (`route.3.amount`), so a knob
@@ -197,9 +200,11 @@ copy of the table and swapped in with one index write, so the audio side never r
 
 - **TapTempo**: taps in, BPM out (today's moving-average-of-4 logic, from `main.cpp`). It knows nothing about footswitches.
 - **TempoClock**: owns the BPM and a running beat phase. Anything tempo-synced reads from it.
-- **SyncedLfo**: shape (sine, tri, square, saw, ramp, S&H), a **tempo multiple** (`1/4x`, `1/2x`, `1x`, `2x`, dotted,
-  triplet) or a free rate in Hz, and a phase offset. Built on DaisySP's `Oscillator`, with its phase driven by
-  `TempoClock` so it stays locked when you re-tap.
+- **Lfo** (`lib/mod/Lfo`): four of them in every chain, `lfoA`..`lfoD`, each a module with parameters `rate`
+  (0.02..20 Hz), `sync` (off, or one cycle per 4/1 .. 1/16 at the tap tempo, triplets too) and `shape` (sine,
+  triangle, square, saw up, saw down, random). A synced LFO counts beats from `TempoClock`, so it stays locked
+  when you re-tap. Because the LFOs' settings are ordinary parameters, anything can modulate them, another LFO
+  included: `route lfoB lfoA.rate range 0.2 4` makes lfoA speed up and slow down.
 
 ## Live vs reflash
 
@@ -267,7 +272,8 @@ It's readable in any serial terminal, so every feature is tested by hand before 
 < ok
 > unroute 0
 > routes                                 → lists the table
-> lfo A tri 1/2x                         → shape, tempo multiple (or "2.5hz")
+> set lfoA.sync 1/2                      → LFOs are parameters: lfoA.rate, lfoA.sync, lfoA.shape
+> route lfoA lpf.freq range 300 3000     → sweep a parameter between two values
 > mode fs1 momentary
 > exprange 0.05 0.92                     → heel/toe calibration, saved in the preset
 > sources                                → current value of every source
@@ -291,12 +297,15 @@ At 115200 baud (~11 KB/s) a 20 Hz meter line is a few percent of the link. If it
 **A preset is a text file of protocol commands**: the output of `dump`.
 
 ```
-set flinch.duty 0.8
-set tempo.bpm 120
-route knob1 flinch.duty 1.0 abs
-exp range 0.05 0.92
-lfo A tri 1/2x
-route lfoA flinch.edge 0.4 offset
+chain flinch
+bpm 120
+set flinch.duty 80
+set lfoA.shape triangle
+set lfoA.sync 1/2
+unroute all
+route knob1 flinch.duty 1 abs
+route lfoA flinch.edge range 1 6
+exprange 0.05 0.92
 ```
 
 Loading a preset replays its lines through Remote. This means:
@@ -329,8 +338,12 @@ files, run `make`/`make flash`, and run the render tool.
 - **Chain editor**: a node graph (modules, ×, mixers; an output can feed several inputs) that generates
   `app/chains/<name>.cpp`, with the graph saved in its first line so it opens again. Build and flash from the page.
   The module list comes from the effects' headers, so a new effect shows up without changing the page.
-- **Render**: a chain over a generator or a sample WAV (e.g. the IDMT-SMT-GUITAR dataset) with the current
-  settings, a preset or any commands, plus timed events; before/after playback, waveform and spectrum.
+- **Listen** (header): hear the Play tab's chain and settings live on the computer. The helper keeps the render
+  tool running (`--live`); the page fetches ~43 ms of audio at a time, about 0.25 s ahead, and every change made
+  in the page goes along with the next request, so it's heard within ~0.3 s. LFO meters and swept parameters
+  move with it. Before/After switches instantly.
+- **Render**: the Play tab's chain and settings over a generator or a sample WAV (e.g. the IDMT-SMT-GUITAR
+  dataset), plus timed events; before/after playback, waveform and spectrum.
 - **Offline**: with no pedal connected the page works on a model of a chain, filled by running `list` and `dump`
   through the render tool, so presets can be made and rendered with no hardware.
 - **Presets** are `dump` output: plain command text, kept in the browser for now (flash storage is step 8).
@@ -378,7 +391,7 @@ Each step leaves the pedal working.
 | 4 ✅ | `ModMatrix` with knob, EXP, footswitch, toggle sources, plus default routes; `route/routes/sources` commands (`app/Commands`, shared with the render tool) | Same behaviour as today, but driven by the table |
 | 5 ✅ | Remote: `watch`, `dump` | Every command works from a serial terminal |
 | 6 ✅ | `tools/web`: connect, sliders, routing table, live pedal view, chain editor, render with before/after | Reassign a knob from the browser |
-| 7 | `SyncedLfo` sources | An LFO at ½× tap modulates a Flinch param, phase shown live |
+| 7 ✅ | `Lfo` sources, `range` routes | An LFO at ½× tap modulates a Flinch param, phase shown live |
 | 8 | Presets in flash (`dump/save/load`) | A preset survives power cycle and reflash |
 | 9 | `tools/render` events file + `plot.py` (basic render tool came in step 3b) | Render a WAV through `flinch` with an events file |
 | 10 | `selftest` chain; retire `fx/test` and `fx/flinch` | Both branches deleted |

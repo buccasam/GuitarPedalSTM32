@@ -5,11 +5,11 @@
 // firmware code on the PC), so presets can be made and rendered with no hardware.
 
 import { PedalLink } from './serial.js';
-import { PedalState, SOURCES, MODES, toPos, fromPos, fmt, display } from './state.js';
+import { PedalState, SOURCES, MODES, toPos, fromPos, fmt, display, routeCommand } from './state.js';
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
 import { check, generate, parseSetup, TEMPLATES } from './chaingen.js';
-import { ABPlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
+import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, props = {}, ...children) => {
@@ -20,6 +20,10 @@ const h = (tag, props = {}, ...children) => {
 
 const link = new PedalLink();
 const state = new PedalState();
+const livePlayer = new LivePlayer();
+
+// Every change to the settings also goes to live listening, if it's on, so you hear what the pedal would do
+const mirror = (cmd) => livePlayer.queue(cmd);
 let view = null;
 let chains = [];   // [{name, generated}]
 let modules = [];  // Module catalogue from the helper
@@ -86,12 +90,13 @@ $('console-input').addEventListener('keydown', async (e) => {
 async function send(cmd, { log: show = false } = {}) {
   if (link.connected) {
     const r = await link.command(cmd, { quiet: !show });
-    if (r.ok) state.apply(cmd);
+    if (r.ok) { state.apply(cmd); mirror(cmd); }
     else if (!show) log(`${cmd}: ${r.error}`, 'err');
     return r;
   }
   if (show) log('> ' + cmd, 'tx');
   const error = state.apply(cmd);
+  if (!error) mirror(cmd);
   if (show) log(error ? 'err ' + error : 'ok (offline model)', error ? 'err' : '');
   return { ok: !error, error };
 }
@@ -107,6 +112,7 @@ function setParam(id, value) {
   p.value = Math.min(p.max, Math.max(p.min, value));
   touched.set(id, performance.now());
   state.changed('param:' + id);
+  mirror(`set ${id} ${fmt(p.value)}`);
   if (!link.connected) return;
   pendingSets.set(id, p.value);
   if (!flushing) flush();
@@ -170,8 +176,9 @@ link.addEventListener('event', (e) => {
   const w = line.split(' ');
   switch (w[0]) {
     case 'src':
-      SOURCES.slice(0, 11).forEach((s, i) => { if (w[i + 1] !== undefined) state.sources[s] = +w[i + 1]; });
+      SOURCES.forEach((s, i) => { if (w[i + 1] !== undefined) state.sources[s] = +w[i + 1]; });
       refreshPedal();
+      showLfos();
       break;
     case 'led':
       state.leds = [+w[1], +w[2]];
@@ -182,11 +189,16 @@ link.addEventListener('event', (e) => {
       if (!p || performance.now() - (touched.get(w[1]) ?? 0) < 500) break;
       p.value = +w[2];
       state.changed('param:' + p.id);
+      mirror(`set ${p.id} ${w[2]}`);
       break;
     }
+    case 'eff':
+      showModulated(w[1], +w[2]);
+      break;
     case 'tempo':
       state.bpm = +w[1];
       state.changed('bpm');
+      mirror(`bpm ${w[1]}`);
       break;
     default:
       break;
@@ -244,6 +256,13 @@ function refreshPedal() {
   }
 }
 
+// No pedal: the model plays the switch's routes, and live listening gets the same press
+function offlineSwitch(src, value) {
+  const done = state.switchSource(src, value);
+  mirror(`source ${src} ${value}`);
+  if (done.includes('tap')) mirror(`bpm ${fmt(state.bpm)}`);
+}
+
 async function makePedal() {
   const geometry = await (await fetch('img/geometry.json')).json();
   view = new PedalView($('pedal'), geometry, {
@@ -266,14 +285,14 @@ async function makePedal() {
         refreshPedal();
         await send(`source ${src} ${position / 2}`);
       } else {
-        state.switchSource(src, position / 2);
+        offlineSwitch(src, position / 2);
       }
     },
     async footswitch(i, down) {
       const src = 'fs' + (i + 1);
       refreshPedal();
       if (link.connected) await send(`source ${src} ${down ? 1 : 0}`);
-      else state.switchSource(src, down ? 1 : 0);
+      else offlineSwitch(src, down ? 1 : 0);
     },
   });
   refreshPedal();
@@ -283,35 +302,82 @@ async function makePedal() {
 
 const rows = new Map();  // id -> {update()}
 
+const isLfo = (module) => /^lfo[A-D]$/.test(module);
+
 function buildParams() {
   const root = $('params');
   root.innerHTML = '';
   rows.clear();
-  for (const [module, params] of state.modules()) {
-    const box = h('div', { className: 'module' });
-    const on = params.find((p) => p.key === 'on');
-    const head = h('div', { className: 'module-head' });
-    if (on) {
-      const cb = h('input', { type: 'checkbox', className: 'onoff', title: `${module}.on` });
-      cb.addEventListener('change', () => setParam(on.id, cb.checked ? 1 : 0));
-      head.append(cb);
-      rows.set(on.id, { update: () => { cb.checked = on.value >= 0.5; } });
-    }
-    head.append(h('h3', { textContent: module }));
-    box.append(head);
-    for (const p of params) {
-      if (p === on) continue;
-      box.append(paramRow(p));
-    }
-    root.append(box);
+  const groups = [...state.modules()];
+  const lfos = groups.filter(([m]) => isLfo(m));
+  for (const [module, params] of groups.filter(([m]) => !isLfo(m))) root.append(moduleBox(module, params));
+  if (lfos.length) {
+    root.append(h('h2', { className: 'section-title', textContent: 'LFOs' }),
+      h('p', { className: 'hint', textContent: 'Press ~ on a parameter to sweep it with a free LFO, or add a route (mode range: from-to).' }));
+    for (const [module, params] of lfos) root.append(moduleBox(module, params));
   }
   for (const id of rows.keys()) rows.get(id).update();
+  showLfos();
+}
+
+function moduleBox(module, params) {
+  const lfo = isLfo(module);
+  const used = lfo && state.routesFrom(module).length > 0;
+  const box = h(lfo ? 'details' : 'div', { className: 'module' });
+  if (lfo) box.open = used;
+  const on = params.find((p) => p.key === 'on');
+  const head = h(lfo ? 'summary' : 'div', { className: 'module-head' });
+  if (on) {
+    const cb = h('input', { type: 'checkbox', className: 'onoff', title: `${module}.on` });
+    cb.addEventListener('change', () => setParam(on.id, cb.checked ? 1 : 0));
+    head.append(cb);
+    rows.set(on.id, { update: () => { cb.checked = on.value >= 0.5; } });
+  }
+  head.append(h('h3', { textContent: module }));
+  if (lfo) {
+    const meter = h('span', { className: 'lfo-meter', title: 'Where the LFO is now' }, h('span'));
+    meter.dataset.lfo = module;
+    const targets = state.routesFrom(module).map((r) => r.dest).join(', ');
+    head.append(meter, h('span', { className: 'hint', textContent: targets ? '→ ' + targets : 'not routed' }));
+  }
+  box.append(head);
+  for (const p of params) if (p !== on) box.append(paramRow(p));
+  return box;
+}
+
+// LFO meters: from the pedal's @src, or from live listening
+function showLfos() {
+  for (const m of document.querySelectorAll('.lfo-meter')) {
+    const v = state.sources[m.dataset.lfo] ?? 0;
+    m.firstChild.style.left = `${(v + 1) * 50}%`;
+  }
+}
+
+// A swept parameter's current value: a dot on its slider, hidden when updates stop
+const modDots = new Map();  // id -> {dot, timer}
+function showModulated(id, value) {
+  const p = state.byId.get(id);
+  const md = modDots.get(id);
+  if (!p || !md) return;
+  md.dot.style.display = 'block';
+  md.dot.style.left = `${toPos(p, value) * 100}%`;
+  clearTimeout(md.timer);
+  md.timer = setTimeout(() => { md.dot.style.display = 'none'; }, 600);
+}
+
+// Sweeps a parameter with the first LFO nothing uses yet, 15 % of its travel either side of where it is
+function addLfoTo(p) {
+  const free = ['lfoA', 'lfoB', 'lfoC', 'lfoD'].find((l) => !state.routesFrom(l).length);
+  if (!free) { log('all four LFOs are in use', 'err'); return; }
+  const pos = toPos(p, p.value);
+  const lo = fromPos(p, Math.max(0, pos - 0.15)), hi = fromPos(p, Math.min(1, pos + 0.15));
+  setRoutes([...state.routes, { src: free, dest: p.id, amount: 1, mode: 'range', lo, hi }]);
 }
 
 function paramRow(p) {
   const routes = state.routesTo(p.id);
   const name = h('span', { className: 'pname', textContent: p.name, title: p.id });
-  for (const r of routes) name.append(h('span', { className: 'badge', textContent: r.src + (r.mode === 'offset' ? '~' : '') }));
+  for (const r of routes) name.append(h('span', { className: 'badge', textContent: r.src + (r.mode === 'offset' || r.mode === 'range' ? '~' : '') }));
   let control, update;
   const value = h('input', { className: 'pval', spellcheck: false });
   value.addEventListener('change', () => {
@@ -328,15 +394,21 @@ function paramRow(p) {
     update = () => { control.value = Math.round(p.value); value.value = fmt(p.value); };
   } else {
     control = h('input', { type: 'range', min: 0, max: 1000, step: 1 });
-    control.addEventListener('input', () => setParam(p.id, fromPos(p, control.value / 1000)));
+    const slider = control;
+    control.addEventListener('input', (e) => setParam(p.id, fromPos(p, e.target.value / 1000)));
     control.addEventListener('dblclick', () => setParam(p.id, p.def));
     control.title = `${p.id}: ${fmt(p.min)}..${fmt(p.max)} ${p.unit}, default ${fmt(p.def)} (double-click)`;
     update = () => {
-      control.value = Math.round(toPos(p, p.value) * 1000);
+      slider.value = Math.round(toPos(p, p.value) * 1000);
       if (document.activeElement !== value) value.value = display(p, p.value);
     };
+    const dot = h('span', { className: 'mod-dot' });
+    modDots.set(p.id, { dot, timer: 0 });
+    control = h('div', { className: 'slider-wrap' }, control, dot);
   }
-  const row = h('div', { className: 'param' }, name, control, value);
+  const lfoBtn = h('button', { className: 'lfo-btn', textContent: '~', title: 'Sweep with an LFO' });
+  lfoBtn.addEventListener('click', () => addLfoTo(p));
+  const row = h('div', { className: 'param' }, name, control, value, p.module.startsWith('lfo') && p.key !== 'rate' ? h('span') : lfoBtn);
   rows.set(p.id, { update });
   return row;
 }
@@ -355,6 +427,9 @@ function buildRoutes() {
     dests.forEach((d) => dest.append(h('option', { value: d, textContent: d })));
     dest.value = r.dest;
     const amount = h('input', { type: 'number', step: 0.05, min: -1, max: 1, value: r.amount });
+    const pd = state.byId.get(r.dest);
+    const lo = h('input', { value: r.mode === 'range' ? fmt(r.lo) : '', title: 'From (the LFO at -1, a knob at 0)', spellcheck: false });
+    const hi = h('input', { value: r.mode === 'range' ? fmt(r.hi) : '', title: 'To (the LFO at +1, a knob at 1)', spellcheck: false });
     const mode = h('select');
     MODES.forEach((m) => mode.append(h('option', { value: m, textContent: m })));
     mode.value = r.mode;
@@ -364,13 +439,26 @@ function buildRoutes() {
       const routes = state.routes.map((x) => ({ ...x }));
       routes[i] = { src: src.value, dest: dest.value, amount: +amount.value || 0, mode: mode.value };
       if (routes[i].dest === 'tempo.tap') routes[i].mode = 'trigger';
+      if (routes[i].mode === 'range') {
+        const p = state.byId.get(routes[i].dest);
+        if (!p) { routes[i].mode = 'trigger'; } else if (r.mode === 'range' && r.dest === routes[i].dest) {
+          routes[i].lo = state.parseValue(p, lo.value) ?? r.lo;
+          routes[i].hi = state.parseValue(p, hi.value) ?? r.hi;
+        } else {
+          // Newly a range: 15 % of the travel either side of the current value
+          const pos = toPos(p, p.value);
+          routes[i].lo = fromPos(p, Math.max(0, pos - 0.15));
+          routes[i].hi = fromPos(p, Math.min(1, pos + 0.15));
+        }
+      }
       setRoutes(routes);
     };
-    for (const c of [src, dest, amount, mode]) c.addEventListener('change', edit);
+    for (const c of [src, dest, amount, mode, lo, hi]) c.addEventListener('change', edit);
+    const amountCell = r.mode === 'range' ? h('td', { className: 'amt range', title: pd ? pd.unit : '' }, lo, hi) : h('td', { className: 'amt' }, amount);
     del.addEventListener('click', () => setRoutes(state.routes.filter((_, j) => j !== i)));
     table.append(h('tr', {},
       h('td', { className: 'idx', textContent: i }), h('td', {}, src), h('td', {}, dest),
-      h('td', { className: 'amt' }, amount), h('td', {}, mode), h('td', { className: 'del' }, del)));
+      amountCell, h('td', {}, mode), h('td', { className: 'del' }, del)));
   });
   $('mode-fs1').value = state.modes.fs1;
   $('mode-fs2').value = state.modes.fs2;
@@ -381,7 +469,7 @@ function buildRoutes() {
 // Replaces the whole route table: simplest way to keep the pedal's indices and the page's the same
 async function setRoutes(routes) {
   await send('unroute all');
-  for (const r of routes) await send(`route ${r.src} ${r.dest} ${fmt(r.amount)} ${r.mode}`);
+  for (const r of routes) await send(routeCommand(r));
   state.changed('routes');
 }
 
@@ -431,12 +519,6 @@ function buildPresets() {
       h('span', { className: 'name', textContent: pr.name, title: pr.text }), h('span', { className: 'chain', textContent: chain }),
       load, edit, save, del));
   });
-  const sel = $('render-preset');
-  const was = sel.value;
-  sel.innerHTML = '';
-  list.forEach((pr, i) => sel.append(h('option', { value: i, textContent: `${pr.name} (${presetChain(pr.text)})` })));
-  sel.value = was;
-  if (!sel.value && list.length) sel.value = 0;
 }
 
 async function loadPreset(pr) {
@@ -502,6 +584,8 @@ state.addEventListener('change', (e) => {
     rows.get(what.slice(6))?.update();
   }
   $('status-chain').textContent = state.chain ? `chain: ${state.chain}${state.live ? '' : ' (offline)'}` : '';
+  showRenderWhat();
+  if (what === 'all' && livePlayer.running && livePlayer.chain !== state.chain) startListening();
   $('status-bpm').textContent = `${fmt(state.bpm)} BPM`;
   if (document.activeElement !== $('bpm')) $('bpm').value = fmt(state.bpm);
   refreshPedal();
@@ -539,7 +623,7 @@ function buildChainList() {
     sel.append(h('option', { value: c.name, textContent: c.generated ? c.name : `${c.name} (hand-written: opens a copy)` }));
   }
   sel.value = editing.generated ? editing.name : '';
-  for (const id of ['offline-chain', 'render-chain']) {
+  for (const id of ['offline-chain']) {
     const s = $(id);
     const was = s.value;
     s.innerHTML = '';
@@ -704,6 +788,7 @@ async function searchSamples() {
       document.querySelector('input[name=render-src][value=sample]').checked = true;
       ul.querySelectorAll('li').forEach((x) => x.classList.toggle('chosen', x === li));
       $('sample-chosen').textContent = s;
+      if (livePlayer.running) startListening();
     });
     li.addEventListener('dblclick', () => doRender());
     ul.append(li);
@@ -711,34 +796,28 @@ async function searchSamples() {
 }
 $('sample-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(searchSamples, 200); });
 
-function renderCommands(chain) {
-  const how = document.querySelector('input[name=render-settings]:checked').value;
-  if (how === 'default') return [];
-  if (how === 'custom') return $('render-commands').value.split('\n');
-  if (how === 'preset') {
-    const pr = loadPresets()[+$('render-preset').value];
-    if (!pr) throw new Error('no preset chosen');
-    if (presetChain(pr.text) && presetChain(pr.text) !== chain) throw new Error(`preset '${pr.name}' is for chain '${presetChain(pr.text)}'`);
-    return pr.text.split('\n');
+// What to play: a generator or the chosen sample (Render tab), for rendering and live listening
+function currentInput() {
+  const src = document.querySelector('input[name=render-src]:checked').value;
+  if (src === 'sample') {
+    if (!chosenSample) throw new Error('pick a sample in the Render tab');
+    return 'sample:' + chosenSample;
   }
-  if (state.chain !== chain) throw new Error(`the Play tab has chain '${state.chain}': pick it, or "Chain defaults"`);
-  return state.dump();
+  const kind = $('gen-kind').value;
+  return `gen:${kind}` + (kind === 'pluck' || kind === 'sine' ? `:${$('gen-freq').value}` : '');
+}
+
+function showRenderWhat() {
+  $('render-what').textContent = state.chain
+    ? `Chain '${state.chain}' with the Play tab's settings${state.live ? ' (from the pedal)' : ''}.` : '';
 }
 
 async function doRender() {
-  const chain = $('render-chain').value;
+  const chain = state.chain;
   const msg = $('render-msg');
   msg.classList.remove('err');
   try {
-    const src = document.querySelector('input[name=render-src]:checked').value;
-    let input;
-    if (src === 'sample') {
-      if (!chosenSample) throw new Error('pick a sample');
-      input = 'sample:' + chosenSample;
-    } else {
-      const kind = $('gen-kind').value;
-      input = `gen:${kind}` + (kind === 'pluck' || kind === 'sine' ? `:${$('gen-freq').value}` : '');
-    }
+    const input = currentInput();
     const at = $('render-events').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
       const m = l.match(/^([\d.]+)\s+(.+)$/);
       if (!m) throw new Error(`event '${l}': seconds, then a command`);
@@ -746,9 +825,10 @@ async function doRender() {
     });
     msg.textContent = 'rendering…';
     const r = await api('render', {
-      chain, input, commands: renderCommands(chain), at, len: +$('gen-len').value, tail: +$('render-tail').value,
+      chain, input, commands: state.dump(), at, len: +$('gen-len').value, tail: +$('render-tail').value,
     });
     if (!r.ok) throw new Error((r.err || r.error || 'render failed').trim());
+    await livePlayer.stop();
     const buffers = await player.load(r.dry, r.wet);
     renderResult = { buffers, specs: { dry: spectrum(buffers.dry), wet: spectrum(buffers.wet) } };
     const a = levels(buffers.dry), b = levels(buffers.wet);
@@ -777,7 +857,11 @@ function animate() {
 requestAnimationFrame(animate);
 
 $('render-go').addEventListener('click', doRender);
-$('play').addEventListener('click', () => (player.playing ? player.stop() : player.play()));
+$('play').addEventListener('click', () => {
+  if (player.playing) { player.stop(); return; }
+  livePlayer.stop();
+  player.play();
+});
 player.addEventListener('state', () => { $('play').textContent = player.playing ? '■ Stop' : '▶ Play'; redrawPlots(); });
 const ab = (which) => {
   player.select(which);
@@ -801,6 +885,49 @@ document.addEventListener('keydown', (e) => {
 });
 window.addEventListener('resize', redrawPlots);
 
+// ---- Live listening ----
+
+async function startListening() {
+  player.stop();
+  $('listen').textContent = '… starting';
+  try {
+    await livePlayer.start(state.chain, currentInput(), state.dump());
+  } catch (e) {
+    log('listen: ' + e.message, 'err');
+    $('listen').textContent = '🎧 Listen';
+  }
+}
+
+$('listen').addEventListener('click', () => (livePlayer.running ? livePlayer.stop() : startListening()));
+livePlayer.addEventListener('state', () => {
+  $('listen').textContent = livePlayer.running ? '■ Listening' : '🎧 Listen';
+  $('listen').classList.toggle('on', livePlayer.running);
+});
+livePlayer.addEventListener('error', (e) => log('listen: ' + e.detail, 'err'));
+// "lfo a b c d id=value ...": move the LFO meters and the dots on swept parameters (when no pedal reports them)
+livePlayer.addEventListener('status', (e) => {
+  if (link.connected) return;
+  const w = e.detail.split(' ');
+  if (w[0] !== 'lfo') return;
+  ['lfoA', 'lfoB', 'lfoC', 'lfoD'].forEach((l, i) => { state.sources[l] = +w[i + 1]; });
+  showLfos();
+  for (const kv of w.slice(5)) {
+    const [id, v] = kv.split('=');
+    showModulated(id, +v);
+  }
+});
+const listenAB = (which) => {
+  livePlayer.select(which);
+  $('listen-dry').classList.toggle('on', which === 'dry');
+  $('listen-wet').classList.toggle('on', which === 'wet');
+};
+$('listen-dry').addEventListener('click', () => listenAB('dry'));
+$('listen-wet').addEventListener('click', () => listenAB('wet'));
+$('listen-volume').addEventListener('input', (e) => livePlayer.setVolume(+e.target.value));
+// A new input: start again with it
+for (const id of ['gen-kind', 'gen-freq']) $(id).addEventListener('change', () => { if (livePlayer.running) startListening(); });
+document.querySelectorAll('input[name=render-src]').forEach((r) => r.addEventListener('change', () => { if (livePlayer.running) startListening(); }));
+
 // ---- Start ----
 
 async function start() {
@@ -814,7 +941,6 @@ async function start() {
   buildChainList();
   await makePedal();
   await loadOffline('flinch');
-  $('render-chain').value = 'flinch';
   searchSamples();
   $('chain-new').click();
   if (!PedalLink.supported()) log('No Web Serial in this browser: offline only. Chrome or Edge can connect to the pedal.', 'info');

@@ -25,6 +25,7 @@ struct Context {
     float sampleRate;
     float bpm;        // From the one TempoClock
     float beatPhase;  // 0..1 within the current beat
+    size_t frames;    // Frames in the block about to be processed
 };
 
 class Module {

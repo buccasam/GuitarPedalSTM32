@@ -1,7 +1,7 @@
 // The pedal picture: img/pedal.png (made by make_assets.py) with the moving parts drawn on top.
 //
 //   knobs        pointer at the position of the parameter the knob is routed to; drag to change it
-//   toggles      lever up / middle / down; click the upper or lower half to move it
+//   toggles      lever left / middle / right; click the side to move it to
 //   footswitches press while the mouse button is held
 //   LEDs         glow when lit
 //
@@ -36,6 +36,8 @@ export class PedalView {
       <radialGradient id="ledGlow"><stop offset="0" stop-color="#e8f4ff"/><stop offset=".25" stop-color="#5aa9ff"/>
         <stop offset=".6" stop-color="#1f5cff" stop-opacity=".55"/><stop offset="1" stop-color="#1f3cff" stop-opacity="0"/></radialGradient>
       <linearGradient id="lever" x1="0" x2="1"><stop offset="0" stop-color="#8d939a"/><stop offset=".35" stop-color="#f4f6f8"/>
+        <stop offset=".7" stop-color="#b8bec5"/><stop offset="1" stop-color="#6d737a"/></linearGradient>
+      <linearGradient id="leverH" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#8d939a"/><stop offset=".35" stop-color="#f4f6f8"/>
         <stop offset=".7" stop-color="#b8bec5"/><stop offset="1" stop-color="#6d737a"/></linearGradient>
       <radialGradient id="ball" cx=".35" cy=".35"><stop offset="0" stop-color="#ffffff"/><stop offset=".5" stop-color="#c9ced4"/>
         <stop offset="1" stop-color="#6b7178"/></radialGradient>
@@ -119,19 +121,20 @@ export class PedalView {
     const g = el('g', { style: 'cursor: pointer' }, this.svg);
     el('circle', { cx: t.x, cy: t.y, r: 10.5, fill: '#1a1512' }, g);      // Hole in the bushing
     const lever = el('g', {}, g);
-    el('rect', { x: t.x - 20, y: t.y - 42, width: 40, height: 84, fill: 'transparent' }, g);  // Click area
+    el('rect', { x: t.x - 42, y: t.y - 22, width: 84, height: 44, fill: 'transparent' }, g);  // Click area
     g.addEventListener('click', (e) => {
       const pt = this.toSvg(e);
-      const third = (pt.y - (t.y - 42)) / 84;
+      const third = (pt.x - (t.x - 42)) / 84;
       const pos = this.toggles[i].position;
       let next = third < 0.36 ? 0 : third > 0.64 ? 2 : 1;
       if (next === pos) next = 1;  // Clicking where it already is: back to the middle
       this.cb.toggle(i, next);
     });
-    const cap = this.caption(t.x, t.y + 30, this.svg);
+    const cap = this.caption(t.x, t.y + 24, this.svg);
     return { lever, t, cap, position: -1 };
   }
 
+  // position 0 left, 1 middle, 2 right
   setToggle(i, position, label) {
     const tg = this.toggles[i];
     tg.cap.set(label, !label);
@@ -144,11 +147,12 @@ export class PedalView {
       el('circle', { cx: t.x, cy: t.y, r: 8.5, fill: 'url(#ball)', stroke: '#555b62', 'stroke-width': 0.8 }, lever);
       return;
     }
+    // Left (0) or right (2): the lever leans that way, seen from above
     const dir = position === 0 ? -1 : 1;
-    const tipY = t.y + dir * t.lever;
-    el('path', { d: `M${t.x - 4.2} ${t.y} L${t.x - 5.5} ${tipY} L${t.x + 5.5} ${tipY} L${t.x + 4.2} ${t.y} Z`,
-      fill: 'url(#lever)', stroke: '#5d636a', 'stroke-width': 0.6 }, lever);
-    el('ellipse', { cx: t.x, cy: tipY, rx: 6.4, ry: 5.2, fill: 'url(#ball)', stroke: '#5d636a', 'stroke-width': 0.6 }, lever);
+    const tipX = t.x + dir * t.lever;
+    el('path', { d: `M${t.x} ${t.y - 4.2} L${tipX} ${t.y - 5.5} L${tipX} ${t.y + 5.5} L${t.x} ${t.y + 4.2} Z`,
+      fill: 'url(#leverH)', stroke: '#5d636a', 'stroke-width': 0.6 }, lever);
+    el('ellipse', { cx: tipX, cy: t.y, rx: 5.2, ry: 6.4, fill: 'url(#ball)', stroke: '#5d636a', 'stroke-width': 0.6 }, lever);
   }
 
   // ---- LEDs ----

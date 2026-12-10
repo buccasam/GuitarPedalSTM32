@@ -9,8 +9,11 @@
 //            For LFOs and expression sweeps. Applied on the audio side and smoothed.
 //   trigger  Fires on each press (rising edge). On tempo.tap it taps the tempo; on a parameter it flips
 //            it between its minimum and maximum (e.g. an effect's `on`).
+//   range    The source sweeps the parameter between two values, lo and hi: an LFO's -1 and +1 (or a
+//            knob's 0 and 1) land exactly on them. Like offset it's applied on the audio side and smoothed,
+//            and while it's routed it replaces the parameter's own value.
 //
-// Source values are 0..1 (toggles: 0 up, 0.5 middle, 1 down), LFOs -1..1. Footswitches can be momentary
+// Source values are 0..1 (toggles: 0 left, 0.5 middle, 1 right), LFOs -1..1. Footswitches can be momentary
 // (1 while held) or latching (each press flips 0 <-> 1). Expression is mapped through its heel/toe range.
 //
 // Threads: everything is main loop except ComputeOffsets, which the audio interrupt calls once per block.
@@ -31,11 +34,11 @@ enum class ModSource : uint8_t {
     Exp,
     Fs1, Fs2,
     Tog1, Tog2,
-    LfoA, LfoB, LfoC, LfoD,  // Roadmap step 7; read 0 until then
+    LfoA, LfoB, LfoC, LfoD,  // Set by the engine's Lfo modules
     Count
 };
 
-enum class RouteMode : uint8_t { Abs, Offset, Trigger };
+enum class RouteMode : uint8_t { Abs, Offset, Trigger, Range };
 
 constexpr int kDestTempoTap = -2;  // Destination "tempo.tap"
 
@@ -44,6 +47,7 @@ struct Route {
     int16_t   dest;    // Parameter index, or kDestTempoTap
     float     amount;
     RouteMode mode;
+    float     lo, hi;  // Range mode: the positions (0..1 along the parameter's curve) the sweep spans
     // Main loop state for abs routes
     bool  picked;      // Soft takeover done: the source now controls the parameter
     float lastPos;     // Position last applied (or seen, before takeover); -1 = none yet
@@ -61,10 +65,12 @@ public:
     void  SetLatch(ModSource fs, bool latch);   // Footswitch momentary (false) or latching (true)
     bool  Latch(ModSource fs) const { return latch_[(int) fs]; }
     void  SetExpRange(float heel, float toe);
+    void  SetLfo(int index, float value) { out_[(int) ModSource::LfoA + index] = value; }  // Audio side, -1..1
     void  ExpRange(float *heel, float *toe) const { *heel = expHeel_; *toe = expToe_; }
 
     // ---- Routes (main loop) ----
-    int          AddRoute(ModSource src, int dest, float amount, RouteMode mode);  // Index, or -1 if full
+    // Index, or -1 if full. lo and hi (positions) are for RouteMode::Range.
+    int          AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo = 0.0f, float hi = 1.0f);
     bool         RemoveRoute(size_t index);
     void         ClearRoutes();
     size_t       RouteCount() const { return counts_[active_]; }

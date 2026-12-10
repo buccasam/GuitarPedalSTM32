@@ -13,6 +13,12 @@
 //   --tail <seconds>            silence added after the input, to hear tails (default 0)
 //   --list                      print the chain's parameters and exit
 //   --dry <out.wav>             also write the input (generated or read, tail added), for before/after
+//   --live                      instead of an output file: loop the input for as long as asked, for the web
+//                               app's live listening. Prints "live <sample rate> <input frames>", then reads
+//                               lines from stdin: "run <n>" writes the next n frames as raw 32-bit floats,
+//                               n before then n after, then a line "lfo <a> <b> <c> <d> [<id>=<value> ...]"
+//                               (swept parameters' current values); anything else is a command (its output
+//                               goes to stderr)
 //   With --cmd and no files, runs the commands without audio and exits ("--cmd list --cmd dump")
 //
 // Generated inputs, instead of a file:
@@ -57,10 +63,12 @@ void Usage()
             "                 [--bpm <v>] [--len <s>] [--tail <s>] [--list] <in.wav | gen:pluck|sine|sweep|noise|impulse> <out.wav>\n");
 }
 
+bool liveMode = false;  // stdout carries audio: all text goes to stderr
+
 // Commands' output: errors to stderr, results ("get", "routes", ...) to stdout, "ok" dropped
 void PrintOutput(const char *text)
 {
-    if (strncmp(text, "err", 3) == 0) {
+    if (strncmp(text, "err", 3) == 0 || (liveMode && strcmp(text, "ok\n") != 0)) {
         fputs(text, stderr);
     } else if (strcmp(text, "ok\n") != 0) {
         fputs(text, stdout);
@@ -151,6 +159,58 @@ bool Generate(const std::string &spec, float rate, double seconds, Audio &audio)
 
 }  // namespace
 
+// The web app's live listening: commands and "run <n>" requests on stdin, audio on stdout
+int Live(const Audio &audio, const std::vector<Event> &initial)
+{
+    for (const Event &ev : initial) Apply(ev);  // A preset line that fails is reported, not fatal
+    const std::vector<float> &in = audio.samples;
+    if (in.empty()) return 1;
+    printf("live %.0f %zu\n", audio.sampleRate, in.size());
+    fflush(stdout);
+
+    std::vector<float> dry, wet;
+    size_t pos = 0;
+    char line[256];
+    while (fgets(line, sizeof(line), stdin)) {
+        line[strcspn(line, "\r\n")] = '\0';
+        unsigned long frames;
+        if (sscanf(line, "run %lu", &frames) != 1) {
+            if (strcmp(line, "quit") == 0) break;
+            if (line[0]) Apply({0.0, line});
+            fputs("done\n", stderr);  // Marks the end of this command's output
+            continue;
+        }
+        frames = std::min(frames, 1ul << 20);
+        dry.resize(frames);
+        for (size_t i = 0; i < frames; i++) {
+            dry[i] = in[pos];
+            pos = (pos + 1) % in.size();
+        }
+        wet = dry;
+        for (size_t at = 0; at < frames; at += kBlock) {
+            Engine::ControlUpdate(nullptr);
+            Engine::Process(&wet[at], &wet[at], std::min(kBlock, frames - at));
+        }
+        fwrite(dry.data(), sizeof(float), frames, stdout);
+        fwrite(wet.data(), sizeof(float), frames, stdout);
+        // Then one text line: the LFOs, and where each swept parameter is now (like the pedal's @eff)
+        ModMatrix &m = Engine::Matrix();
+        ParamRegistry &reg = Engine::Params();
+        printf("lfo %.3f %.3f %.3f %.3f", m.SourceValue(ModSource::LfoA), m.SourceValue(ModSource::LfoB),
+               m.SourceValue(ModSource::LfoC), m.SourceValue(ModSource::LfoD));
+        for (size_t r = 0; r < m.RouteCount(); r++) {
+            const Route &route = m.GetRoute(r);
+            if (route.dest < 0 || (route.mode != RouteMode::Offset && route.mode != RouteMode::Range)) continue;
+            char id[48];
+            reg.FullId(route.dest, id, sizeof(id));
+            printf(" %s=%g", id, (double) reg.Effective(route.dest));
+        }
+        printf("\n");
+        fflush(stdout);
+    }
+    return 0;
+}
+
 int main(int argc, char **argv)
 {
     std::vector<Event> initial, timed;
@@ -175,6 +235,8 @@ int main(int argc, char **argv)
             tail = atof(argv[++i]);
         } else if (a == "--dry" && i + 1 < argc) {
             dryPath = argv[++i];
+        } else if (a == "--live") {
+            liveMode = true;
         } else if (a == "--list") {
             list = true;
         } else if (a.rfind("--", 0) == 0) {
@@ -198,7 +260,7 @@ int main(int argc, char **argv)
         }
         return 0;
     }
-    if (files.size() != 2) {
+    if (files.size() != (liveMode ? 1u : 2u)) {
         Usage();
         return 2;
     }
@@ -218,6 +280,7 @@ int main(int argc, char **argv)
     }
 
     Engine::Init(audio.sampleRate, bpm);
+    if (liveMode) return Live(audio, initial);
     for (const Event &ev : initial) {
         if (!Apply(ev)) return 1;
     }

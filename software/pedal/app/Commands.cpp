@@ -60,6 +60,15 @@ void PrintRoute(size_t index)
     } else {
         Engine::Params().FullId(r.dest, dest, sizeof(dest));
     }
+    if (r.mode == RouteMode::Range) {
+        // The ends in the parameter's own units, as typed: "route 3 lfoA lpf.freq range 300 3000"
+        const ParamDesc &d = Engine::Params().Desc(r.dest);
+        char lo[16], hi[16];
+        FormatValue(ParamRegistry::FromPos(d, r.lo), lo, sizeof(lo));
+        FormatValue(ParamRegistry::FromPos(d, r.hi), hi, sizeof(hi));
+        Print("route %u %s %s range %s %s\n", (unsigned) index, ModMatrix::SourceName(r.src), dest, lo, hi);
+        return;
+    }
     FormatValue(r.amount, amount, sizeof(amount));
     Print("route %u %s %s %s %s\n", (unsigned) index, ModMatrix::SourceName(r.src), dest, amount,
           ModMatrix::ModeName(r.mode));
@@ -155,6 +164,21 @@ bool AddRoute(char **w, int n)
         dest = Engine::Params().Find(w[2]);
         if (dest < 0) return Fail("unknown destination '%s'", w[2]);
     }
+    // "route <src> <dest> range <lo> <hi>": sweep between two values, in the parameter's units
+    if (n >= 4 && strcasecmp(w[3], "range") == 0) {
+        if (dest < 0) return Fail("%s can't take a range", w[2]);
+        if (n != 6) return Fail("%s", "use: route <src> <dest> range <lo> <hi>");
+        const ParamDesc &d = Engine::Params().Desc(dest);
+        float lo, hi;
+        if (!ParseParamValue(d, w[4], &lo)) return Fail("bad value '%s'", w[4]);
+        if (!ParseParamValue(d, w[5], &hi)) return Fail("bad value '%s'", w[5]);
+        int index = Engine::Matrix().AddRoute(src, dest, 1.0f, RouteMode::Range, ParamRegistry::ToPos(d, lo),
+                                              ParamRegistry::ToPos(d, hi));
+        if (index < 0) return Fail("%s", "route table full");
+        PrintRoute((size_t) index);
+        return true;
+    }
+
     // [amount] [mode], either one optional: "route fs1 clip.on trigger" works too
     float amount = 1.0f;
     RouteMode mode = dest == kDestTempoTap ? RouteMode::Trigger

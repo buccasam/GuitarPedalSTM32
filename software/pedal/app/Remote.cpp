@@ -32,12 +32,24 @@ void SendWatch()
     ParamRegistry &reg = Engine::Params();
     char line[128], v[16];
     size_t len = (size_t) snprintf(line, sizeof(line), "@src");
-    for (int s = 0; s <= (int) ModSource::Tog2; s++) {
+    for (int s = 0; s < (int) ModSource::Count; s++) {
         Fmt(m.SourceValue((ModSource) s), v);
         len += (size_t) snprintf(line + len, sizeof(line) - len, " %s", v);
     }
     Console_Printf("%s\n@led %d %d\n", line, reg.Effective(reg.Find("led.1")) > 0.5f ? 1 : 0,
                    reg.Effective(reg.Find("led.2")) > 0.5f ? 1 : 0);
+    // Parameters an LFO or a range sweeps: where they are now
+    bool shown[ParamRegistry::kMaxParams] = {};
+    for (size_t r = 0; r < m.RouteCount(); r++) {
+        const Route &route = m.GetRoute(r);
+        if (route.dest < 0 || shown[route.dest]) continue;
+        if (route.mode != RouteMode::Offset && route.mode != RouteMode::Range) continue;
+        shown[route.dest] = true;
+        char id[48];
+        reg.FullId(route.dest, id, sizeof(id));
+        Fmt(reg.Effective(route.dest), v);
+        Console_Printf("@eff %s %s\n", id, v);
+    }
     for (size_t i = 0; i < reg.Count(); i++) {
         float value = reg.Get((int) i);
         if (value == sent[i]) continue;

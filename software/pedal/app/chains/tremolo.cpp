@@ -9,7 +9,7 @@ const char *const kChainSetup[] = {
     "route fs1 trem.on",  // Held = on
     "route knob1 trem.rate",
     "route knob2 trem.depth",
-    "route tog1 trem.shape",  // Up sine, middle triangle, down square
+    "route tog1 trem.shape",  // Left sine, middle triangle, right square
     nullptr,
 };
 

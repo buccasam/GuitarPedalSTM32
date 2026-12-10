@@ -133,7 +133,7 @@ the roadmap; this is where things are today.
 | Footswitch 2 | `Footswitch` with `FootswitchId::Fs2` | PA8 |
 | LEDs | `Leds_Set(Led::Led1 / Led2, on)` | LED1 = PA11, LED2 = PA9 (board labels) |
 | Relay | `Relay_Set(on, nowMs)` + `Relay_Update(nowMs)` | Relay PD0, mute PD2 |
-| Toggles | `Toggle` with `ToggleId::Tog1 / Tog2` | Left PE9 / PA3, right PE13 / PE11 (up / down). Position 0 up, 1 middle, 2 down |
+| Toggles | `Toggle` with `ToggleId::Tog1 / Tog2` | SW1 PE9 / PA3, SW2 PE13 / PE11 (the schematic's UP / DOWN pins = left / right). Position 0 left, 1 middle, 2 right |
 
 Effects never read controls. A chain's setup lines route them to parameters (`route knob1 lpf.freq`), and the routes
 can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
@@ -195,8 +195,15 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
 - **Chain editor**: open a chain (hand-written ones open as a copy), add modules from the left, wire outputs to
   inputs, name the modules, write the setup commands, then Save / Build / Build + flash. It writes
   `software/pedal/app/chains/<name>.cpp`.
-- **Render**: pick an input (generator or sample), a chain and its settings, optional timed events
-  (`1.5 set flinch.hold 1`), then Render. Before/After switches instantly while playing (or press `a`); space plays.
+- **🎧 Listen** (top right): plays the input chosen in the Render tab on a loop through the Play tab's chain and
+  settings, on this computer, and keeps up with every change you make (about 0.3 s behind). Before/After
+  switches instantly. This is the pedal's code running on the PC, not audio from the pedal.
+- **LFOs**: press `~` on a parameter to sweep it with a free LFO, then set the LFO's rate, sync and shape under
+  LFOs, and the sweep's from/to in the route table (mode `range`). An LFO's rate can itself be routed from
+  another LFO.
+- **Render**: renders the Play tab's chain and settings over the chosen input, with optional timed events
+  (`1.5 set flinch.hold 1`), then shows before/after waveforms and spectra. Before/After switches instantly while
+  playing (or press `a`); space plays.
 
 The helper only listens on 127.0.0.1. Rendered files go to `software/tools/web/cache/` (ignored by git). If the
 pedal photo changes, run `make_assets.py` (needs Pillow and numpy) to cut the parts out again.

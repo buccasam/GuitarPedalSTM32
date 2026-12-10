@@ -11,7 +11,7 @@ const char *const kChainSetup[] = {
     "route knob2 lpf.q",
     "route knob3 hpf.freq",
     "route knob4 hpf.q",
-    "route tog1 lpf.slope",  // Up 12, middle 36, down 48 dB/oct
+    "route tog1 lpf.slope",  // Left 12, middle 36, right 48 dB/oct
     nullptr,
 };
 

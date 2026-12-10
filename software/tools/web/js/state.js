@@ -6,7 +6,7 @@
 
 export const SOURCES = ['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'exp', 'fs1', 'fs2', 'tog1', 'tog2',
   'lfoA', 'lfoB', 'lfoC', 'lfoD'];
-export const MODES = ['abs', 'offset', 'trigger'];
+export const MODES = ['abs', 'offset', 'trigger', 'range'];
 
 // ---- Parameter curves, as in lib/params/ParamRegistry.cpp ----
 
@@ -36,6 +36,12 @@ export function display(p, v) {
   return p.unit ? `${fmt(v)} ${p.unit}` : fmt(v);
 }
 
+// The command that adds a route
+export function routeCommand(r) {
+  if (r.mode === 'range') return `route ${r.src} ${r.dest} range ${fmt(r.lo)} ${fmt(r.hi)}`;
+  return `route ${r.src} ${r.dest} ${fmt(r.amount)} ${r.mode}`;
+}
+
 // Splits a line into words, keeping "quoted strings" together
 function words(line) {
   return [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
@@ -51,7 +57,7 @@ export class PedalState extends EventTarget {
     this.chain = '';
     this.params = [];         // {id, module, key, name, min, max, def, unit, curve, labels, value}
     this.byId = new Map();
-    this.routes = [];         // {src, dest, amount, mode}
+    this.routes = [];         // {src, dest, amount, mode, lo, hi}; lo/hi (parameter units) for range
     this.modes = { fs1: 'momentary', fs2: 'momentary' };
     this.exprange = [0, 1];
     this.bpm = 120;
@@ -122,6 +128,16 @@ export class PedalState extends EventTarget {
         let a = w.slice(1);
         if (/^\d+$/.test(a[0]) && a.length >= 3) a = a.slice(1);  // "route <n> ..." from routes/dump
         const [src, dest] = a;
+        if (!SOURCES.includes(src)) return `unknown source '${src}'`;
+        if (a[2] === 'range') {
+          const p = this.byId.get(dest);
+          if (!p) return `unknown destination '${dest}'`;
+          const lo = this.parseValue(p, a[3]), hi = this.parseValue(p, a[4]);
+          if (lo === null || hi === null) return 'use: route <src> <dest> range <lo> <hi>';
+          this.routes.push({ src, dest, amount: 1, mode: 'range', lo, hi });
+          what = 'routes';
+          break;
+        }
         let amount = 1;
         let mode = dest === 'tempo.tap' ? 'trigger' : src.startsWith('lfo') ? 'offset' : 'abs';
         let i = 2;
@@ -163,7 +179,7 @@ export class PedalState extends EventTarget {
     const out = [`chain ${this.chain}`, `bpm ${fmt(this.bpm)}`];
     for (const p of this.params) out.push(`set ${p.id} ${fmt(p.value)}`);
     out.push('unroute all');
-    for (const r of this.routes) out.push(`route ${r.src} ${r.dest} ${fmt(r.amount)} ${r.mode}`);
+    for (const r of this.routes) out.push(routeCommand(r));
     out.push(`mode fs1 ${this.modes.fs1}`, `mode fs2 ${this.modes.fs2}`);
     out.push(`exprange ${fmt(this.exprange[0])} ${fmt(this.exprange[1])}`);
     return out;

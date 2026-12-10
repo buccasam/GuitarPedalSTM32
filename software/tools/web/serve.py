@@ -10,10 +10,13 @@ The page talks to the pedal itself, over Web Serial. This helper only:
   - lists the modules a chain can use (found in the effects' headers)
   - builds and flashes the firmware (make / make flash CHAIN=<name>)
   - renders audio through a chain with the PC render tool, and lists sample WAVs to render
+  - runs a live render for listening while you play with the settings: the render tool keeps running, the
+    page asks for the next ~40 ms of audio at a time and sends its changes along with each request
 
 It listens on 127.0.0.1 only, and uses nothing outside the Python standard library.
 """
 import argparse
+import collections
 import hashlib
 import json
 import os
@@ -174,18 +177,21 @@ def samples():
     return _samples_cache
 
 
+def resolve_input(source):
+    """'gen:<kind>[:<Hz>]' or 'sample:<path in a sample folder>' -> what the render tool takes."""
+    if source.startswith('gen:'):
+        if ':'.join(source.split(':')[:2]) not in GENERATORS:
+            raise ValueError('unknown generator')
+        return source
+    if source.startswith('sample:'):
+        return resolve_sample(source[len('sample:'):])
+    raise ValueError('input is gen:... or sample:<path>')
+
+
 def render(req):
     chain = req.get('chain', '')
     chain_path(chain)
-    source = req.get('input', 'gen:pluck')
-    if source.startswith('gen:'):
-        if source.split(':')[0] + ':' + source.split(':')[1] not in GENERATORS:
-            raise ValueError('unknown generator')
-        inp = source
-    elif source.startswith('sample:'):
-        inp = resolve_sample(source[len('sample:'):])
-    else:
-        raise ValueError('input is gen:... or sample:<path>')
+    inp = resolve_input(req.get('input', 'gen:pluck'))
 
     args = [RENDER, chain]
     for c in req.get('commands', []):
@@ -204,6 +210,89 @@ def render(req):
         r['dry'] = '/cache/' + os.path.basename(dry)
         r['wet'] = '/cache/' + os.path.basename(wet)
     return r
+
+
+# ---- Live listening ----
+
+class LiveSession:
+    """One render tool process in --live mode: commands in, audio out, a block at a time."""
+
+    def __init__(self, chain, source, commands):
+        chain_path(chain)
+        args = [RENDER, chain, '--live']
+        for c in commands:
+            c = c.strip()
+            if c and not c.startswith('#') and not c.startswith('chain '):
+                args += ['--cmd', c]
+        args.append(resolve_input(source))
+        self.lock = threading.Lock()
+        self.errors = collections.deque(maxlen=50)
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        threading.Thread(target=self._drain, daemon=True).start()
+        header = self.proc.stdout.readline().decode().split()
+        if len(header) != 3 or header[0] != 'live':
+            self.proc.wait(timeout=5)
+            time.sleep(0.1)
+            raise ValueError('live render did not start: ' + ' '.join(self.errors)[-800:])
+        self.rate = float(header[1])
+        self.frames = int(header[2])
+
+    def _drain(self):
+        for raw in self.proc.stderr:
+            line = raw.decode(errors='replace').rstrip()
+            if line.startswith('err') or 'error' in line.lower():  # Command echoes aren't interesting
+                self.errors.append(line)
+
+    def chunk(self, commands, frames):
+        frames = max(64, min(int(frames), 48000))
+        with self.lock:
+            for c in commands:
+                c = c.replace('\n', ' ').replace('\r', ' ').strip()
+                if c and not c.startswith('chain '):
+                    self.proc.stdin.write((c + '\n').encode())
+            self.proc.stdin.write(('run %d\n' % frames).encode())
+            self.proc.stdin.flush()
+            data = self.proc.stdout.read(frames * 8)
+            status = self.proc.stdout.readline().decode().strip()
+        if len(data) != frames * 8:
+            raise ValueError('live render stopped: ' + ' '.join(self.errors)[-800:])
+        errors = list(self.errors)
+        self.errors.clear()
+        return data, status, errors
+
+    def close(self):
+        try:
+            self.proc.stdin.write(b'quit\n')
+            self.proc.stdin.flush()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+live = None
+live_lock = threading.Lock()
+
+
+def live_start(req):
+    global live
+    with live_lock:
+        if live:
+            live.close()
+            live = None
+        live = LiveSession(req.get('chain', ''), req.get('input', 'gen:pluck'), req.get('commands', []))
+        return {'ok': True, 'rate': live.rate, 'frames': live.frames}
+
+
+def live_stop():
+    global live
+    with live_lock:
+        if live:
+            live.close()
+            live = None
+    return {'ok': True}
 
 
 # ---- HTTP ----
@@ -259,6 +348,23 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'total': len(hits), 'samples': hits[:300], 'dirs': sample_dirs})
             if route == ('POST', '/api/render'):
                 return self.send_json(render(body))
+            if route == ('POST', '/api/live/start'):
+                return self.send_json(live_start(body))
+            if route == ('POST', '/api/live/stop'):
+                return self.send_json(live_stop())
+            if route == ('POST', '/api/live/chunk'):
+                session = live
+                if not session:
+                    return self.send_json({'error': 'not running'}, HTTPStatus.CONFLICT)
+                data, status, errors = session.chunk(body.get('commands', []), body.get('frames', 2048))
+                self.send_response(HTTPStatus.OK)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Length', str(len(data)))
+                self.send_header('X-Live-State', status)
+                self.send_header('X-Live-Errors', json.dumps(errors))
+                self.end_headers()
+                self.wfile.write(data)
+                return None
             return self.send_json({'error': 'no such endpoint'}, HTTPStatus.NOT_FOUND)
         except (ValueError, OSError, subprocess.TimeoutExpired) as e:
             return self.send_json({'ok': False, 'error': str(e)}, HTTPStatus.BAD_REQUEST)

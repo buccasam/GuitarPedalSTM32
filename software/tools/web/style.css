@@ -156,3 +156,27 @@ canvas { width: 100%; background: #101316; border-radius: 6px; display: block; }
 .modal-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; width: min(900px, 92vw); max-height: 86vh; display: flex; flex-direction: column; gap: 8px; }
 .modal-box button { align-self: flex-end; }
 #modal-text { overflow: auto; margin: 0; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; }
+
+/* ---- Live listening (header) ---- */
+.listen { display: flex; align-items: center; gap: 0; }
+.listen button { border-radius: 0; }
+.listen button:first-child { border-radius: 5px 0 0 5px; margin-right: -1px; }
+.listen button:nth-child(3) { border-radius: 0 5px 5px 0; margin-left: -1px; }
+.listen input { width: 70px; margin-left: 8px; }
+#listen.on { background: #1d5f58; border-color: var(--accent); color: #fff; }
+
+/* ---- LFOs and modulation ---- */
+.slider-wrap { position: relative; display: flex; align-items: center; }
+.slider-wrap input[type=range] { width: 100%; }
+.mod-dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
+  background: var(--accent2); box-shadow: 0 0 6px var(--accent2); pointer-events: none; display: none; }
+.param { grid-template-columns: 110px 1fr 86px 22px; }
+.param .lfo-btn { padding: 0 4px; font-size: 12px; color: var(--dim); }
+.param .lfo-btn:hover { color: var(--accent2); }
+details.module > summary { cursor: pointer; list-style: none; }
+details.module > summary::-webkit-details-marker { display: none; }
+.lfo-meter { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: #101316; position: relative; vertical-align: middle; }
+.lfo-meter span { position: absolute; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); margin-left: -4px; left: 50%; }
+.section-title { margin: 14px 0 6px; }
+#routes td.amt.range { width: 120px; white-space: nowrap; }
+#routes td.range input { width: 58px; }

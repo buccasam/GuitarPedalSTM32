@@ -10,13 +10,17 @@
 <header>
   <h1>Pedal</h1>
   <nav>
-    <button class="tab active" data-tab="play">Play</button>
     <button class="tab" data-tab="chain">Chain editor</button>
+    <button class="tab active" data-tab="play">Play</button>
     <button class="tab" data-tab="render">Render</button>
   </nav>
   <div class="status">
     <span id="status-chain" title="Chain the pedal (or the offline model) is running"></span>
     <span id="status-bpm"></span>
+    <span class="listen" title="Hear the Play tab's chain and settings on this computer, live: the pedal's code runs on the PC (input: Render tab)">
+      <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
+      <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
+    </span>
     <button id="connect">Connect pedal</button>
   </div>
 </header>
@@ -131,15 +135,8 @@
       </div>
 
       <div class="panel">
-        <h2>Chain and settings</h2>
-        <label>Chain <select id="render-chain"></select></label>
-        <div>
-          <label><input type="radio" name="render-settings" value="current" checked> Current settings (Play tab)</label><br>
-          <label><input type="radio" name="render-settings" value="default"> Chain defaults</label><br>
-          <label><input type="radio" name="render-settings" value="preset"> Preset <select id="render-preset"></select></label><br>
-          <label><input type="radio" name="render-settings" value="custom"> Custom commands:</label>
-        </div>
-        <textarea id="render-commands" rows="6" spellcheck="false" placeholder="set trem.on 1&#10;set trem.rate 6"></textarea>
+        <h2>Render</h2>
+        <p class="hint" id="render-what"></p>
         <h3>Timed events</h3>
         <p class="hint">One per line: seconds, then a command. <code>1.5 set flinch.hold 1</code>,
           <code>2 source knob1 0.8</code>, <code>3 source fs1 1</code></p>
@@ -147,6 +144,7 @@
         <label>Tail s <input id="render-tail" type="number" value="0.5" min="0" max="10" step="0.5" size="4"></label>
         <button id="render-go" class="primary">Render</button>
         <span id="render-msg"></span>
+        <p class="hint">The input above is also what 🎧 Listen plays, on a loop.</p>
       </div>
     </div>
 
