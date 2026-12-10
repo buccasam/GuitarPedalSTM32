@@ -204,12 +204,15 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   where it is now. Set the LFO's rate, sync and shape under LFOs. One LFO per parameter. An LFO's rate can
   itself be routed from another LFO.
 - Parameter sections fold (click the header; remembered per chain). LEDs are at the bottom, folded.
-- **Envelope** tab: calibrate the input envelope (`env`). The graph shows the input level, from 🎧 Listen with a
-  sample (the Render tab's input; the IDMT dataset has real playing) or from the connected pedal, with the trigger
-  line (drag it) and the re-arm line under it, which the level must fall below between notes. On the right are the
-  detector settings, the shape (attack to peak, hold sliding to hold end, release) with a preview, and the routes
-  from `env` (⇄ inverts one). In Play, `~` offers the envelope
-  next to a free LFO.
+- **Envelope** tab: calibrate the two input envelopes (`env1` in yellow, `env2` in green).
+  - **Input:** the graph shows the input level, from 🎧 Listen with a sample (the Render tab's input; the IDMT
+    dataset has real playing) or from the connected pedal.
+  - **Lines:** each envelope has a trigger line (drag it) and a dashed re-arm line under it. The level must fall
+    below the re-arm line between notes.
+  - **Settings:** on the right are the shared RMS window, each envelope's trigger, re-arm, mode and shape (attack
+    to peak, hold sliding to hold end, release) with a preview, and the routes from the envelopes (⇄ inverts
+    one).
+  - In Play, `~` offers both envelopes next to a free LFO.
 - **Tap tempo** (above Routes): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
   light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate
   turns sync off again.
@@ -252,3 +255,43 @@ make flash
 
 The DaisySP modules in `software/deps/DaisySP/Source` (filters, overdrive, chorus, phaser, etc.) are a good starting point.
 Each has `Init(sample_rate)` plus `Process(in)`.
+
+## Where things stand
+
+The state of the work, for whoever picks it up next. Branch `arch/split-main`; see the roadmap in
+[ARCHITECTURE.md](ARCHITECTURE.md#roadmap).
+
+- **Done and tested on the PC:**
+  - Steps 1–7 and 7b of the roadmap.
+  - The web app (Play, Envelope, Chain editor, Render, Listen).
+  - Every chain builds at about 84–89 KB of flash; flinch also uses about 470 KB of RAM for its buffers.
+  - Renders with no modulation are bit-identical to the effects alone.
+- **Not yet checked on the hardware:**
+  - The knobs aren't fitted, so their ADC inputs float. Use "Unroute knobs" in Play.
+  - The latest firmware (envelopes, one-sweep rule, `range` command, saw-up/saw-down labels) hasn't been
+    flashed and played. Run `cpu` with it: the detector and two envelopes should add about 1–1.5 % of the
+    budget.
+  - The guitar's real input level (in dBFS) is unknown, so the envelopes' default trigger levels (-40 dB) may
+    need moving. The Envelope tab shows it.
+- **How changes were checked:**
+  - The render tool, in batch mode and `--live` (scripts drive it over stdin: `run N`, then read 2N floats and a
+    status line).
+  - Headless Chrome via the DevTools protocol against `serve.py --port 8765`, clicking through the page and
+    taking screenshots.
+  - A firmware build of every chain (`make CHAIN=<name>` in `software/stm32h7b0vbt6_guitar_pedal`).
+- **Gotchas:**
+  - Labels in `list` are separated by spaces, so a parameter's labels must not contain spaces (`saw-up`, not
+    `saw up`).
+  - The registry holds 128 parameters and 16 modules: each chain's own, plus `led`, `lfoA`..`lfoD`, `detect`,
+    `env1`, `env2`.
+  - The helper rebuilds the render tool for a chain on each run (`render.sh` calls `make`), but a Listen session
+    already running keeps its old binary: press Listen again. Restart `serve.py` only when `serve.py` itself
+    changes, and reload the page after changing its JavaScript.
+  - Presets are plain command text, so a preset using an old parameter name (e.g. `env.level`) fails on that
+    line only.
+- **The user's own files:** `software/pedal/app/chains/mychain.cpp` and `filters2.cpp` are the user's chain
+  experiments. They're untracked; don't commit or delete them.
+- **Next on the roadmap:**
+  - Step 8: presets in flash (`dump/save/load`, the last loaded preset at power-up).
+  - Step 9: render events file + `plot.py`.
+  - Step 10: a selftest chain.

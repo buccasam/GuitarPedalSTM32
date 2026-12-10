@@ -187,18 +187,19 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             pos = (pos + 1) % in.size();
         }
         wet = dry;
-        // The envelope every 4 blocks (1 ms at 48 kHz): loudest RMS and output, for the web app's trace
-        std::string lvl, envTrace;
-        Envelope &env = Engine::Env();
+        // Every 4 blocks (1 ms at 48 kHz) the loudest RMS and both envelopes, for the web app's trace
+        std::string lvl, envTrace[2];
         char num[24];
         for (size_t at = 0, block = 0; at < frames; at += kBlock, block++) {
             Engine::ControlUpdate(nullptr);
             Engine::Process(&wet[at], &wet[at], std::min(kBlock, frames - at));
             if (block % 4 == 3 || at + kBlock >= frames) {
-                snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) env.PeakLevelDb());
+                snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) Engine::Detect().PeakLevelDb());
                 lvl += num;
-                snprintf(num, sizeof(num), "%s%.3f", envTrace.empty() ? "" : ",", (double) env.Value());
-                envTrace += num;
+                for (int e = 0; e < 2; e++) {
+                    snprintf(num, sizeof(num), "%s%.3f", envTrace[e].empty() ? "" : ",", (double) Engine::Env(e).Value());
+                    envTrace[e] += num;
+                }
             }
         }
         fwrite(dry.data(), sizeof(float), frames, stdout);
@@ -215,8 +216,8 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             reg.FullId(route.dest, id, sizeof(id));
             printf(" %s=%g", id, (double) reg.Effective(route.dest));
         }
-        printf(" env=%.3f stage=%d trace=%zu:%s:%s\n", (double) env.Value(), env.Stage(), (size_t) (4 * kBlock),
-               lvl.c_str(), envTrace.c_str());
+        for (int e = 0; e < 2; e++) printf(" env%d=%.3f stage%d=%d", e + 1, (double) Engine::Env(e).Value(), e + 1, Engine::Env(e).Stage());
+        printf(" trace=%zu:%s:%s:%s\n", (size_t) (4 * kBlock), lvl.c_str(), envTrace[0].c_str(), envTrace[1].c_str());
         fflush(stdout);
     }
     return 0;

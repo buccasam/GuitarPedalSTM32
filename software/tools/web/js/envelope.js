@@ -1,10 +1,14 @@
-// The Envelope tab's drawings: the input level over time with the trigger level (drag it to move it), and the
-// envelope's attack/hold/release shape.
+// The Envelope tab's drawings: the input level over time with both envelopes and their trigger levels (drag one
+// to move it), and each envelope's attack/hold/release shape.
 //
 // Level data comes from live listening (a point per ms, from the render tool's trace) or from the pedal's
 // `@env` watch line (the loudest level per 50 ms). Both use the firmware's own detector (lib/mod/Envelope).
 
-export const LAYER_COLORS = ['#f0d24a', '#f08a3a', '#ff5a6a'];
+// Env 1 in yellows, env 2 in greens: trigger line, envelope outline, envelope fill
+export const ENV_COLORS = [
+  { line: '#f0d24a', fill: 'rgba(240, 210, 74, 0.16)', name: 'env1' },
+  { line: '#4cd07a', fill: 'rgba(76, 208, 122, 0.16)', name: 'env2' },
+];
 const DB_MIN = -80, DB_MAX = 0;
 
 // The firmware's curves (lib/mod/Envelope.cpp Shape): 0 linear, 1 fast, 2 slow, 3 s-curve
@@ -31,12 +35,12 @@ function fitCanvas(canvas) {
 }
 
 export class EnvScope {
-  // layers(): [{level, rearm, active}] in dB; onLevel(n, dB) when a line is dragged
+  // layers(): [{level, rearm, active}] in dB, one per envelope; onLevel(n, dB) when a line is dragged
   constructor(canvas, { layers, onLevel }) {
     this.canvas = canvas;
     this.layers = layers;
     this.onLevel = onLevel;
-    this.points = [];  // {t (ms, performance.now), lvl (dB), env (0..1)}
+    this.points = [];  // {t (ms, performance.now), lvl (dB), env: [env1, env2] (0..1)}
     this.span = 4000;  // ms shown
     this.frozen = false;
     this.dragging = -1;
@@ -47,14 +51,16 @@ export class EnvScope {
   }
 
   // Points spread evenly over [end - duration, end]
-  pushTrace(end, duration, lvls, envs) {
+  pushTrace(end, duration, lvls, envs) {  // envs: [env1 values, env2 values]
     if (this.frozen) return;
     const n = lvls.length;
-    for (let i = 0; i < n; i++) this.points.push({ t: end - duration + (duration * (i + 1)) / n, lvl: lvls[i], env: envs[i] });
+    for (let i = 0; i < n; i++) {
+      this.points.push({ t: end - duration + (duration * (i + 1)) / n, lvl: lvls[i], env: envs.map((e) => e[i] ?? 0) });
+    }
     this.trim();
   }
 
-  push(t, lvl, env) {
+  push(t, lvl, env) {  // env: [env1, env2]
     if (this.frozen) return;
     this.points.push({ t, lvl, env });
     this.trim();
@@ -134,19 +140,23 @@ export class EnvScope {
     const x = (t) => right - ((now - t) / this.span) * (right - left);
     const visible = this.points.filter((p) => p.t <= now && p.t >= now - this.span);
 
-    // Envelope output: a filled area, 0..1 over the full height
+    // Envelope outputs: filled areas, 0..1 over the full height
     if (visible.length) {
-      g.beginPath();
-      g.moveTo(x(visible[0].t), this.y(DB_MIN, h));
-      for (const p of visible) g.lineTo(x(p.t), this.y(DB_MIN + p.env * (DB_MAX - DB_MIN), h));
-      g.lineTo(x(visible.at(-1).t), this.y(DB_MIN, h));
-      g.closePath();
-      g.fillStyle = 'rgba(47, 196, 178, 0.22)';
-      g.fill();
-      g.strokeStyle = 'rgba(47, 196, 178, 0.8)';
-      g.beginPath();
-      visible.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](x(p.t), this.y(DB_MIN + p.env * (DB_MAX - DB_MIN), h)));
-      g.stroke();
+      const ey = (v) => this.y(DB_MIN + v * (DB_MAX - DB_MIN), h);
+      ENV_COLORS.forEach((c, e) => {
+        g.beginPath();
+        g.moveTo(x(visible[0].t), ey(0));
+        for (const p of visible) g.lineTo(x(p.t), ey(p.env[e]));
+        g.lineTo(x(visible.at(-1).t), ey(0));
+        g.closePath();
+        g.fillStyle = c.fill;
+        g.fill();
+        g.strokeStyle = c.line;
+        g.lineWidth = 1.2;
+        g.beginPath();
+        visible.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](x(p.t), ey(p.env[e])));
+        g.stroke();
+      });
 
       // Input level
       g.strokeStyle = '#4f8cff';
@@ -159,8 +169,8 @@ export class EnvScope {
     // Layers: trigger level (solid, drag it) and re-arm level (dashed)
     this.layers().forEach((l, i) => {
       if (!l.active) return;
-      g.strokeStyle = LAYER_COLORS[i];
-      g.fillStyle = LAYER_COLORS[i];
+      g.strokeStyle = ENV_COLORS[i].line;
+      g.fillStyle = ENV_COLORS[i].line;
       g.lineWidth = this.dragging === i ? 2.5 : 1.5;
       const y = this.y(l.level, h);
       g.setLineDash([]);
@@ -173,7 +183,7 @@ export class EnvScope {
       g.globalAlpha = 1;
       g.setLineDash([]);
       g.textAlign = 'left';
-      g.fillText(`trigger ${l.level.toFixed(1)} dB`, left + 6, y - 4);
+      g.fillText(`env${i + 1} trigger ${l.level.toFixed(1)} dB`, left + 6 + i * 150, y - 4);
     });
 
     if (!visible.length) {

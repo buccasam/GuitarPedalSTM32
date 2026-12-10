@@ -133,9 +133,10 @@
           </span>
         </div>
         <canvas id="env-scope"></canvas>
-        <p class="hint">Blue: the input's level (RMS over the window). Teal: the envelope. Drag the yellow line to set
-          the trigger level; the dashed line under it is where it re-arms. Play the softest note that should trigger
-          and put the line just under its peak (the readout shows the loudest level of the last 3 s). Source: <span id="env-source">none yet</span>.</p>
+        <p class="hint">Blue: the input's level (RMS over the window). Yellow: envelope 1, green: envelope 2. Drag an
+          envelope's solid line to set its trigger level; the dashed line under it is where it re-arms, and the level
+          has to fall below it between notes. Play the softest note that should trigger and put the line just under
+          its peak (the readout shows the loudest level of the last 3 s). Source: <span id="env-source">none yet</span>.</p>
       </div>
     </div>
     <div class="col env-edit-col">
@@ -146,8 +147,9 @@
       <div id="env-layers"></div>
       <div class="panel">
         <div class="panel-head">
-          <h2>Routes from env</h2>
-          <span><select id="env-dest"></select> <button id="env-route-add">+ Route</button></span>
+          <h2>Routes from the envelopes</h2>
+          <span><select id="env-src"><option>env1</option><option>env2</option></select> →
+            <select id="env-dest"></select> <button id="env-route-add">+ Route</button></span>
         </div>
         <div id="env-routes"></div>
         <p class="hint">The envelope at 0 puts a parameter at its first value, at its peak towards the second. ⇄

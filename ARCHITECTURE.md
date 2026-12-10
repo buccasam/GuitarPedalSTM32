@@ -150,8 +150,8 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
 | `fs1` | `led.2` | 1.0 | `abs` |
 | `beat` | `led.1` | 1.0 | `abs` |
 
-- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**, step 7), `env` (the
-  input envelope, below), later `beat` (a short pulse on each beat of `TempoClock`). Each produces 0..1 (toggles: 0
+- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**, step 7), `env1`,
+  `env2` (the input envelopes, below), later `beat` (a short pulse on each beat of `TempoClock`). Each produces 0..1 (toggles: 0
   left, 0.5 middle, 1 right; LFOs -1..1).
 - **`exp` is calibrated per preset.** The raw ADC reading is mapped through the preset's heel/toe range
   (`exprange 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
@@ -210,27 +210,36 @@ copy of the table and swapped in with one index write, so the audio side never r
   when you re-tap. Because the LFOs' settings are ordinary parameters, anything can modulate them, another LFO
   included: `route lfoB lfoA.rate range 0.2 4` makes lfoA speed up and slow down.
 
-## Input envelope
+## Input envelopes
 
-**Envelope** (`lib/mod/Envelope`), one per chain as `env`, is a mod source driven by what you play. The engine
-hands it the input block before the chain runs.
+Two envelopes, `env1` and `env2` (`lib/mod/Envelope`), are mod sources driven by what you play. They share one
+level detector, `detect` (`lib/mod/Detector`). Every chain has all three, registered after the LFOs. Each block,
+the engine gives the detector the input before the chain runs; each envelope then reads the detector's
+per-sample levels.
 
-- **Level detector.** A sliding-window RMS of the input (1..50 ms, `env.window`), taken from an IIR Hilbert pair:
-  two allpass chains 90° apart, so i² + q² is a tone's amplitude at every sample. A plain x² window ripples when it
-  doesn't hold whole cycles, ±0.85 dB on low E with a 5 ms window. This one reads a sine within ±0.1 dB from 30 Hz
-  to 12 kHz, even with a 1 ms window. The running sum is a double, so it doesn't drift. Levels are dBFS RMS: a
-  full-scale sine reads -3 dB.
-- **Trigger.** The envelope fires when the level rises through `env.level`, and re-arms once the level drops
-  `env.rearm` dB below it, so a note's own decay can't fire it again. Checked every sample. The re-arm line has to
-  be one the level actually falls under between notes, or the envelope fires once and never again.
-- **Shape.** From wherever the output is (so a retrigger doesn't click): rise to `peak` in `attack`, slide in a
-  straight line to `holdend` over `hold`, then fall from `holdend` to 0 in `release`. Attack and release each have
-  a curve: linear, fast, slow, s-curve.
-- **Modes.** `shot`: the whole shape runs whatever the input does. `gate`: the output stays at `peak` while the
-  input stays above the re-arm line, then slides to `holdend` and releases.
-- **Routing.** Output 0..1, routed like an LFO: `route env lpf.freq range 300 3000`, ends swapped to invert. With
-  `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <output> <stage>`. The render tool's live mode
-  adds a trace with a point per millisecond, for the web app's Envelope tab.
+- **Detector** (`detect.window`, 1..50 ms). A sliding-window RMS of the input, taken from an IIR Hilbert pair:
+  two allpass chains 90° apart, so i² + q² is a tone's amplitude at every sample. A plain x² window ripples when
+  it doesn't hold whole cycles: ±0.85 dB on low E with a 5 ms window. This one reads a sine within ±0.1 dB from
+  30 Hz to 12 kHz, even with a 1 ms window. The running sum is a double, so it doesn't drift. Levels are dBFS
+  RMS: a full-scale sine reads -3 dB. It costs about 70 cycles a sample, which is why the envelopes share it.
+- **Trigger** (per envelope: `level`, `rearm`). An envelope fires when the level rises through `level`, and
+  re-arms once the level drops `rearm` dB below it, so a note's own decay can't fire it again. Checked every
+  sample. If the level never falls under the re-arm line between notes, the envelope fires once and never again.
+  The Envelope tab shows that line dashed.
+- **Shape** (`attack`, `acurve`, `peak`, `hold`, `holdend`, `release`, `rcurve`). From wherever the output is
+  (so a retrigger doesn't click): rise to `peak` in `attack`, slide in a straight line to `holdend` over `hold`,
+  then fall from `holdend` to 0 in `release`. Attack and release each have a curve: linear, fast, slow, s-curve.
+  Per sample an envelope only compares and counts (about 10 cycles); its curve is worked out once per block.
+- **Modes** (`mode`). `shot`: the whole shape runs whatever the input does. `gate`: the output stays at `peak`
+  while the input stays above the re-arm line, then slides to `holdend` and releases.
+- **Routing.** Output 0..1, routed like an LFO: `route env1 lpf.freq range 300 3000`, with the ends swapped to
+  invert it.
+- **Watch.** With `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <env1> <stage1> <env2>
+  <stage2>` (stages: 0 idle, 1 attack, 2 hold, 3 release).
+- **Live render.** The render tool's live status line adds `env1= stage1= env2= stage2=` and
+  `trace=<frames per point>:<levels>:<env1 values>:<env2 values>`, a point per millisecond, for the Envelope tab.
+- **History.** An earlier version had up to three trigger "layers" per envelope, with higher ones overriding
+  lower ones. They were removed to keep it simple; two independent envelopes replaced them.
 
 ## Live vs reflash
 
@@ -369,8 +378,19 @@ files, run `make`/`make flash`, and run the render tool.
   tool running (`--live`); the page fetches ~43 ms of audio at a time, about 0.25 s ahead, and every change made
   in the page goes along with the next request, so it's heard within ~0.3 s. LFO meters and swept parameters
   move with it, each position shown when its audio is heard (not when it's rendered, ~0.25 s earlier). Before/After switches instantly.
+- **Envelope**: calibrate the input envelopes. A scrolling graph of the input level (blue) with env1 (yellow)
+  and env2 (green): their outputs, draggable trigger lines and dashed re-arm lines. It's fed by Listen (a point
+  per ms) or by the pedal's `@env` (a point per 50 ms). Alongside: the detector window, each envelope's settings
+  with a shape preview, and the routes from the envelopes (⇄ inverts one). `js/envelope.js` draws it.
 - **Render**: the Play tab's chain and settings over a generator or a sample WAV (e.g. the IDMT-SMT-GUITAR
   dataset), plus timed events; before/after playback, waveform and spectrum.
+- **Play extras**:
+  - A Tap tempo panel: BPM, a tap button or the T key, which switch taps, and a beat light.
+  - `~` on a parameter sweeps it with a free LFO or an envelope (one sweep per parameter). Its slider then
+    becomes two handles, sending `range <n> lo hi` while you drag.
+  - Picking an LFO's sync moves its Rate to the speed it gives; moving Rate turns sync off.
+  - Module sections fold.
+  - A renamed module shows its class.
 - **Offline**: with no pedal connected the page works on a model of a chain, filled by running `list` and `dump`
   through the render tool, so presets can be made and rendered with no hardware.
 - **Presets** are `dump` output: plain command text, kept in the browser for now (flash storage is step 8).
@@ -419,6 +439,7 @@ Each step leaves the pedal working.
 | 5 ✅ | Remote: `watch`, `dump` | Every command works from a serial terminal |
 | 6 ✅ | `tools/web`: connect, sliders, routing table, live pedal view, chain editor, render with before/after | Reassign a knob from the browser |
 | 7 ✅ | `Lfo` sources, `range` routes | An LFO at ½× tap modulates a Flinch param, phase shown live |
+| 7b ✅ | Input envelopes: `Detector` + `env1`/`env2`, Envelope tab | A pick sweeps a filter; trigger lines set from the graph |
 | 8 | Presets in flash (`dump/save/load`) | A preset survives power cycle and reflash |
 | 9 | `tools/render` events file + `plot.py` (basic render tool came in step 3b) | Render a WAV through `flinch` with an events file |
 | 10 | `selftest` chain; retire `fx/test` and `fx/flinch` | Both branches deleted |
@@ -429,6 +450,9 @@ Each step leaves the pedal working.
 |---|---|
 | LEDs: fixed meaning or matrix destinations? | **Destinations** (`led.1`, `led.2`), set by each preset |
 | How many LFOs and routes? | **4 LFOs, 16 routes** to start |
+| Two sweeps on one parameter? | **Refused**: at most one `offset`/`range` route per parameter (they'd add up to nonsense). Knob `abs` routes can still set its base |
+| Input envelopes? | **Two** (`env1`, `env2`), each with its own trigger and re-arm, sharing **one detector** and window. Multi-level layers were tried and dropped |
+| Level detector? | **RMS over a Hilbert pair**: accurate at short windows, where plain RMS ripples |
 | Presets selectable from the footswitches? | **No.** Presets load over UART only |
 | EXP calibration per pedal or per preset? | **Per preset** (`exp range`, saved in the preset) |
 | Which preset loads at power-up? | **The last one loaded** (its slot number is stored with the presets) |

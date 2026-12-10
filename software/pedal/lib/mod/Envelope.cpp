@@ -8,9 +8,8 @@ const char *const kModeLabels[] = {"shot", "gate"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
 enum { kLinear, kFast, kSlow, kSCurve };
 
-enum { kWindow, kLevel, kRearm, kMode, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
+enum { kLevel, kRearm, kMode, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
 const ParamDesc kParams[] = {
-    {"window",  "RMS window",    1.0f,   50.0f,   5.0f,   "ms", Curve::Log},
     {"level",   "Trigger level", -80.0f, 0.0f,    -40.0f, "dB", Curve::Linear},
     {"rearm",   "Re-arm",        1.0f,   24.0f,   6.0f,   "dB", Curve::Linear},
     {"mode",    "Mode",          0.0f,   1.0f,    0.0f,   "",   Curve::Stepped, kModeLabels},
@@ -50,23 +49,13 @@ const ParamDesc *Envelope::Params(size_t &count) const
 void Envelope::Init(float sampleRate)
 {
     sampleRate_ = sampleRate;
-    for (float &s : squares_) s = 0.0f;
-    sum_ = 0.0;
-    at_ = 0;
     stage_ = StageId::Idle;
     value_ = 0.0f;
+    armed_ = true;
 }
 
 void Envelope::Update(const float *p, const Context &)
 {
-    size_t window = (size_t) lroundf(p[kWindow] * sampleRate_ / 1000.0f);
-    window = window < 1 ? 1 : window > kMaxWindow ? kMaxWindow : window;
-    if (window != window_) {
-        // The window's sum again, over its new length: the last `window` squares
-        window_ = window;
-        sum_ = 0.0;
-        for (size_t i = 1; i <= window_; i++) sum_ += squares_[(at_ + kMaxWindow - i) % kMaxWindow];
-    }
     float ms = sampleRate_ / 1000.0f;
     levelPow_ = ToPow(p[kLevel]);
     rearmPow_ = ToPow(p[kLevel] - p[kRearm]);
@@ -80,20 +69,10 @@ void Envelope::Update(const float *p, const Context &)
     rCurve_ = (int) lroundf(p[kRCurve]);
 }
 
-void Envelope::Process(const float *in, size_t frames)
+void Envelope::Process(const float *power, size_t frames)
 {
-    const float inv = 1.0f / (float) window_;
     for (size_t i = 0; i < frames; i++) {
-        // Sliding sum of squares: add the new sample, drop the one leaving the window
-        float sq = 0.5f * Quadrature(in[i]);  // Halved: a sine's level is then its RMS, as usual
-        size_t leaving = (at_ + kMaxWindow - window_) % kMaxWindow;
-        sum_ += (double) sq - (double) squares_[leaving];
-        if (sum_ < 0.0) sum_ = 0.0;
-        squares_[at_] = sq;
-        at_ = (at_ + 1) % kMaxWindow;
-        float pow = (float) sum_ * inv;
-        if (pow > maxPow_) maxPow_ = pow;
-
+        float pow = power[i];
         // Fire rising through the level; re-arm below the re-arm line
         if (pow >= levelPow_) {
             if (armed_) {
@@ -105,27 +84,17 @@ void Envelope::Process(const float *in, size_t frames)
         } else if (pow < rearmPow_) {
             armed_ = true;
         }
-
         // Gate mode: the hold doesn't start moving while the input stays above the re-arm line
         if (gate_ && stage_ == StageId::Hold && pow >= rearmPow_) t_ = 0.0f;
-        Tick(1);
+        Tick();
     }
     value_ = Current();
 }
 
-float Envelope::Quadrature(float x)
-{
-    float i = x, q = qDelay_;
-    qDelay_ = x;
-    for (Allpass &a : pathI_) i = a.Run(i);
-    for (Allpass &a : pathQ_) q = a.Run(q);
-    return i * i + q * q;
-}
-
-void Envelope::Tick(size_t frames)
+void Envelope::Tick()
 {
     if (stage_ == StageId::Idle) return;
-    t_ += (float) frames;
+    t_ += 1.0f;
     if (stage_ == StageId::Attack && t_ >= attack_) { stage_ = StageId::Hold; t_ = 0.0f; }
     if (stage_ == StageId::Hold && t_ >= hold_) { stage_ = StageId::Release; t_ = 0.0f; from_ = holdEnd_; }
     if (stage_ == StageId::Release && t_ >= release_) stage_ = StageId::Idle;
@@ -139,17 +108,4 @@ float Envelope::Current() const
     case StageId::Release: return from_ * (1.0f - Shape(rCurve_, t_ / release_));
     default:               return 0.0f;
     }
-}
-
-float Envelope::LevelDb() const
-{
-    double pow = sum_ / (double) window_;
-    return pow > 1e-12 ? 10.0f * log10f((float) pow) : -120.0f;
-}
-
-float Envelope::PeakLevelDb()
-{
-    float pow = maxPow_;
-    maxPow_ = 0.0f;
-    return pow > 1e-12f ? 10.0f * log10f(pow) : -120.0f;
 }
