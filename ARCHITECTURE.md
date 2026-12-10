@@ -81,7 +81,7 @@ Anything with parameters is a **Module** ([lib/Module.h](software/pedal/lib/Modu
 |---|---|---|
 | `Effect` | 1 in → 1 out, in place | Flinch, SoftClip, Tremolo, Lpf/Hpf/Bpf |
 | `Source` | 0 in → 1 out | Oscillator (ring-mod carrier) |
-| `Mixer` | 2 in → 1 out | sums two signals with a gain each |
+| `Mixer` | up to 8 in → 1 out | sums up to eight signals (channels A-H) with a gain each; the chain sets how many: `Mixer mix("mix", 4)` (default 2) |
 
 ```cpp
 // lib/params/ParamDesc.h
@@ -159,8 +159,10 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
   have its range adjusted without touching its routes.
 - **Modes:**
   - `abs`: the source sets the base value across the parameter's range. Amount scales the part of the range used; a
-    negative amount turns it around (`route knob1 lpf.freq -1`: clockwise = darker). Switch routes act when the switch
-    moves.
+    negative amount turns it around (`route knob1 lpf.freq -1`: clockwise = darker). Or give the two ends, in the
+    parameter's units: `route knob1 lpf.freq abs 300 3000` (knob down = 300 Hz, up = 3000; swap them to invert).
+    Switch routes act when the switch moves. Knob soft takeover: when the value is outside the ends, the knob takes
+    over at the nearer end.
   - `offset`: added to the base value, as a fraction of the range. This is how LFOs and expression sweeps work.
   - `range`: the source sweeps the parameter between two values, in the parameter's own units: an LFO's -1 and
     +1 (a knob's 0 and 1) land exactly on them (`route lfoA lpf.freq range 300 3000`). Applied on the audio side
@@ -170,7 +172,10 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
     (`err lpf.freq is already swept by route 7`), since two would add up to nonsense. Knobs (`abs`) can still
     set its base.
   - `trigger`: fires on a rising edge. On `tempo.tap` it taps the tempo; on a parameter it flips it between its
-    minimum and maximum (`route fs1 clip.on trigger` = a latching on/off switch).
+    minimum and maximum (`route fs1 clip.on trigger` = a latching on/off switch), or between two values
+    (`route fs1 delay.mix trigger 0.2 0.8`).
+  - `range <n> <lo> <hi>` moves the ends of any route that has them (`range`, `abs`, `trigger`). `dump` prints a
+    route with ends in that form, and one across the whole range in the short form (`route 2 knob1 lpf.freq 1 abs`).
 - **Destinations** are any parameter, or `tempo.tap`. Later: another route's amount (`route.3.amount`), so a knob
   can set an LFO's depth.
 - **Footswitch behaviour** (momentary vs latching) is a property of the source: `mode fs1 latch`.
@@ -235,9 +240,11 @@ per-sample levels.
   re-arms once the level drops `rearm` dB below it, so a note's own decay can't fire it again. Checked every
   sample. If the level never falls under the re-arm line between notes, the envelope fires once and never again.
   The Envelope tab shows that line dashed.
-- **Shape** (`attack`, `acurve`, `peak`, `hold`, `holdend`, `release`, `rcurve`). From wherever the output is
-  (so a retrigger doesn't click): rise to `peak` in `attack`, slide in a straight line to `holdend` over `hold`,
-  then fall from `holdend` to 0 in `release`. Attack and release each have a curve: linear, fast, slow, s-curve.
+- **Shape** (`attack`, `acurve`, `peak`, `hold`, `holdend`, `hcurve`, `release`, `rcurve`). From wherever the
+  output is (so a retrigger doesn't click): rise to `peak` in `attack`, slide to `holdend` over `hold`, then fall
+  from `holdend` to 0 in `release`. Attack, hold and release each have a curve: linear, fast, slow, s-curve. The
+  hold curve defaults to linear, the straight slide it always was, so an envelope file without `hcurve` sounds as
+  before (and loading a file in the web app puts a setting it doesn't name back to its default).
   Per sample an envelope only compares and counts (about 10 cycles); its curve is worked out once per block.
 - **Modes** (`mode`). `shot`: the whole shape runs whatever the input does. `gate`: the output stays at `peak`
   while the input stays above the re-arm line, then slides to `holdend` and releases.
@@ -253,7 +260,8 @@ per-sample levels.
   `kChainSetup`. `list` prints it (`envelope default`). The routes from the envelopes stay with the chain and the
   presets, since they name the chain's own parameters. So a preset says *what* the envelopes move; the envelope file
   says *how they respond to the playing*, and can be calibrated once and shared by many chains. The web app's
-  Envelope tab loads and saves these files; the chain editor picks one per chain.
+  top bar's Envelope picker loads these files and the Envelope tab saves them; the chain editor picks one per
+  chain.
 - **Watch.** With `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <env1> <stage1> <env2>
   <stage2>` (stages: 0 idle, 1 attack, 2 hold, 3 release).
 - **Live render.** The render tool's live status line adds `env1= stage1= env2= stage2=` and
@@ -392,9 +400,11 @@ itself over the **Web Serial API** (Chrome or Edge). The helper does what a brow
 files, run `make`/`make flash`, and run the render tool.
 
 - **Play**: a picture of the pedal (`img/pedal.png`, cut from `images/pedal_webapp.png` by `make_assets.py`) with
-  live knobs, toggles, footswitches and LEDs; a slider for every parameter (built from `list`); the route table;
-  presets; a console. Dragging a knob sets the parameter it's routed to; clicking a toggle or footswitch sends
-  `source ...`, so the mod matrix on the pedal does the rest.
+  live knobs, toggles, footswitches, LEDs and an expression slider; a slider for every parameter (built from
+  `list`), each with its own route editor (LFO, envelope, or a pedal control between two values); the envelopes
+  live; presets for the chain; tap tempo. Dragging a knob sets the parameter it's routed to; clicking a toggle or
+  footswitch sends `source ...`, so the mod matrix on the pedal does the rest. The chain every tab works on is
+  picked in the top bar.
 - **Chain editor**: a node graph (modules, ×, mixers; an output can feed several inputs) that generates
   `app/chains/<name>.cpp`, with the graph saved in its first line so it opens again. Build and flash from the page.
   The module list comes from the effects' headers, so a new effect shows up without changing the page.

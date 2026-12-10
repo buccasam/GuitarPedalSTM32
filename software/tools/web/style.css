@@ -35,11 +35,12 @@ textarea { width: 100%; padding: 6px; font: 12px/1.4 ui-monospace, Menlo, Consol
 input[type=number] { width: 64px; }
 input[type=range] { accent-color: var(--accent); }
 
-header { display: flex; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); gap: 8px; }
+header { display: flex; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); gap: 8px; white-space: nowrap; }
+header button { white-space: nowrap; }
 nav { display: flex; gap: 4px; }
 .tab { background: none; border-color: transparent; }
 .tab.active { background: var(--panel2); border-color: var(--line); }
-.status { margin-left: auto; display: flex; gap: 14px; align-items: center; color: var(--dim); }
+.status { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--dim); }
 #connect.online { background: #1d5f58; border-color: var(--accent); color: #fff; }
 
 main { flex: 1; min-height: 0; }
@@ -49,16 +50,37 @@ main { flex: 1; min-height: 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 
-/* ---- Play tab ---- */
+/* ---- Play tab ----
+   [ pedal ] [ presets ] [ tap tempo ]
+   [ pedal ] [     parameters        ] */
 #tab-play { gap: 12px; padding: 12px; }
-.col { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
-.pedal-col { flex: 0 0 auto; align-items: center; }
+.pedal-col { flex: 0 0 auto; display: flex; flex-direction: column; align-items: center; gap: 8px; min-height: 0; }
+.pedal-row { display: flex; align-items: stretch; gap: 6px; }
 #pedal-hint { width: 0; min-width: 100%; }  /* Wraps to the pedal's width, never widens the column */
 #status-audio.warn { color: var(--warn); }
-#pedal { height: calc(100vh - 120px); aspect-ratio: 560 / 782; }
+#pedal { height: calc(100vh - 150px); aspect-ratio: 560 / 782; }
 #pedal svg { width: 100%; height: 100%; user-select: none; touch-action: none; }
-.params-col { flex: 1 1 340px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
-.side-col { flex: 1 1 380px; overflow-y: auto; }
+.exp-slider { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; font-size: 12px; color: var(--dim); }
+.exp-slider input { flex: 1; writing-mode: vertical-lr; direction: rtl; width: 22px; }
+.exp-slider #exp-value { margin: 0; font-variant-numeric: tabular-nums; }
+.pedal-setup { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--dim); justify-content: center; }
+.pedal-setup input[type=number] { width: 52px; }
+.pedal-setup button { padding: 1px 8px; font-size: 12px; }
+.play-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.play-top { display: flex; gap: 12px; }
+.presets-panel { flex: 3 1 0; }
+.tap-panel { flex: 2 1 0; }
+.play-top .row-controls { margin-top: 0; align-items: center; }
+.play-top .row-controls + .row-controls { margin-top: 8px; }
+.row-controls.small button { padding: 2px 8px; font-size: 12px; }
+#preset-select { flex: 1; min-width: 140px; }
+.params-panel { flex: 1; min-height: 0; overflow-y: auto; }
+#params > .section-title { margin: 10px 0 6px; }
+.module-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); column-gap: 28px; align-items: start; }
+.module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); column-gap: 28px; align-items: start; }
+.module-grid .module-rows { grid-template-columns: 1fr; }
+.chain-pick { margin-left: 8px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
+.chain-pick select { min-width: 110px; max-width: 170px; color: var(--text); }
 
 body:not(.offline):not(.virtual) .offline-only { display: none; }
 
@@ -67,38 +89,51 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 .module-head h3 { margin: 0; color: var(--text); font-size: 13px; }
 .param { display: grid; grid-template-columns: 110px 1fr 86px; gap: 8px; align-items: center; padding: 2px 0; }
 .param .pname { color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.param .pname .badge { font-size: 10px; background: #233f3b; color: var(--accent); border-radius: 3px; padding: 0 4px; margin-left: 4px; }
 .param input[type=range] { width: 100%; }
 .param .pval { width: 86px; text-align: right; font-variant-numeric: tabular-nums; }
 .param select { width: 100%; }
 .onoff { cursor: pointer; }
-
-#routes { width: 100%; border-collapse: collapse; font-size: 13px; }
-#routes td { padding: 2px 3px; }
-#routes select, #routes input { width: 100%; }
-#routes td.idx { color: var(--dim); width: 20px; }
-#routes td.amt { width: 70px; }
-#routes td.del { width: 26px; }
-#routes button { padding: 0 6px; }
 .row-controls { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 13px; }
 .row-controls input[type=number] { width: 56px; }
 #bpm { width: 72px; }
 
-#presets { list-style: none; margin: 0; padding: 0; }
-#presets li { display: flex; align-items: center; gap: 6px; padding: 3px 0; border-bottom: 1px solid var(--line); }
-#presets li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#presets li .chain { color: var(--dim); font-size: 12px; }
-#presets li.other .name { color: var(--dim); }
-#presets button { padding: 1px 7px; font-size: 12px; }
+/* A parameter's route: the chip at the end of its row, and the editor it opens under the row */
+.param { grid-template-columns: 100px 1fr 80px 64px; }
+.param .pval { width: 80px; }
+.route-chip { padding: 0 4px; font-size: 11px; color: var(--dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.route-chip.on { color: #fff; background: #233f5e; border-color: var(--accent2); }
+.route-chip.ctl { background: #233f3b; border-color: var(--accent); }
+.route-chip.env { background: #4a3a1c; border-color: var(--warn); }
+.route-edit { margin: 2px 0 8px 18px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
+  display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
+.route-edit .seg { display: flex; gap: 0; }
+.route-edit .seg button { border-radius: 0; padding: 2px 10px; font-size: 12px; }
+.route-edit .seg button:first-child { border-radius: 5px 0 0 5px; }
+.route-edit .seg button:last-child { border-radius: 0 5px 5px 0; }
+.route-edit .seg button.on { background: #1d5f58; border-color: var(--accent); }
+.route-edit .line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.route-edit .line input { width: 80px; }
+.route-edit .hint { margin: 0; }
 
-.console-panel { flex: 1; display: flex; flex-direction: column; min-height: 200px; }
-#console { flex: 1; min-height: 120px; max-height: 40vh; overflow-y: auto; margin: 0 0 6px; padding: 6px;
-  background: #101316; border-radius: 5px; font: 12px/1.35 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
-#console .tx { color: var(--accent); }
-#console .err { color: var(--err); }
-#console .ev { color: #6f7a86; }
-#console .info { color: var(--warn); }
-#console-input { width: 100%; font-family: ui-monospace, Menlo, Consolas, monospace; }
+/* Input envelopes, live, in the parameters */
+.env-live { display: grid; grid-template-columns: 18px 90px 100px 60px minmax(0, 1fr) auto; max-width: 620px; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+.env-live .lfo-meter span { left: 0; background: var(--warn); }
+/* An envelope's level, live: a bar that fills as it rises (and a dot at its tip) */
+.env-bar { display: inline-block; width: 100px; height: 8px; border-radius: 4px; background: #101316; position: relative; vertical-align: middle; overflow: visible; }
+.env-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; width: 0; opacity: .55; }
+.env-bar .tip { position: absolute; top: 0; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; left: 0; }
+.env-bar .mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; }
+.env-live .stage { color: var(--dim); font-size: 12px; }
+.env-live .targets { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.env-live.off { opacity: .5; }
+.env-live button { padding: 0 8px; font-size: 12px; }
+
+/* Messages (in place of a console) */
+#toasts { position: fixed; right: 16px; bottom: 16px; display: flex; flex-direction: column; gap: 6px; z-index: 50; max-width: 460px; }
+#toasts div { background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--warn); border-radius: 6px;
+  padding: 6px 10px; font-size: 13px; box-shadow: 0 6px 20px rgba(0,0,0,.4); transition: opacity .4s; }
+#toasts div.err { border-left-color: var(--err); }
+#toasts div.fade { opacity: 0; }
 
 /* ---- Chain editor ---- */
 #tab-chain { flex-direction: column; }
@@ -181,7 +216,6 @@ canvas { width: 100%; background: #101316; border-radius: 6px; display: block; }
 .slider-wrap input[type=range] { width: 100%; }
 .mod-dot { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%;
   background: var(--accent2); box-shadow: 0 0 6px var(--accent2); pointer-events: none; display: none; }
-.param { grid-template-columns: 110px 1fr 86px 22px; }
 .param .lfo-btn { padding: 0 4px; font-size: 12px; color: var(--dim); }
 .param .lfo-btn:hover { color: var(--accent2); }
 details.module > summary { cursor: pointer; list-style: none; }
@@ -208,8 +242,6 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .env-layer.off { opacity: .55; }
 .env-layer h3 { margin: 0; color: var(--layer); }
 .env-layer canvas { width: 100%; height: 70px; display: block; margin: 4px 0; }
-#env-routes .env-route { display: grid; grid-template-columns: 90px 1fr 110px 30px 30px; gap: 6px; align-items: center; margin: 4px 0; }
-#env-routes .range2 { margin: 0 7px; }
 .menu { position: absolute; z-index: 20; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 10px; }
 .menu button:hover:not(:disabled) { background: #33404d; }
@@ -227,5 +259,3 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .range2 .h.drag { cursor: grabbing; }
 .range2 .mod-dot { z-index: 2; width: 8px; height: 8px; margin: -4px 0 0 -4px; background: #fff; box-shadow: 0 0 6px var(--accent2); }
 .param .lfo-btn.on { color: var(--accent2); border-color: var(--accent2); }
-#routes td.amt.range { width: 120px; white-space: nowrap; }
-#routes td.range input { width: 58px; }

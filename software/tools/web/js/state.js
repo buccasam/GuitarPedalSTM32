@@ -36,10 +36,25 @@ export function display(p, v) {
   return p.unit ? `${fmt(v)} ${p.unit}` : fmt(v);
 }
 
-// The command that adds a route
-export function routeCommand(r) {
-  if (r.mode === 'range') return `route ${r.src} ${r.dest} range ${fmt(r.lo)} ${fmt(r.hi)}`;
+// Routes with ends: a range (an LFO or envelope sweeping between lo and hi), and a pedal control setting the
+// parameter between them (abs) or flipping it between them (trigger). lo and hi are in the parameter's units.
+export const hasEnds = (r) => r.lo !== undefined && r.dest !== 'tempo.tap' && r.mode !== 'offset';
+
+// The command that adds a route. A control across the whole range keeps the short form ("route knob1 x 1 abs").
+export function routeCommand(r, p = null) {
+  const full = p && r.mode !== 'range' && fmt(r.lo) === fmt(p.min) && fmt(r.hi) === fmt(p.max);
+  if (hasEnds(r) && !full) return `route ${r.src} ${r.dest} ${r.mode} ${fmt(r.lo)} ${fmt(r.hi)}`;
   return `route ${r.src} ${r.dest} ${fmt(r.amount)} ${r.mode}`;
+}
+
+// Where an abs route from a control at v (0..1) puts its parameter, as a position, and the other way round
+export function controlPos(p, r, v) {
+  const a = toPos(p, r.lo), b = toPos(p, r.hi);
+  return a + (b - a) * Math.min(1, Math.max(0, v));
+}
+export function controlFor(p, r, pos) {
+  const a = toPos(p, r.lo), b = toPos(p, r.hi);
+  return b === a ? 0 : Math.min(1, Math.max(0, (pos - a) / (b - a)));
 }
 
 // Splits a line into words, keeping "quoted strings" together
@@ -146,12 +161,30 @@ export class PedalState extends EventTarget {
         let mode = dest === 'tempo.tap' ? 'trigger' : src.startsWith('lfo') ? 'offset' : 'abs';
         let i = 2;
         if (a[i] !== undefined && !isNaN(+a[i])) amount = +a[i++];
-        if (a[i] !== undefined) mode = a[i];
+        if (a[i] !== undefined) mode = a[i++];
         if (!SOURCES.includes(src)) return `unknown source '${src}'`;
         if (dest !== 'tempo.tap' && !this.byId.has(dest)) return `unknown destination '${dest}'`;
         if (mode === 'offset') {
           const clash = this.sweepClash(dest);
           if (clash) return clash;
+        }
+        const p = this.byId.get(dest);
+        if (p && (mode === 'abs' || mode === 'trigger')) {
+          // Ends: as given ("route knob1 lpf.freq abs 300 3000"), else where the amount puts them
+          let lo, hi;
+          if (a[i] !== undefined) {
+            lo = this.parseValue(p, a[i]);
+            hi = this.parseValue(p, a[i + 1]);
+            if (lo === null || hi === null) return `use: route <src> <dest> ${mode} <lo> <hi>`;
+          } else if (mode === 'trigger') {
+            [lo, hi] = [p.min, p.max];
+          } else {
+            lo = fromPos(p, amount >= 0 ? 0 : 1);
+            hi = fromPos(p, amount >= 0 ? amount : 1 + amount);
+          }
+          this.routes.push({ src, dest, amount: 1, mode, lo, hi });
+          what = 'routes';
+          break;
         }
         this.routes.push({ src, dest, amount, mode });
         what = 'routes';
@@ -159,7 +192,7 @@ export class PedalState extends EventTarget {
       }
       case 'range': {
         const r = this.routes[+w[1]];
-        if (!r || r.mode !== 'range' || w.length !== 4) return `route ${w[1]} isn't a range`;
+        if (!r || !hasEnds(r) || w.length !== 4) return `route ${w[1]} has no ends`;
         const p = this.byId.get(r.dest);
         const lo = this.parseValue(p, w[2]), hi = this.parseValue(p, w[3]);
         if (lo === null || hi === null) return 'use: range <n> <lo> <hi>';
@@ -198,7 +231,7 @@ export class PedalState extends EventTarget {
     const out = [`chain ${this.chain}`, `bpm ${fmt(this.bpm)}`];
     for (const p of this.params) out.push(`set ${p.id} ${fmt(p.value)}`);
     out.push('unroute all');
-    for (const r of this.routes) out.push(routeCommand(r));
+    for (const r of this.routes) out.push(routeCommand(r, this.byId.get(r.dest)));
     out.push(`mode fs1 ${this.modes.fs1}`, `mode fs2 ${this.modes.fs2}`);
     out.push(`exprange ${fmt(this.exprange[0])} ${fmt(this.exprange[1])}`);
     return out;
@@ -248,13 +281,13 @@ export class PedalState extends EventTarget {
     for (const r of this.routes.filter((x) => x.src === src)) {
       if (r.mode === 'trigger' && rising) {
         if (r.dest === 'tempo.tap') { this.tap(); done.push('tap'); continue; }
-        const p = this.byId.get(r.dest);
-        p.value = p.value >= (p.min + p.max) / 2 ? p.min : p.max;
+        // Flip to whichever end it's further from
+        const p = this.byId.get(r.dest), pos = toPos(p, p.value);
+        p.value = Math.abs(pos - toPos(p, r.hi)) <= Math.abs(pos - toPos(p, r.lo)) ? r.lo : r.hi;
         done.push(`set ${p.id} ${fmt(p.value)}`);
       } else if (r.mode === 'abs' && r.dest !== 'tempo.tap') {
         const p = this.byId.get(r.dest);
-        const pos = r.amount >= 0 ? r.amount * value : 1 + r.amount * value;
-        p.value = fromPos(p, pos);
+        p.value = fromPos(p, controlPos(p, r, value));
         done.push(`set ${p.id} ${fmt(p.value)}`);
       }
     }

@@ -4,10 +4,15 @@
 
 namespace {
 
-enum { kGainA, kGainB };
-const ParamDesc kParams[] = {
+const ParamDesc kParams[Mixer::kMaxChannels] = {
     {"gainA", "Gain A", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
     {"gainB", "Gain B", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
+    {"gainC", "Gain C", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
+    {"gainD", "Gain D", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
+    {"gainE", "Gain E", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
+    {"gainF", "Gain F", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
+    {"gainG", "Gain G", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
+    {"gainH", "Gain H", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear},
 };
 
 float DbToGain(float db)
@@ -19,7 +24,7 @@ float DbToGain(float db)
 
 const ParamDesc *Mixer::Params(size_t &count) const
 {
-    count = sizeof(kParams) / sizeof(kParams[0]);
+    count = (size_t) channels_;  // Only the channels this mixer has
     return kParams;
 }
 
@@ -30,26 +35,36 @@ void Mixer::Init(float)
 
 void Mixer::Update(const float *p, const Context &)
 {
-    targetA_ = DbToGain(p[kGainA]);
-    targetB_ = DbToGain(p[kGainB]);
+    for (int c = 0; c < channels_; c++) target_[c] = DbToGain(p[c]);
     if (!primed_) {
-        gainA_ = targetA_;
-        gainB_ = targetB_;
+        for (int c = 0; c < channels_; c++) gain_[c] = target_[c];
         primed_ = true;
     }
 }
 
-void Mixer::Process(const float *a, const float *b, float *out, size_t frames)
+void Mixer::Process(const float *const *in, float *out, size_t frames)
 {
     if (frames == 0) return;
-    float stepA = (targetA_ - gainA_) / (float) frames;
-    float stepB = (targetB_ - gainB_) / (float) frames;
-    float ga = gainA_, gb = gainB_;
-    for (size_t i = 0; i < frames; i++) {
-        ga += stepA;
-        gb += stepB;
-        out[i] = a[i] * ga + b[i] * gb;
+    // The connected channels, with their gain ramps
+    const float *src[kMaxChannels];
+    float g[kMaxChannels], step[kMaxChannels];
+    int n = 0;
+    for (int c = 0; c < channels_; c++) {
+        if (!in[c]) continue;
+        src[n] = in[c];
+        g[n] = gain_[c];
+        step[n] = (target_[c] - gain_[c]) / (float) frames;
+        n++;
     }
-    gainA_ = targetA_;
-    gainB_ = targetB_;
+    for (int c = 0; c < channels_; c++) gain_[c] = target_[c];
+
+    // Every input is read at i before out[i] is written, so out may be one of them
+    for (size_t i = 0; i < frames; i++) {
+        float sum = 0.0f;
+        for (int k = 0; k < n; k++) {
+            g[k] += step[k];
+            sum += src[k][i] * g[k];
+        }
+        out[i] = sum;
+    }
 }

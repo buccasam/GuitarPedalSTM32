@@ -69,6 +69,16 @@ void PrintRoute(size_t index)
         Print("route %u %s %s range %s %s\n", (unsigned) index, ModMatrix::SourceName(r.src), dest, lo, hi);
         return;
     }
+    if (r.dest >= 0 && r.mode != RouteMode::Offset && r.amount == 1.0f && (r.lo != 0.0f || r.hi != 1.0f)) {
+        // A control between two values: "route 2 knob1 lpf.freq abs 300 3000"
+        const ParamDesc &d = Engine::Params().Desc(r.dest);
+        char lo[16], hi[16];
+        FormatValue(ParamRegistry::FromPos(d, r.lo), lo, sizeof(lo));
+        FormatValue(ParamRegistry::FromPos(d, r.hi), hi, sizeof(hi));
+        Print("route %u %s %s %s %s %s\n", (unsigned) index, ModMatrix::SourceName(r.src), dest,
+              ModMatrix::ModeName(r.mode), lo, hi);
+        return;
+    }
     FormatValue(r.amount, amount, sizeof(amount));
     Print("route %u %s %s %s %s\n", (unsigned) index, ModMatrix::SourceName(r.src), dest, amount,
           ModMatrix::ModeName(r.mode));
@@ -162,14 +172,14 @@ bool AlreadySwept(int dest)
     return false;
 }
 
-// "range <n> <lo> <hi>": new ends for range route n, in its parameter's units
+// "range <n> <lo> <hi>": new ends for route n (range, abs or trigger), in its parameter's units
 bool SetRange(char **w)
 {
     ModMatrix &m = Engine::Matrix();
     float index;
     if (!ParseNumber(w[1], &index) || index < 0 || (size_t) index >= m.RouteCount() ||
-        m.GetRoute((size_t) index).mode != RouteMode::Range) {
-        return Fail("route %s isn't a range", w[1]);
+        m.GetRoute((size_t) index).mode == RouteMode::Offset || m.GetRoute((size_t) index).dest < 0) {
+        return Fail("route %s has no ends", w[1]);
     }
     const ParamDesc &d = Engine::Params().Desc(m.GetRoute((size_t) index).dest);
     float lo, hi;
@@ -207,11 +217,24 @@ bool AddRoute(char **w, int n)
         return true;
     }
 
+    // "route <src> <dest> abs|trigger <lo> <hi>": a control between two values, in the parameter's units
+    RouteMode mode;
+    if (n == 6 && dest >= 0 && ModMatrix::ParseMode(w[3], &mode) && (mode == RouteMode::Abs || mode == RouteMode::Trigger)) {
+        const ParamDesc &d = Engine::Params().Desc(dest);
+        float lo, hi;
+        if (!ParseParamValue(d, w[4], &lo)) return Fail("bad value '%s'", w[4]);
+        if (!ParseParamValue(d, w[5], &hi)) return Fail("bad value '%s'", w[5]);
+        int index = Engine::Matrix().AddRoute(src, dest, 1.0f, mode, ParamRegistry::ToPos(d, lo), ParamRegistry::ToPos(d, hi));
+        if (index < 0) return Fail("%s", "route table full");
+        PrintRoute((size_t) index);
+        return true;
+    }
+
     // [amount] [mode], either one optional: "route fs1 clip.on trigger" works too
     float amount = 1.0f;
-    RouteMode mode = dest == kDestTempoTap ? RouteMode::Trigger
-                     : src >= ModSource::LfoA ? RouteMode::Offset
-                                           : RouteMode::Abs;
+    mode = dest == kDestTempoTap ? RouteMode::Trigger
+           : src >= ModSource::LfoA ? RouteMode::Offset
+                                   : RouteMode::Abs;
     int next = 3;
     if (next < n && ParseNumber(w[next], &amount)) next++;
     if (next < n && !ModMatrix::ParseMode(w[next++], &mode)) return Fail("bad amount or mode '%s'", w[next - 1]);
@@ -323,6 +346,7 @@ bool Commands_Run(const char *line, CommandOutput out)
         for (size_t i = 0; i < matrix.RouteCount(); i++) PrintRoute(i);
     } else if (strcasecmp(cmd, "help") == 0) {
         Print("list | get <id> | set <id> <value> | bpm <v> | route <src> <dest> [amount] [abs|offset|trigger]\n"
+              "route <src> <dest> abs|trigger|range <lo> <hi> | range <n> <lo> <hi>\n"
               "unroute <n>|all | routes | mode <fs1|fs2> momentary|latch | exprange <heel> <toe>\n"
               "source <src> <v> | sources | dump | status | cpu | watch on|off\n");
     } else {

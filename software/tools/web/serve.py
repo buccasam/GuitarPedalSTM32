@@ -169,7 +169,7 @@ def modules():
                 path = os.path.join(dirpath, f)
                 with open(path, encoding='utf-8', errors='replace') as fh:
                     text = fh.read()
-                header = os.path.relpath(path, PEDAL)
+                header = os.path.relpath(path, PEDAL).replace(os.sep, '/')  # An #include path, on Windows too
                 first = text.split('\n', 1)[0]
                 desc = first[3:].strip() if first.startswith('// ') else ''
                 for m in CLASS_RE.finditer(text):
@@ -187,7 +187,7 @@ def modules():
     out = []
     for cls, (base, header, desc, needs_more) in sorted(found.items()):
         k = 'mixer' if cls == 'Mixer' else kind(cls)
-        if k and not needs_more:
+        if k and (not needs_more or cls == 'Mixer'):  # Mixer's channel count has a default
             out.append({'cls': cls, 'kind': k, 'header': header, 'desc': desc})
     return out
 

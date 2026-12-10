@@ -2,13 +2,14 @@
 //
 // A route connects a source (knob, expression, footswitch, toggle, LFO) to a destination parameter:
 //
-//   abs      The source sets the parameter's base value across its range. amount scales the range used;
-//            a negative amount turns it around. Knob routes use soft takeover: after a preset load or a
-//            `set`, a knob only takes over once it passes through the current value, so nothing jumps.
+//   abs      The source sets the parameter's base value across its range, or between lo and hi when
+//            they're given (a knob at 0 gives lo, at 1 hi). amount scales the range used; a negative amount
+//            turns it around. Knob routes use soft takeover: after a preset load or a `set`, a knob only
+//            takes over once it passes through the current value, so nothing jumps.
 //   offset   Added to the base value, as a fraction of the range (amount 0.5 = up to half the range).
 //            For LFOs and expression sweeps. Applied on the audio side and smoothed.
 //   trigger  Fires on each press (rising edge). On tempo.tap it taps the tempo; on a parameter it flips
-//            it between its minimum and maximum (e.g. an effect's `on`).
+//            it between lo and hi (by default its minimum and maximum, e.g. an effect's `on`).
 //   range    The source sweeps the parameter between two values, lo and hi: an LFO's -1 and +1 (or a
 //            knob's 0 and 1) land exactly on them. Like offset it's applied on the audio side and smoothed,
 //            and while it's routed it replaces the parameter's own value.
@@ -48,7 +49,7 @@ struct Route {
     int16_t   dest;    // Parameter index, or kDestTempoTap
     float     amount;
     RouteMode mode;
-    float     lo, hi;  // Range mode: the positions (0..1 along the parameter's curve) the sweep spans
+    float     lo, hi;  // The positions (0..1 along the parameter's curve) range, abs and trigger routes span
     // Main loop state for abs routes
     bool  picked;      // Soft takeover done: the source now controls the parameter
     float lastPos;     // Position last applied (or seen, before takeover); -1 = none yet
@@ -72,10 +73,10 @@ public:
 
     // ---- Routes (main loop) ----
     // Index; -1 if the table is full; -2 if mode is offset or range and dest already has such a route (one
-    // sweep per parameter: two would add up to nonsense). lo and hi (positions) are for RouteMode::Range.
+    // sweep per parameter: two would add up to nonsense). lo and hi are positions; offset routes ignore them.
     int          AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo = 0.0f, float hi = 1.0f);
     int          SweepOf(int dest) const;  // Index of the offset/range route on dest, or -1
-    bool         SetRange(size_t index, float lo, float hi);  // A range route's ends, as positions
+    bool         SetRange(size_t index, float lo, float hi);  // A range, abs or trigger route's ends, as positions
     bool         RemoveRoute(size_t index);
     void         ClearRoutes();
     size_t       RouteCount() const { return counts_[active_]; }
@@ -104,11 +105,13 @@ public:
 private:
     static bool IsContinuous(ModSource s) { return s <= ModSource::Exp || s >= ModSource::LfoA; }
 
-    // Where an abs route puts its parameter, as a position: amount scales the range, negative turns it around
+    // Where an abs route puts its parameter, as a position between lo and hi: amount scales the range,
+    // negative turns it around
     float AbsPos(const Route &r) const
     {
         float v = out_[(int) r.src];
-        return r.amount >= 0.0f ? r.amount * v : 1.0f + r.amount * v;
+        float u = r.amount >= 0.0f ? r.amount * v : 1.0f + r.amount * v;
+        return r.lo + (r.hi - r.lo) * u;
     }
     void Pick(Route &r);
 

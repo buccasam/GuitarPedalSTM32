@@ -107,10 +107,16 @@ export class GraphEditor extends EventTarget {
 
   // ---- Drawing ----
 
+  // A box is taller when it has many inputs (a mixer's eight)
+  static height(n) { return Math.max(H, INPUTS[n.type] * 17 + 4); }
+
   portPos(n, dir, port = 0) {
-    if (dir === 'out') return { x: n.x + W, y: n.y + H / 2 };
+    const h = GraphEditor.height(n);
+    if (dir === 'out') return { x: n.x + W, y: n.y + h / 2 };
     const count = INPUTS[n.type];
-    return { x: n.x, y: n.y + (count === 2 ? (port === 0 ? H * 0.3 : H * 0.7) : H / 2) };
+    if (count <= 1) return { x: n.x, y: n.y + h / 2 };
+    if (count === 2) return { x: n.x, y: n.y + (port === 0 ? h * 0.3 : h * 0.7) };
+    return { x: n.x, y: n.y + h * (port + 1) / (count + 1) };
   }
 
   path(a, b) {
@@ -140,12 +146,14 @@ export class GraphEditor extends EventTarget {
     const io = n.type === 'input' || n.type === 'output';
     const sel = this.selected?.kind === 'node' && this.selected.id === n.id;
     const g = el('g', { class: 'node' + (io ? ' io' : '') + (sel ? ' selected' : ''), transform: `translate(${n.x} ${n.y})` }, this.nodeLayer);
-    el('rect', { class: 'body', width: W, height: H }, g);
+    el('rect', { class: 'body', width: W, height: GraphEditor.height(n) }, g);
     const title = n.type === 'input' ? 'Input' : n.type === 'output' ? 'Output' : n.type === 'multiply' ? '× Multiply' : n.name;
-    const sub = n.type === 'input' ? 'guitar in' : n.type === 'output' ? 'to the amp' : n.type === 'multiply' ? 'A × B' : n.cls;
-    const indent = INPUTS[n.type] === 2 ? 26 : 14;  // Room for the A/B port labels
-    el('text', { x: indent, y: 23 }, g).textContent = title;
-    el('text', { x: indent, y: 41, class: 'sub' }, g).textContent = sub;
+    const sub = n.type === 'input' ? 'guitar in' : n.type === 'output' ? 'to the amp' : n.type === 'multiply' ? 'A × B'
+      : n.type === 'mixer' ? `${n.cls}: ${Math.max(1, ...this.graph.wires.filter((w) => w.to === n.id).map((w) => w.port + 1))} ch` : n.cls;
+    const indent = INPUTS[n.type] > 1 ? 26 : 14;  // Room for the port labels
+    const top = (GraphEditor.height(n) - H) / 2;  // Text in the middle of a tall box
+    el('text', { x: indent, y: top + 23 }, g).textContent = title;
+    el('text', { x: indent, y: top + 41, class: 'sub' }, g).textContent = sub;
 
     // Moving
     g.addEventListener('pointerdown', (e) => {
@@ -179,7 +187,7 @@ export class GraphEditor extends EventTarget {
     // Output port: drag from here to an input
     if (HAS_OUTPUT(n.type)) {
       const p = this.portPos(n, 'out');
-      const c = el('circle', { class: 'port', cx: W, cy: H / 2, r: 6.5 }, g);
+      const c = el('circle', { class: 'port', cx: W, cy: p.y - n.y, r: 6.5 }, g);
       c.addEventListener('pointerdown', (e) => {
         e.stopPropagation();
         const move = (ev) => this.ghost.setAttribute('d', this.path(p, this.toSvg(ev)));

@@ -212,7 +212,7 @@ export function drawCurve(canvas, l, color, active) {
   g.beginPath();
   const steps = 60;
   for (let i = 0; i <= steps; i++) g[i ? 'lineTo' : 'moveTo'](x((l.attack * i) / steps), y(l.peak * shape(l.aCurve, i / steps)));
-  g.lineTo(x(l.attack + l.hold), y(l.holdEnd));
+  for (let i = 1; i <= steps; i++) g.lineTo(x(l.attack + (l.hold * i) / steps), y(l.peak + (l.holdEnd - l.peak) * shape(l.hCurve ?? 0, i / steps)));
   for (let i = 1; i <= steps; i++) g.lineTo(x(l.attack + l.hold + (l.release * i) / steps), y(l.holdEnd * (1 - shape(l.rCurve, i / steps))));
   g.stroke();
   g.globalAlpha = 1;

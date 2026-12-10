@@ -227,12 +227,35 @@ python3 software/tools/web/serve.py            # then open http://localhost:8000
 python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders (default: ../IDMT-SMT-GUITAR_V2)
 ```
 
+- **Envelope** (top bar, next to Chain): the envelope file in use. Picking one puts its detector and envelope
+  settings in place now (a setting the file doesn't name goes back to its default). It follows the chain: a new
+  chain shows the file it starts with. Save it from the Envelope tab.
+- **Chain** (top bar): the chain every tab works on: Play, the chain editor, Envelope and Render. Offline it loads
+  that chain's model; with the virtual pedal it restarts it on that chain. A connected pedal runs the chain flashed
+  on it, so the picker shows that one and is locked (Build + flash to change it). Saving a chain in the editor
+  picks it.
 - **Play**: "Connect pedal" picks the ST-Link's serial port. Without a pedal the page works offline on the chain
-  chosen at the top of the parameters (same code, run on the PC). Drag knobs, click toggles, hold footswitches;
-  edit routes; save presets (kept in the browser, exportable as `.txt`). "Unroute knobs" helps while the knobs
-  aren't fitted: unconnected ADC inputs float and would keep taking over.
-- **Chain editor**: open a chain (hand-written ones open as a copy), add modules from the left, wire outputs to
-  inputs, name the modules (double-click one: two filters can be `bass` and `treble`, giving `bass.freq` and
+  picked in the top bar (same code, run on the PC). The layout:
+  - Left, the pedal: drag knobs, click toggles, hold footswitches. The **EXP** slider on its left is the expression
+    pedal (heel at the bottom). Under it: FS1/FS2 momentary or latch, the expression calibration (raw heel and toe
+    readings), and "Unroute knobs", which helps while the knobs aren't fitted (unconnected ADC inputs float and
+    would keep taking over).
+  - **Presets**: a list of this chain's presets (kept in the browser): Load, Save (over the selected one), Save as,
+    Edit, Download as `.txt`, Import, Delete.
+  - **Tap tempo**: BPM, a Tap button (or T), and the switch that taps it on the pedal.
+  - **Parameters**, across both columns. The button at the end of each row (⇢ when nothing drives it) opens its
+    route: **None**, **LFO** (which one, and the two ends it swings between), **Envelope** (env1 or env2, the value
+    at rest and at peak), or **Pedal control**: a knob, the expression pedal, a footswitch (flips on each press,
+    or while held / latched) or a toggle, between two values (knob down / up, heel / toe, toggle left / right; ⇄
+    swaps them). A route with ends shows as two handles on the parameter's slider, with a dot where it is now.
+    Under **Input envelope**, live as you play whether or not anything is routed: the input level (with each
+    envelope's trigger level marked), then each envelope's on/off, a bar that fills as it rises, its stage and
+    what it drives.
+  - Messages and errors pop up in the bottom right corner (and go to the browser's console).
+- **Chain editor**: shows the chain picked in the top bar (a hand-written one opens as a copy; New starts a fresh
+  one), add modules from the left, wire outputs to
+  inputs (a Mixer has eight, A-H: wire the ones you need, and it gets a gain for each up to the last one wired),
+  name the modules (double-click one: two filters can be `bass` and `treble`, giving `bass.freq` and
   `treble.freq`, grouped under those names in Play), write the setup commands, then Save / Build / Build + flash. It writes
   `software/pedal/app/chains/<name>.cpp`.
 - **🎧 Listen** (top right): plays the input chosen in the Render tab on a loop through the Play tab's chain and
@@ -254,15 +277,14 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     the browser); they don't turn it off.
   - **Settings:** on the right are the shared detector (RMS window, reset after a trigger, floor), each envelope's trigger, re-arm, mode and shape (attack
     to peak, hold sliding to hold end, release) with a preview, and Retrigger: `when-idle` stops an envelope
-    interrupting itself, and the routes from the envelopes (⇄ inverts
-    one).
-  - In Play, `~` offers both envelopes next to a free LFO.
+    interrupting itself.
+  - What the envelopes drive is set in Play, on each parameter (⇢ → Envelope), not here.
   - **Envelope file** (top right): the envelope settings are saved in their own files,
-    `software/pedal/app/envelopes/<name>.cpp`, not in presets. **Load** puts a file's settings in place now, **Save** /
-    **Save as…** write the current ones. Each chain starts with the file it names (the chain editor's **Envelope**
+    `software/pedal/app/envelopes/<name>.cpp`, not in presets. The **Envelope** picker in the top bar puts a file's
+    settings in place now; **Save** / **Save as…** here write the current ones. Each chain starts with the file it names (the chain editor's **Envelope**
     picker), so a saved change reaches the pedal at that chain's next Build + flash. Presets keep only the routes
     from the envelopes (what they move), and skip any envelope settings an older preset has.
-- **Tap tempo** (above Routes): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
+- **Tap tempo** (Play, top right): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
   light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate
   turns sync off again.
 - **Render**: renders the Play tab's chain and settings over the chosen input, with optional timed events
@@ -329,8 +351,8 @@ its own audio first (Listen, Render playback) and Listen stays off while it runs
 interface makes it fail with "the interface is in use". Shared mode lets other programs play too but adds ~50 ms, so
 it's never picked on its own. On Linux, miniaudio uses ALSA/PulseAudio/JACK.
 
-With the virtual pedal on, the Play tab looks as it does offline, and its Chain picker restarts the virtual pedal on
-another chain with the same interface settings.
+With the virtual pedal on, the Play tab looks as it does offline, and the Chain picker in the top bar restarts the
+virtual pedal on another chain with the same interface settings.
 
 The input and output are two streams, each on its own thread, with a small ring buffer between them: the output side
 keeps a margin of 32 frames in it, grows it if it ever runs dry, and skips whatever builds up beyond it, so the
@@ -388,7 +410,9 @@ The state of the work, for whoever picks it up next. Branch `arch/split-main`; s
   - Every chain builds at about 84–89 KB of flash; flinch also uses about 470 KB of RAM for its buffers.
   - Renders with no modulation are bit-identical to the effects alone.
 - **Not yet checked on the hardware:**
-  - The knobs aren't fitted, so their ADC inputs float. Use "Unroute knobs" in Play.
+  - The knobs aren't fitted, so their ADC inputs float. Use "Unroute knobs" in Play (under the pedal).
+  - Routes with ends (`route knob1 lpf.freq abs 300 3000`, `trigger <lo> <hi>`) and the envelopes' hold curve
+    need the latest firmware: a pedal flashed before them answers the page's route commands with an error.
   - The latest firmware (envelopes with retrigger, one-sweep rule, `range` command, saw-up/saw-down labels) hasn't been
     flashed and played. Run `cpu` with it: the detector and two envelopes should add about 1–1.5 % of the
     budget.

@@ -99,10 +99,11 @@ int ModMatrix::SweepOf(int dest) const
 
 bool ModMatrix::SetRange(size_t index, float lo, float hi)
 {
-    if (index >= RouteCount() || GetRoute(index).mode != RouteMode::Range) return false;
+    if (index >= RouteCount() || GetRoute(index).mode == RouteMode::Offset || GetRoute(index).dest < 0) return false;
     Route *t = BeginEdit();
     t[index].lo = lo;
     t[index].hi = hi;
+    if (t[index].mode == RouteMode::Abs && t[index].picked) t[index].lastPos = -1.0f;  // Apply the new ends now
     EndEdit();
     return true;
 }
@@ -165,9 +166,9 @@ void ModMatrix::ControlUpdate(TriggerHandler onTapTempo)
             if (r.dest == kDestTempoTap) {
                 if (onTapTempo) onTapTempo(r.src, r.dest);
             } else if (r.dest >= 0) {
-                const ParamDesc &d = registry_->Desc(r.dest);
-                float mid = 0.5f * (d.min + d.max);
-                registry_->Set(r.dest, registry_->Get(r.dest) >= mid ? d.min : d.max);
+                // Flip to whichever end it's further from
+                float pos = registry_->BasePos(r.dest);
+                registry_->SetPos(r.dest, fabsf(pos - r.hi) <= fabsf(pos - r.lo) ? r.lo : r.hi);
             }
             continue;
         }
@@ -185,8 +186,11 @@ void ModMatrix::ControlUpdate(TriggerHandler onTapTempo)
         }
 
         if (!r.picked) {
-            // Soft takeover: wait until the knob is close to the value, or has passed through it
+            // Soft takeover: wait until the knob is close to the value, or has passed through it. A value
+            // outside the route's ends can't be reached: the knob takes over at the nearer end.
             float base = registry_->BasePos(r.dest);
+            float lo = fminf(r.lo, r.hi), hi = fmaxf(r.lo, r.hi);
+            base = base < lo ? lo : (base > hi ? hi : base);
             bool crossed = r.lastPos >= 0.0f && (r.lastPos - base) * (pos - base) <= 0.0f;
             bool close = fabsf(pos - base) < kTakeoverWindow;
             r.lastPos = pos;

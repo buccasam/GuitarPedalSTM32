@@ -10,7 +10,7 @@ const char *const kRetrigLabels[] = {"always", "when-idle"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
 enum { kLinear, kFast, kSlow, kSCurve };
 
-enum { kOn, kLevel, kRearm, kMode, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
+enum { kOn, kLevel, kRearm, kMode, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kHCurve, kRelease, kRCurve };
 const ParamDesc kParams[] = {
     {"on",      "On",            0.0f,   1.0f,    1.0f,   "",   Curve::Stepped, kOnLabels},
     {"level",   "Trigger level", -80.0f, 0.0f,    -40.0f, "dB", Curve::Linear},
@@ -22,6 +22,7 @@ const ParamDesc kParams[] = {
     {"peak",    "Peak",          0.0f,   1.0f,    1.0f,   "",   Curve::Linear},
     {"hold",    "Hold",          0.0f,   1000.0f, 30.0f,  "ms", Curve::Linear},
     {"holdend", "Hold end",      0.0f,   1.0f,    1.0f,   "",   Curve::Linear},
+    {"hcurve",  "Hold curve",    0.0f,   3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},  // Linear: as before it had a setting
     {"release", "Release",       1.0f,   5000.0f, 300.0f, "ms", Curve::Log},
     {"rcurve",  "Release curve", 0.0f,   3.0f,    1.0f,   "",   Curve::Stepped, kCurveLabels},
 };
@@ -72,6 +73,7 @@ void Envelope::Update(const float *p, const Context &)
     peak_ = p[kPeak];
     holdEnd_ = p[kHoldEnd];
     aCurve_ = (int) lroundf(p[kACurve]);
+    hCurve_ = (int) lroundf(p[kHCurve]);
     rCurve_ = (int) lroundf(p[kRCurve]);
 }
 
@@ -121,7 +123,7 @@ float Envelope::Current() const
 {
     switch (stage_) {
     case StageId::Attack:  return from_ + (peak_ - from_) * Shape(aCurve_, t_ / attack_);
-    case StageId::Hold:    return hold_ > 0.0f ? peak_ + (holdEnd_ - peak_) * (t_ / hold_) : holdEnd_;
+    case StageId::Hold:    return hold_ > 0.0f ? peak_ + (holdEnd_ - peak_) * Shape(hCurve_, t_ / hold_) : holdEnd_;
     case StageId::Release: return from_ * (1.0f - Shape(rCurve_, t_ / release_));
     default:               return 0.0f;
     }

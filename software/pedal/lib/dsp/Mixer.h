@@ -1,7 +1,10 @@
-// Sums two signals with a gain each: out = a * gainA + b * gainB.
+// Sums up to eight signals with a gain each: out = a * gainA + b * gainB + ... + h * gainH.
+//
+// The chain says how many channels it uses: Mixer blend("blend", 4) has inputs A-D and only their gains
+// (default 2: A and B, as it always had).
 //
 // Parameters:
-//   gainA, gainB  -60..+12 dB   -60 dB means off
+//   gainA .. gainH  -60..+12 dB   -60 dB means off (one per channel)
 //
 // Gain changes ramp across one block, so moving them doesn't click.
 #pragma once
@@ -10,17 +13,29 @@
 
 class Mixer : public Module {
 public:
-    using Module::Module;
+    static constexpr int kMaxChannels = 8;
+
+    explicit Mixer(const char *name, int channels = 2)
+        : Module(name), channels_(channels < 1 ? 1 : (channels > kMaxChannels ? kMaxChannels : channels)) {}
 
     const ParamDesc *Params(size_t &count) const override;
     void Init(float sampleRate) override;
     void Update(const float *params, const Context &ctx) override;
 
-    // out may be a or b.
-    void Process(const float *a, const float *b, float *out, size_t frames);
+    int Channels() const { return channels_; }
+
+    // in[c] for each channel (nullptr: nothing on that input). out may be one of the inputs.
+    void Process(const float *const *in, float *out, size_t frames);
+    // Two channels, A and B. out may be a or b.
+    void Process(const float *a, const float *b, float *out, size_t frames)
+    {
+        const float *in[] = {a, b};
+        Process(in, out, frames);
+    }
 
 private:
-    float targetA_ = 1.0f, targetB_ = 1.0f;  // Linear gains wanted
-    float gainA_ = 1.0f, gainB_ = 1.0f;      // Linear gains at the end of the last block
-    bool  primed_ = false;                   // First Update jumps straight to the targets
+    int   channels_;
+    float target_[kMaxChannels] = {};  // Linear gains wanted
+    float gain_[kMaxChannels] = {};    // Linear gains at the end of the last block
+    bool  primed_ = false;             // First Update jumps straight to the targets
 };

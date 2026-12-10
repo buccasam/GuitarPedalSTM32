@@ -2,10 +2,10 @@
 // The level comes from the shared Detector (lib/mod/Detector).
 //
 // It fires when the level rises through `level`, and fires again only after the level has fallen `rearm` dB below
-// it. Then, from wherever the output is: rise to `peak` in `attack` ms, move in a straight line to `holdend` over
-// `hold` ms (in gate mode it stays at `peak` while the level stays above the re-arm line, then makes that move),
-// then fall from `holdend` to 0 in `release` ms. Attack and release each have a curve: linear, fast (quick
-// start, slow finish), slow (the opposite), s-curve.
+// it. Then, from wherever the output is: rise to `peak` in `attack` ms, move to `holdend` over `hold` ms (in gate
+// mode it stays at `peak` while the level stays above the re-arm line, then makes that move), then fall from
+// `holdend` to 0 in `release` ms. Attack, hold and release each have a curve: linear, fast (quick start, slow
+// finish), slow (the opposite), s-curve.
 //
 // Parameters (env1.level, ...):
 //   on      off, on    off: ignores the input and outputs 0, so what it's routed to rests at that end
@@ -14,7 +14,8 @@
 //   mode    shot, gate
 //   retrig  always: a new trigger restarts the envelope from where it is; when-idle: triggers that come before
 //           it has finished its release are ignored (and used up: a note still sounding when it ends doesn't fire it)
-//   attack, hold, release (ms); acurve, rcurve; peak, holdend (0..1)
+//   attack, hold, release (ms); acurve, hcurve, rcurve (hcurve linear: the hold moves in a straight line);
+//   peak, holdend (0..1)
 //
 // Output 0..1. Route it like an LFO: "route env1 lpf.freq range 300 3000" (swap the ends to invert it).
 // Per sample it only compares and counts (about 10 cycles); its curve is worked out once per block.
@@ -55,7 +56,7 @@ private:
     // Settings, as powers and samples
     float levelPow_ = 0.0f, rearmPow_ = 0.0f;
     float attack_ = 0.0f, hold_ = 0.0f, release_ = 0.0f, peak_ = 1.0f, holdEnd_ = 1.0f;
-    int   aCurve_ = 0, rCurve_ = 0;
+    int   aCurve_ = 0, hCurve_ = 0, rCurve_ = 0;
     bool  gate_ = false;
     bool  whenIdle_ = false;  // retrig = when-idle
 

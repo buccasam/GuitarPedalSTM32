@@ -15,9 +15,9 @@
     <button class="tab" data-tab="env">Envelope</button>
     <button class="tab" data-tab="render">Render</button>
   </nav>
+  <label class="chain-pick" title="The chain every tab works on. With the virtual pedal it restarts on the new chain; a connected pedal runs the chain flashed on it">Chain <select id="chain"></select></label>
+  <label class="chain-pick" title="The envelope file in use (app/envelopes/&lt;name&gt;.cpp): picking one puts its detector and envelope settings in place now. Save them from the Envelope tab">Envelope <select id="envfile"></select></label>
   <div class="status">
-    <span id="status-chain" title="Chain the pedal (or the offline model) is running"></span>
-    <span id="status-bpm"></span>
     <span id="status-audio"></span>
     <span class="listen" title="Hear the Play tab's chain and settings on this computer, live: the pedal's code runs on the PC (input: Render tab)">
       <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
@@ -30,11 +30,10 @@
 
 <div id="vp-dialog" hidden><div class="modal-box vp-box">
   <h2>Virtual pedal</h2>
-  <p class="hint">The pedal's own firmware (this chain, its envelope file, the app that reads the knobs and
+  <p class="hint">The pedal's own firmware (the chain picked in the top bar, its envelope file, the app that reads the knobs and
     switches) runs on this computer, with your audio interface in place of the pedal's codec. Plug the guitar into
     the interface and play: the Play tab's knobs, toggles and footswitches act exactly as the pedal's.</p>
   <div class="vp-grid">
-    <label>Chain</label><select id="vp-chain"></select>
     <label title="ASIO is the interface's own low-latency driver: use it when there is one. Windows audio (WASAPI) can be far slower through some drivers: ~200 ms on a Scarlett Solo">Driver</label><select id="vp-driver"></select>
     <label class="vp-wasapi">Input</label><select id="vp-in" class="vp-wasapi"></select>
     <label>Guitar on channel</label><input id="vp-channel" type="number" min="1" max="16" value="1">
@@ -47,69 +46,66 @@
 </div></div>
 
 <main>
-  <!-- ===== Play: the pedal, its parameters, routes and presets ===== -->
+  <!-- ===== Play: the pedal, presets, tap tempo and the parameters ===== -->
   <section id="tab-play" class="tab-page active">
-    <div class="col pedal-col">
-      <div id="pedal"></div>
+    <div class="pedal-col">
+      <div class="pedal-row">
+        <label class="exp-slider" title="Expression pedal: heel at the bottom, toe at the top">
+          <input id="exp" type="range" min="0" max="1" step="0.001" value="0">
+          <span>EXP</span>
+          <span id="exp-value" class="hint">0%</span>
+        </label>
+        <div id="pedal"></div>
+      </div>
+      <div class="pedal-setup">
+        <label title="Momentary: on while held. Latch: each press flips it">FS1 <select id="mode-fs1"><option>momentary</option><option>latch</option></select></label>
+        <label title="Momentary: on while held. Latch: each press flips it">FS2 <select id="mode-fs2"><option>momentary</option><option>latch</option></select></label>
+        <label title="Expression pedal calibration: the raw readings at heel and toe">EXP
+          <input id="exp-heel" type="number" step="0.01" min="0" max="1"> ..
+          <input id="exp-toe" type="number" step="0.01" min="0" max="1"></label>
+        <button id="route-unknobs" title="Remove every knob route: while the knobs aren't fitted, their inputs float and would keep taking over">Unroute knobs</button>
+      </div>
       <p class="hint" id="pedal-hint">Drag a knob up/down (shift = fine, double-click = default). Click a toggle to move it,
         hold a footswitch to press it.</p>
     </div>
 
-    <div class="col params-col">
-      <div class="panel-head">
-        <h2>Parameters</h2>
-        <label class="offline-only">Chain <select id="offline-chain"></select></label>
-      </div>
-      <div id="params"></div>
-    </div>
-
-    <div class="col side-col">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Tap tempo</h2>
-          <span class="beat" id="beat" title="The beat"></span>
-        </div>
-        <div class="row-controls">
-          <label>BPM <input id="bpm" type="number" step="0.1" min="20" max="300"></label>
-          <button id="tap" title="Click in time (or press T) to set the tempo">Tap</button>
-          <label title="The switch that taps the tempo on the pedal">Tapped by <select id="tap-src"></select></label>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Routes</h2>
-          <span>
-            <button id="route-add" title="Add a route">+ Route</button>
-            <button id="route-unknobs" title="Remove every knob route (useful while the knobs aren't fitted)">Unroute knobs</button>
-          </span>
-        </div>
-        <table id="routes"></table>
-        <div class="row-controls">
-          <label>FS1 <select id="mode-fs1"><option>momentary</option><option>latch</option></select></label>
-          <label>FS2 <select id="mode-fs2"><option>momentary</option><option>latch</option></select></label>
-          <label title="Expression pedal calibration: raw readings at heel and toe">EXP
-            <input id="exp-heel" type="number" step="0.01" min="0" max="1"> ..
-            <input id="exp-toe" type="number" step="0.01" min="0" max="1"></label>
-        </div>
-      </div>
-
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Presets</h2>
-          <span>
-            <button id="preset-save">Save current</button>
-            <button id="preset-import">Import</button>
+    <div class="play-main">
+      <div class="play-top">
+        <div class="panel presets-panel">
+          <div class="panel-head"><h2>Presets</h2><span id="preset-count" class="hint"></span></div>
+          <div class="row-controls">
+            <select id="preset-select" title="This chain's presets"></select>
+            <button id="preset-load" class="primary">Load</button>
+            <button id="preset-save" title="Save the current settings over the selected preset">Save</button>
+            <button id="preset-saveas">Save as…</button>
+          </div>
+          <div class="row-controls small">
+            <button id="preset-edit" title="Show / edit the preset's commands">✎ Edit</button>
+            <button id="preset-download" title="Download as .txt">↓ Download</button>
+            <button id="preset-import" title="Add presets from .txt files">Import…</button>
+            <button id="preset-delete">✕ Delete</button>
             <input id="preset-file" type="file" accept=".txt" hidden multiple>
-          </span>
+          </div>
         </div>
-        <ul id="presets"></ul>
+        <div class="panel tap-panel">
+          <div class="panel-head">
+            <h2>Tap tempo</h2>
+            <span class="beat" id="beat" title="The beat"></span>
+          </div>
+          <div class="row-controls">
+            <label>BPM <input id="bpm" type="number" step="0.1" min="20" max="300"></label>
+            <button id="tap" title="Click in time (or press T) to set the tempo">Tap</button>
+            <label title="The switch that taps the tempo on the pedal">Tapped by <select id="tap-src"></select></label>
+          </div>
+        </div>
       </div>
 
-      <div class="panel console-panel">
-        <div class="panel-head"><h2>Console</h2><label><input id="console-watch" type="checkbox"> show @ lines</label></div>
-        <pre id="console"></pre>
-        <input id="console-input" placeholder="command, e.g. help  (↑ for history)" autocomplete="off" spellcheck="false">
+      <div class="panel params-panel">
+        <div class="panel-head">
+          <h2>Parameters</h2>
+          <span class="hint">⇢ on a parameter: drive it from an LFO, an envelope or a pedal control</span>
+        </div>
+        <div id="params"></div>
       </div>
     </div>
   </section>
@@ -117,7 +113,6 @@
   <!-- ===== Chain editor ===== -->
   <section id="tab-chain" class="tab-page">
     <div class="chain-toolbar">
-      <label>Open <select id="chain-open"></select></label>
       <button id="chain-new">New</button>
       <label>Name <input id="chain-name" size="14" spellcheck="false"></label>
       <label title="The envelope file (calibration and shape) the chain starts with: app/envelopes/&lt;name&gt;.cpp, made in the Envelope tab">Envelope <select id="chain-envelope"></select></label>
@@ -165,10 +160,8 @@
     <div class="col env-edit-col">
       <div class="panel">
         <div class="panel-head">
-          <h2>Envelope file</h2>
-          <span><select id="envfile" title="app/envelopes/&lt;name&gt;.cpp"></select>
-            <button id="envfile-load" title="Use this file's settings now">Load</button>
-            <button id="envfile-save" title="Write the settings below into this file">Save</button>
+          <h2>Envelope file: <span id="envfile-name"></span></h2>
+          <span><button id="envfile-save" title="Write the settings below into this file">Save</button>
             <button id="envfile-saveas">Save as…</button></span>
         </div>
         <p class="hint" id="envfile-info"></p>
@@ -178,16 +171,6 @@
         <div id="env-global"></div>
       </div>
       <div id="env-layers"></div>
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Routes from the envelopes</h2>
-          <span><select id="env-src"><option>env1</option><option>env2</option></select> →
-            <select id="env-dest"></select> <button id="env-route-add">+ Route</button></span>
-        </div>
-        <div id="env-routes"></div>
-        <p class="hint">The envelope at 0 puts a parameter at its first value, at its peak towards the second. ⇄
-          swaps them (inverts the sweep); dragging a slider's handles past each other does the same.</p>
-      </div>
     </div>
   </section>
 
@@ -247,6 +230,7 @@
   </section>
 </main>
 
+<div id="toasts"></div>
 <div id="modal" hidden><div class="modal-box"><button id="modal-close">Close</button><pre id="modal-text"></pre></div></div>
 
 <script type="module" src="js/main.js"></script>

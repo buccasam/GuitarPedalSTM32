@@ -4,13 +4,14 @@
 //   type  'input' | 'output' | 'effect' | 'source' | 'mixer' | 'multiply'
 //   cls   C++ class for effect/source/mixer nodes ("Tremolo"), with its header in the module catalogue
 //   name  instance name: the parameters' prefix ("trem" -> trem.rate)
-//   wire  from node `from`'s output to input `port` (0, or 0/1 for mixer and multiply) of node `to`.
-//         An output may feed several inputs (that's a split).
+//   wire  from node `from`'s output to input `port` (0; 0/1 for multiply; 0..7 for a mixer, channels A-H) of
+//         node `to`. An output may feed several inputs (that's a split). A mixer needs only the inputs it uses:
+//         it gets as many channels as its last wired input.
 //   envelope  the envelope file the chain starts with (app/envelopes/<envelope>.cpp), default 'default'
 //
 // The file starts with the graph as JSON on one line ("// graph: {...}"), so the editor can open it again.
 
-export const INPUTS = { input: 0, output: 1, effect: 1, source: 0, mixer: 2, multiply: 2 };
+export const INPUTS = { input: 0, output: 1, effect: 1, source: 0, mixer: 8, multiply: 2 };
 export const HAS_OUTPUT = (type) => type !== 'output';
 const RESERVED = new Set(['led', 'tempo', 'buf', 'frames', 'in', 'out', 'route', 'set']);
 const CPP_WORDS = new Set(['and', 'auto', 'bool', 'break', 'case', 'char', 'class', 'const', 'default', 'delete', 'do',
@@ -37,9 +38,10 @@ export function check(graph, modules) {
   }
 
   for (const n of graph.nodes) {
+    if (n.type === 'mixer' && !graph.wires.some((w) => w.to === n.id)) problems.push(`${label(n)}: no input is connected`);
     for (let port = 0; port < INPUTS[n.type]; port++) {
       const count = graph.wires.filter((w) => w.to === n.id && w.port === port).length;
-      if (count === 0) problems.push(`${label(n)}: input ${portName(n, port)} isn't connected`);
+      if (count === 0 && n.type !== 'mixer') problems.push(`${label(n)}: input ${portName(n, port)} isn't connected`);
       if (count > 1) problems.push(`${label(n)}: input ${portName(n, port)} has ${count} wires`);
     }
   }
@@ -58,7 +60,12 @@ export function label(n) {
 }
 
 export function portName(n, port) {
-  return INPUTS[n.type] === 2 ? (port === 0 ? 'A' : 'B') : '';
+  return INPUTS[n.type] > 1 ? 'ABCDEFGH'[port] : '';
+}
+
+// A mixer's channels: up to its last wired input
+export function mixerChannels(graph, n) {
+  return Math.max(1, ...graph.wires.filter((w) => w.to === n.id).map((w) => w.port + 1));
 }
 
 // Nodes that feed the output, in processing order; null if there's a loop
@@ -90,7 +97,7 @@ export function generate(name, graph, modules) {
   const nodes = order(graph);
   const used = graph.nodes.filter((n) => !nodes.includes(n));
   const fanout = (id) => graph.wires.filter((w) => w.from === id).length;
-  const inputOf = (n, port) => graph.wires.find((w) => w.to === n.id && w.port === port).from;
+  const inputOf = (n, port) => graph.wires.find((w) => w.to === n.id && w.port === port)?.from;
   const cls = new Map(modules.map((m) => [m.cls, m]));
   const instances = nodes.filter((n) => ['effect', 'source', 'mixer'].includes(n.type));
 
@@ -114,6 +121,18 @@ export function generate(name, graph, modules) {
       body.push(`${n.name}.Process(${b}, frames);`);
       continue;
     }
+    if (n.type === 'mixer') {
+      // In place on the first wired input's buffer when nothing else reads it
+      const ins = Array.from({ length: mixerChannels(graph, n) }, (_, port) => inputOf(n, port));
+      const a = ins.find(Boolean);
+      const inPlace = fanout(a) === 1 && ins.filter((x) => x === a).length === 1;
+      const target = inPlace ? bufOf.get(a) : newBuf();
+      bufOf.set(n.id, target);
+      const bufs = ins.map((x) => (x ? bufOf.get(x) : 'nullptr'));
+      if (bufs.length === 2 && !bufs.includes('nullptr')) body.push(`${n.name}.Process(${bufs[0]}, ${bufs[1]}, ${target}, frames);`);
+      else body.push(`{ const float *in[] = {${bufs.join(', ')}}; ${n.name}.Process(in, ${target}, frames); }`);
+      continue;
+    }
     const a = inputOf(n, 0);
     const inPlace = fanout(a) === 1 && !(INPUTS[n.type] === 2 && inputOf(n, 1) === a);
     let target = bufOf.get(a);
@@ -123,14 +142,13 @@ export function generate(name, graph, modules) {
     }
     bufOf.set(n.id, target);
     if (n.type === 'effect') body.push(`${n.name}.Run(${target}, frames);`);
-    if (n.type === 'mixer') body.push(`${n.name}.Process(${bufOf.get(a)}, ${bufOf.get(inputOf(n, 1))}, ${target}, frames);`);
     if (n.type === 'multiply') body.push(`Multiply(${bufOf.get(a)}, ${bufOf.get(inputOf(n, 1))}, ${target}, frames);`);
   }
 
   // A readable summary of the wiring for the file's header
   const summary = nodes.filter((n) => n.type !== 'input').map((n) => {
     const ins = graph.wires.filter((w) => w.to === n.id).sort((a, b) => a.port - b.port)
-      .map((w) => label(graph.nodes.find((x) => x.id === w.from)));
+      .map((w) => (n.type === 'mixer' ? `${portName(n, w.port)}: ` : '') + label(graph.nodes.find((x) => x.id === w.from)));
     const what = n.cls ? ` (${n.cls})` : '';
     return `//   ${label(n)}${what} <- ${ins.join(', ') || '-'}`;
   });
@@ -162,7 +180,8 @@ export function generate(name, graph, modules) {
     '    nullptr,',
     '};',
     '',
-    ...instances.map((n) => `static ${n.cls.padEnd(width)} ${n.name}(${cString(n.name)});`),
+    ...instances.map((n) => `static ${n.cls.padEnd(width)} ${n.name}(${cString(n.name)}`
+      + (n.type === 'mixer' && mixerChannels(graph, n) !== 2 ? `, ${mixerChannels(graph, n)}` : '') + ');'),
     '',
     instances.length
       ? `static Module *const kModules[] = {${instances.map((n) => '&' + n.name).join(', ')}};`
