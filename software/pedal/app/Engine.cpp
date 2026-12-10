@@ -43,10 +43,13 @@ Detector      detector("detect");
 Envelope      envelopes[] = {Envelope("env1"), Envelope("env2")};
 float         engineSampleRate = 48000.0f;
 float         offsets[ParamRegistry::kMaxParams];
+size_t        dropped = 0;  // Modules that didn't fit in the registry
 
 }  // namespace
 
 namespace Engine {
+
+size_t DroppedModules() { return dropped; }
 
 void Init(float sampleRate, float bpm)
 {
@@ -55,13 +58,12 @@ void Init(float sampleRate, float bpm)
 
     size_t count;
     Module *const *modules = Chain_Modules(count);
-    for (size_t i = 0; i < count; i++) {
-        registry.Add(*modules[i]);
-    }
-    registry.Add(leds);
-    for (Lfo &lfo : lfos) registry.Add(lfo);
-    registry.Add(detector);
-    for (Envelope &env : envelopes) registry.Add(env);
+    auto add = [](Module &m) { if (!registry.Add(m)) dropped++; };
+    for (size_t i = 0; i < count; i++) add(*modules[i]);
+    add(leds);
+    for (Lfo &lfo : lfos) add(lfo);
+    add(detector);
+    for (Envelope &env : envelopes) add(env);
     registry.InitAll(sampleRate);
     matrix.Init(&registry);
 

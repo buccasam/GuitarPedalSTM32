@@ -231,6 +231,17 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
     return 0;
 }
 
+// Engine::Init, and a warning when the chain has more modules than the registry holds (the last ones, the
+// envelopes first, would be missing)
+void InitEngine(float sampleRate, float bpm)
+{
+    Engine::Init(sampleRate, bpm);
+    if (Engine::DroppedModules()) {
+        fprintf(stderr, "warning: %zu modules left out: the chain has too many modules or parameters\n",
+                Engine::DroppedModules());
+    }
+}
+
 int main(int argc, char **argv)
 {
     std::vector<Event> initial, timed;
@@ -268,13 +279,13 @@ int main(int argc, char **argv)
     }
 
     if (list) {
-        Engine::Init(48000.0f, bpm);
+        InitEngine(48000.0f, bpm);
         List();
         return 0;
     }
     if (files.empty() && !initial.empty()) {
         // No audio: just run the commands and print what they print ("--cmd list --cmd dump")
-        Engine::Init(48000.0f, bpm);
+        InitEngine(48000.0f, bpm);
         for (const Event &ev : initial) {
             if (!Apply(ev)) return 1;
         }
@@ -299,7 +310,7 @@ int main(int argc, char **argv)
         return 1;
     }
 
-    Engine::Init(audio.sampleRate, bpm);
+    InitEngine(audio.sampleRate, bpm);
     if (liveMode) return Live(audio, initial);
     for (const Event &ev : initial) {
         if (!Apply(ev)) return 1;

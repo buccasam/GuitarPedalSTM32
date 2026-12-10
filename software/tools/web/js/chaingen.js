@@ -48,6 +48,9 @@ export function check(graph, modules) {
   for (const w of graph.wires) {
     if (!byId.has(w.from) || !byId.has(w.to)) problems.push('a wire ends nowhere');
   }
+  // The pedal's registry holds 32 modules, 8 of them its own (LEDs, LFOs, detector, envelopes)
+  const modulesUsed = graph.nodes.filter((n) => ['effect', 'source', 'mixer'].includes(n.type)).length;
+  if (modulesUsed > 24) problems.push(`${modulesUsed} modules: a chain can have up to 24`);
   if (!problems.length && order(graph) === null) problems.push('the wiring has a loop');
   return problems;
 }

@@ -19,6 +19,9 @@ namespace Engine {
 // runs the common setup (FS2 taps the tempo, LED1 follows FS1) and the chain's own setup commands.
 void Init(float sampleRate, float bpm);
 
+// Modules Init couldn't register (the registry was full): 0 when the chain fits
+size_t DroppedModules();
+
 // Main loop: applies knob/switch routes and fires triggers (see ModMatrix::ControlUpdate).
 void ControlUpdate(ModMatrix::TriggerHandler onTapTempo);
 

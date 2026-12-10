@@ -144,6 +144,10 @@ void App_Init()
     tog2.Init(ToggleId::Tog2);
 
     Console_Printf("\n\n=== GuitarPedalSTM32, chain '%s' ===\n", kChainName);
+    if (Engine::DroppedModules()) {
+        Console_Printf("err %u modules left out: the chain has too many modules or parameters\n",
+                       (unsigned) Engine::DroppedModules());
+    }
     Console_Write("Commands: list, get, set, route, routes, sources, status, cpu, help\n");
     Remote_PrintStatus();
 }
