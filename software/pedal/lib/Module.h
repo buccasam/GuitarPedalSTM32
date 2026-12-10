@@ -73,6 +73,7 @@ protected:
 private:
     float target_ = 1.0f;  // Wet amount wanted: mix, or 0 when off
     float wet_ = 1.0f;     // Wet amount at the end of the last block
+    bool  primed_ = false; // The first update starts at the target, so an effect that starts off never fades out
 };
 
 class Source : public Module {

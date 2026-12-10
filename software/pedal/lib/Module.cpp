@@ -24,6 +24,10 @@ void Effect::UpdateCommon(const float *params)
 {
     bool on = params[0] >= 0.5f;
     target_ = on ? params[1] : 0.0f;
+    if (!primed_) {
+        wet_ = target_;
+        primed_ = true;
+    }
 }
 
 void Effect::Run(float *buf, size_t frames)
