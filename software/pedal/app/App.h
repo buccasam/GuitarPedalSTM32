@@ -8,3 +8,7 @@
 
 void App_Init();
 void App_Loop();  // One pass of the main loop; main() calls it forever
+
+// Audio CPU load in percent of the time available per block: average since the last call, and the
+// highest single block since the last call. Each call starts a new measurement.
+void App_CpuLoad(float *average, float *peak);

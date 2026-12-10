@@ -350,10 +350,10 @@ Each step leaves the pedal working.
 
 | # | Step | Done when |
 |---|---|---|
-| 1 | Split `main.cpp` into `platform/` and `app/`, no change in behaviour | Flinch plays exactly as before; `Core/main.cpp` only calls `App_Init`/`App_Loop` |
-| 2 | `lib/tempo`: TapTempo, TempoClock | Flinch takes its BPM from `TempoClock` |
-| 3 | `Module`/`Effect` + `ParamRegistry`; port Flinch; `list/get/set/bpm` commands | Flinch is `effects/flinch/`, declares its params; chain file `flinch.cpp` |
-| 3b | Blocks + Mixer, PC render tool (from step 9), first effects: SoftClip, Tremolo, Oscillator, Lpf/Hpf/Bpf | Each effect rendered to a WAV on the PC; filter responses plotted |
+| 1 ✅ | Split `main.cpp` into `platform/` and `app/`, no change in behaviour | Flinch plays exactly as before; `Core/main.cpp` only calls `App_Init`/`App_Loop` |
+| 2 ✅ | `lib/tempo`: TapTempo, TempoClock | Flinch takes its BPM from `TempoClock` |
+| 3 ✅ | `Module`/`Effect` + `ParamRegistry`; port Flinch; `list/get/set/bpm` commands | Flinch is `effects/flinch/`, declares its params; chain file `flinch.cpp` |
+| 3b ✅ | Blocks + Mixer, PC render tool (from step 9), first effects: SoftClip, Tremolo, Oscillator, Lpf/Hpf/Bpf | Each effect rendered to a WAV on the PC; filter responses plotted |
 | 4 | `ModMatrix` with knob, EXP, footswitch, toggle sources, plus default routes | Same behaviour as today, but driven by the table |
 | 5 | Remote: `route/routes/watch` (`list/get/set` came in step 3) | Every command works from a serial terminal |
 | 6 | `tools/web`: connect, sliders, routing table, live view | Reassign a knob from the browser |

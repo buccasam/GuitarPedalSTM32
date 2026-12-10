@@ -17,6 +17,7 @@ int32_t adcBuf[kDmaWords] __attribute__((section(".audiobuffer")));
 int32_t dacBuf[kDmaWords] __attribute__((section(".audiobuffer")));
 
 AudioCallback audioCallback = nullptr;
+uint32_t      savedPrimask = 0;
 
 // Converts one half of the DMA buffers: 24-bit samples in, floats to the callback, 24-bit samples out
 void ProcessHalf(size_t offset)
@@ -67,6 +68,18 @@ bool AudioIO_Start(AudioCallback callback)
     HAL_SAI_Transmit_DMA(&hsai_BlockA1, (uint8_t *) dacBuf, kDmaWords);
     HAL_SAI_Receive_DMA(&hsai_BlockB1, (uint8_t *) adcBuf, kDmaWords);
     return codecOk;
+}
+
+void AudioIO_Lock()
+{
+    uint32_t primask = __get_PRIMASK();
+    __disable_irq();
+    savedPrimask = primask;
+}
+
+void AudioIO_Unlock()
+{
+    __set_PRIMASK(savedPrimask);
 }
 
 // HAL calls these from the SAI receive DMA interrupt

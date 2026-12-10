@@ -4,6 +4,7 @@
 #include <cstring>
 #include <strings.h>
 
+#include "app/App.h"
 #include "app/Chain.h"
 #include "app/Engine.h"
 #include "lib/params/ParamText.h"
@@ -132,8 +133,15 @@ void Remote_HandleLine(const char *line)
         ok = Set("flinch.duty", words[1]);
     } else if (n == 1 && IsNumber(cmd)) {
         ok = Set("flinch.duty", cmd);
+    } else if (strcasecmp(cmd, "cpu") == 0) {
+        float average, peak;
+        App_CpuLoad(&average, &peak);
+        char a[16], p[16];
+        FormatValue(average, a, sizeof(a));
+        FormatValue(peak, p, sizeof(p));
+        Console_Printf("cpu average %s%% peak %s%% (since the last 'cpu')\n", a, p);
     } else if (strcasecmp(cmd, "help") == 0) {
-        Console_Write("list | get <id> | set <id> <value> | bpm <value> | status | duty <n>\n");
+        Console_Write("list | get <id> | set <id> <value> | bpm <value> | status | cpu | duty <n>\n");
     } else {
         Console_Printf("err unknown command '%s'. Try: help\n", line);
         ok = false;

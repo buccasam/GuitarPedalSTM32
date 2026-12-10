@@ -119,14 +119,10 @@ the roadmap; this is where things are today.
 | Folder | What | Rule |
 |--------|------|------|
 | [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
-| [`app/`](software/pedal/app/) | `App.cpp` connects the hardware to the effect; the effect itself (`Flinch`) and `TapTempo` live here until roadmap steps 2-3 | `Flinch` and `TapTempo` must compile without STM32 headers |
+| [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
+| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Oscillator, filters | No hardware: builds on a PC |
+| [`app/`](software/pedal/app/) | `chains/` (one file per build), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
 | `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
-
-| What | Where |
-|------|-------|
-| Audio processing | `ProcessAudio()` in `app/App.cpp`, called every 12 frames from the audio interrupt with mono floats in -1..1 |
-| One-time set-up, defaults | `App_Init()` |
-| Footswitches, console commands | `App_Loop()` |
 
 ### Controls
 
@@ -180,10 +176,29 @@ cd software/tools/render
 first channel used) or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `gen:noise`, `gen:impulse`. See the top of
 [render.cpp](software/tools/render/render.cpp) for all options.
 
+### Chains
+
+Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one build. Pick it with `make CHAIN=<name>`
+(default `flinch`), e.g. `make flash CHAIN=playground`.
+
+| Chain | What | FS1 |
+|-------|------|-----|
+| `flinch` | Flinch stutter | Hold = stutter |
+| `softclip` | SoftClip | Hold = on |
+| `tremolo` | Tremolo | Hold = on |
+| `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | - |
+| `filters` | HPF -> BPF -> LPF | - |
+| `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | - |
+
+FS2 always taps the tempo. Over the UART console: `list` shows the chain's parameters, `set <id> <value>` changes one, and
+`cpu` shows the audio load. With everything in `playground` on at 48 dB/oct, the load is about 19 % of the budget.
+
 ### Starting a new effect
 
-Until the `Effect` interface exists (roadmap step 3), an effect is a pair of files in `app/` like `Flinch.h/.cpp`,
-called from `ProcessAudio()`. Make the change on a short-lived branch from `main`:
+An effect is a class deriving from `Effect` ([lib/Module.h](software/pedal/lib/Module.h)) in its own folder under
+`software/pedal/effects/`: declare its parameters as a `ParamDesc` array, read them in `Update()`, and process audio in
+`Process()`. [Tremolo](software/pedal/effects/tremolo/) is a short example to copy. Then add a chain file that uses it,
+and try it with the render tool before flashing. Make the change on a short-lived branch from `main`:
 
 ```bash
 git switch main && git switch -c fx/my-effect

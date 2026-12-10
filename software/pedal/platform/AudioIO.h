@@ -18,3 +18,8 @@ using AudioCallback = void (*)(const float *in, float *out, size_t frames);
 // Starts the SAI clocks, sets up the codec over I2C and starts audio DMA.
 // The callback runs for every block from then on. Returns false if the codec didn't respond.
 bool AudioIO_Start(AudioCallback callback);
+
+// Keeps the audio callback from running while the main loop reads values it writes. Turns all
+// interrupts off, so keep the section to a few lines.
+void AudioIO_Lock();
+void AudioIO_Unlock();

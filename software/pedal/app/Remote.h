@@ -5,6 +5,7 @@
 //   set <id> <value>      value is a number, or a label for choices ("set flinch.div 1/8")
 //   bpm <value>           set the tempo
 //   status                tempo and every parameter's value
+//   cpu                   audio CPU load (average and peak) since the last `cpu`
 //   duty <n>, or just <n> shortcut for "set flinch.duty <n>"
 //   help
 //
