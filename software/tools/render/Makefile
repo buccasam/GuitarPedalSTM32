@@ -5,19 +5,31 @@ CHAIN   ?= flinch
 PEDAL   := ../../pedal
 DAISYSP := ../../deps/DaisySP/Source
 BUILD   := build
+ifeq ($(OS),Windows_NT)
+# Recipes and $(shell find ...) need a POSIX shell: use Git for Windows' sh, as the firmware Makefile does
+GIT_USR_BIN ?= C:/Program Files/Git/usr/bin
+export PATH := $(GIT_USR_BIN);$(PATH)
+SHELL := sh.exe
+EXE   := .exe
+# MinGW g++ adds .exe to what it links
+endif
 
 CXX      ?= g++
 CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
 
+# Every .cpp under a folder. Make's own wildcard, not $(shell find ... -name '*.cpp'): on Windows the quotes can
+# be lost on the way to Git's find, and '*.cpp' then expands to this folder's render.cpp and Wav.cpp
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+
 # Everything except the hardware: lib/, effects/, the engine and one chain
 SRCS := render.cpp Wav.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp $(PEDAL)/app/chains/$(CHAIN).cpp \
-        $(shell find $(PEDAL)/lib $(PEDAL)/effects -name '*.cpp') \
-        $(shell find $(DAISYSP) -name '*.cpp')
+        $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \
+        $(call rwildcard,$(DAISYSP),*.cpp)
 
 obj  = $(patsubst %,$(BUILD)/obj/%.o,$(subst ../,_up/,$(1)))
 OBJS := $(call obj,$(SRCS))
 
-$(BUILD)/render-$(CHAIN): $(OBJS)
+$(BUILD)/render-$(CHAIN)$(EXE): $(OBJS)
 	$(CXX) $(OBJS) -o $@
 
 # DaisySP isn't ours: don't show its warnings

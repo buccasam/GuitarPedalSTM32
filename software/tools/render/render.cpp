@@ -41,6 +41,11 @@
 #include <string>
 #include <vector>
 
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
 #include "Wav.h"
 #include "app/Chain.h"
 #include "app/Commands.h"
@@ -165,6 +170,9 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
     for (const Event &ev : initial) Apply(ev);  // A preset line that fails is reported, not fatal
     const std::vector<float> &in = audio.samples;
     if (in.empty()) return 1;
+#ifdef _WIN32
+    _setmode(_fileno(stdout), _O_BINARY);  // stdout carries raw floats: no \n -> \r\n
+#endif
     printf("live %.0f %zu\n", audio.sampleRate, in.size());
     fflush(stdout);
 

@@ -11,19 +11,54 @@ git clone --recurse-submodules https://github.com/buccasam/GuitarPedalSTM32.git
 git submodule update --init      # pulls DaisySP into software/deps/DaisySP
 ```
 
-Tools:
-- [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) (tested with 13.2). Set `TOOLCHAIN=` on the make command line if it isn't at `/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-`.
-- OpenOCD 0.11+, ST-LINK V3 on the 10-pin JTAG header. The pedal must also be powered from 9 V.
+### Prerequisites
+
+What each part needs:
+
+| Tool | Firmware (`make`, `make flash`) | Render tool | Web app (`serve.py`) |
+|------|:---:|:---:|:---:|
+| Git (+ the DaisySP submodule) | ✓ | ✓ | ✓ |
+| GNU `make` | ✓ | ✓ | ✓ (runs both) |
+| [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 13.2 (`arm-none-eabi-`) | ✓ | | for Build / Flash |
+| OpenOCD 0.11+ and an ST-LINK V3 | flash only | | for Flash |
+| Host C++ compiler with C++20 (`g++` 11+) | | ✓ | offline Play, Render, Listen, Envelope |
+| Python 3.8+ (standard library only) | | | ✓ |
+| Chrome or Edge (Web Serial) | | | to talk to the pedal |
+
+The ST-LINK V3 goes on the 10-pin JTAG header, and the pedal must also be powered from 9 V.
+`make_assets.py` (only when the pedal photo changes) also needs `pip install pillow numpy`.
+
+### Ubuntu
+
+```bash
+sudo apt install git make g++ python3 openocd   # openocd's package includes the ST-LINK udev rules
+sudo usermod -aG dialout $USER                  # serial port access for Web Serial / picocom; log out and back in
+```
+- Arm GNU Toolchain 13.2: download `arm-gnu-toolchain-13.2.rel1-x86_64-arm-none-eabi.tar.xz` and unpack it in `/opt`
+  (`sudo tar -xJf <file> -C /opt`). The Makefile and `.vscode` configs expect
+  `/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi`; otherwise set `TOOLCHAIN=` on the make command line.
+- Browser: Google Chrome (the `.deb`) or Edge. Snap Chromium can't open serial ports without extra `snap connect` steps.
+- The ST-LINK's virtual COM port is `/dev/ttyACM0`.
 
 ### Windows
 
 ```powershell
-winget install ezwinports.make xpack-dev-tools.openocd-xpack   # both are added to the user PATH
+winget install Git.Git ezwinports.make xpack-dev-tools.openocd-xpack   # make and openocd are added to the user PATH
+winget install Python.Python.3.13 BrechtSanders.WinLibs.POSIX.UCRT     # Python, and MinGW-w64 g++ for the render tool
 ```
 - Arm GNU Toolchain 13.2: unzip `arm-gnu-toolchain-13.2.rel1-mingw-w64-i686-arm-none-eabi.zip` to
   `%USERPROFILE%\tools\` and add its `bin` folder to the user PATH. The `.vscode` configs expect it there.
-- [Git for Windows](https://git-scm.com/download/win) at the default location. On Windows the Makefile runs its recipes with
-  Git's `sh.exe`, so `make` works from PowerShell, cmd or Git Bash. Set `GIT_USR_BIN=` if Git is installed elsewhere.
+- Git for Windows at the default location (`C:\Program Files\Git`). The firmware Makefile and `serve.py` (which runs
+  `render.sh`) both use Git's `sh.exe`, so everything works from PowerShell, cmd or Git Bash. Set `GIT_USR_BIN=` if Git
+  is installed elsewhere.
+- Python: the installer adds Python to the user PATH ahead of Windows' Store aliases, so `python` works, but it has no
+  `python3`, which still opens the Microsoft Store. To use the commands in these notes as written, copy `python.exe` to
+  `python3.exe` in the install folder:
+  ```powershell
+  Copy-Item "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" "$env:LOCALAPPDATA\Programs\Python\Python313\python3.exe"
+  ```
+  (or run `python ...` instead, or turn the aliases off in Settings → Apps → Advanced app settings → App execution aliases).
+- Check from a new terminal: `python3 --version`, `g++ --version`, `make --version`, `arm-none-eabi-gcc --version`.
 - The ST-LINK V3 driver installs automatically. Its virtual COM port shows up as `COMx` in Device Manager (instead of `/dev/ttyACM0`).
 - Restart VS Code after installing, so it picks up the new PATH.
 

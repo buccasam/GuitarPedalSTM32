@@ -36,6 +36,13 @@ PEDAL = os.path.join(SOFTWARE, 'pedal')
 CHAINS = os.path.join(PEDAL, 'app', 'chains')
 FIRMWARE = os.path.join(SOFTWARE, 'stm32h7b0vbt6_guitar_pedal')
 RENDER = os.path.join(SOFTWARE, 'tools', 'render', 'render.sh')
+RENDER_CMD = [RENDER]
+if os.name == 'nt':
+    # Windows can't run a .sh: use Git for Windows' sh, with its usr/bin first on PATH so the render Makefile
+    # gets Unix find (as the firmware Makefile does). GIT_USR_BIN overrides where Git is.
+    GIT_USR_BIN = os.environ.get('GIT_USR_BIN', r'C:\Program Files\Git\usr\bin')
+    os.environ['PATH'] = GIT_USR_BIN + os.pathsep + os.environ.get('PATH', '')
+    RENDER_CMD = [os.path.join(GIT_USR_BIN, 'sh.exe'), RENDER]
 CACHE = os.path.join(HERE, 'cache')  # Rendered WAVs, served as /cache/...; safe to delete
 
 GRAPH_MARK = '// graph: '  # First line of a chain made by the chain editor
@@ -59,7 +66,7 @@ def chain_path(name):
 
 
 def read_chain(name):
-    with open(chain_path(name)) as f:
+    with open(chain_path(name), encoding='utf-8') as f:
         source = f.read()
     graph = None
     first = source.split('\n', 1)[0]
@@ -73,13 +80,13 @@ def write_chain(name, source, overwrite):
     if not source.startswith(GRAPH_MARK):
         raise ValueError('only chains made by the chain editor can be written')
     if os.path.exists(path):
-        with open(path) as f:
+        with open(path, encoding='utf-8') as f:
             existing = f.readline()
         if not existing.startswith(GRAPH_MARK):
             raise ValueError("'%s' is a hand-written chain: save under another name" % name)
         if not overwrite:
             raise ValueError("'%s' exists" % name)
-    with open(path, 'w') as f:
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:  # Keep LF on Windows too
         f.write(source)
 
 
@@ -97,7 +104,7 @@ def modules():
                 if not f.endswith('.h'):
                     continue
                 path = os.path.join(dirpath, f)
-                with open(path) as fh:
+                with open(path, encoding='utf-8', errors='replace') as fh:
                     text = fh.read()
                 header = os.path.relpath(path, PEDAL)
                 first = text.split('\n', 1)[0]
@@ -126,7 +133,7 @@ def modules():
 
 def run(cmd, cwd=None, timeout=600):
     start = time.time()
-    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
     return {'ok': p.returncode == 0, 'code': p.returncode, 'out': p.stdout, 'err': p.stderr,
             'seconds': round(time.time() - start, 1)}
 
@@ -150,7 +157,7 @@ def make(chain, target=None):
 def chain_info(chain):
     """The chain's parameters and default state, as the pedal would print for `list` and `dump`."""
     chain_path(chain)
-    return run([RENDER, chain, '--cmd', 'list', '--cmd', 'dump'], timeout=600)
+    return run(RENDER_CMD + [chain, '--cmd', 'list', '--cmd', 'dump'], timeout=600)
 
 
 def resolve_sample(rel):
@@ -193,7 +200,7 @@ def render(req):
     chain_path(chain)
     inp = resolve_input(req.get('input', 'gen:pluck'))
 
-    args = [RENDER, chain]
+    args = RENDER_CMD + [chain]
     for c in req.get('commands', []):
         c = c.strip()
         if c and not c.startswith('#') and not c.startswith('chain '):
@@ -219,7 +226,7 @@ class LiveSession:
 
     def __init__(self, chain, source, commands):
         chain_path(chain)
-        args = [RENDER, chain, '--live']
+        args = RENDER_CMD + [chain, '--live']
         for c in commands:
             c = c.strip()
             if c and not c.startswith('#') and not c.startswith('chain '):
