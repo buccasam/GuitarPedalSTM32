@@ -1,0 +1,245 @@
+// Before/after listening and plots for a render.
+//
+// Both versions play in sync through their own gain, so switching between them is instant and keeps the
+// position: the easiest way to hear what a change does.
+
+export class ABPlayer extends EventTarget {
+  constructor() {
+    super();
+    this.ctx = null;
+    this.buffers = null;  // {dry, wet} AudioBuffers
+    this.which = 'wet';
+    this.playing = false;
+    this.loop = true;
+    this.volume = 0.7;
+    this.offset = 0;      // Seconds into the buffers when stopped
+  }
+
+  async load(dryUrl, wetUrl) {
+    this.stop();
+    this.ctx ??= new AudioContext();
+    const get = async (url) => this.ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
+    const [dry, wet] = await Promise.all([get(dryUrl), get(wetUrl)]);
+    this.buffers = { dry, wet };
+    this.offset = 0;
+    return this.buffers;
+  }
+
+  get duration() { return this.buffers ? this.buffers.wet.duration : 0; }
+
+  get position() {
+    if (!this.playing) return this.offset;
+    const t = this.ctx.currentTime - this.startedAt;
+    return this.loop ? t % this.duration : Math.min(t, this.duration);
+  }
+
+  play(from = this.offset) {
+    if (!this.buffers) return;
+    this.stop(false);
+    this.ctx.resume();
+    this.master = this.ctx.createGain();
+    this.master.gain.value = this.volume;
+    this.master.connect(this.ctx.destination);
+    this.gains = {};
+    this.nodes = [];
+    for (const k of ['dry', 'wet']) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.buffers[k];
+      src.loop = this.loop;
+      const g = this.ctx.createGain();
+      g.gain.value = k === this.which ? 1 : 0;
+      src.connect(g).connect(this.master);
+      src.start(0, from);
+      this.gains[k] = g;
+      this.nodes.push(src);
+    }
+    this.nodes[1].onended = () => { if (this.playing && !this.loop) { this.stop(); this.offset = 0; } };
+    this.startedAt = this.ctx.currentTime - from;
+    this.playing = true;
+    this.dispatchEvent(new Event('state'));
+  }
+
+  stop(notify = true) {
+    if (this.playing) this.offset = this.position;
+    for (const n of this.nodes ?? []) { n.onended = null; try { n.stop(); } catch { /* not started */ } }
+    this.master?.disconnect();
+    this.nodes = [];
+    this.playing = false;
+    if (notify) this.dispatchEvent(new Event('state'));
+  }
+
+  seek(t) {
+    this.offset = Math.max(0, Math.min(t, this.duration - 0.01));
+    if (this.playing) this.play(this.offset);
+  }
+
+  select(which) {
+    this.which = which;
+    if (!this.playing) return;
+    const now = this.ctx.currentTime;
+    for (const k of ['dry', 'wet']) this.gains[k].gain.setTargetAtTime(k === which ? 1 : 0, now, 0.005);
+  }
+
+  setVolume(v) {
+    this.volume = v;
+    if (this.master) this.master.gain.value = v;
+  }
+}
+
+// ---- Measurements ----
+
+export function levels(buf) {
+  const x = buf.getChannelData(0);
+  let peak = 0, sum = 0;
+  for (let i = 0; i < x.length; i++) { const a = Math.abs(x[i]); if (a > peak) peak = a; sum += x[i] * x[i]; }
+  const db = (v) => (v > 0 ? (20 * Math.log10(v)).toFixed(1) : '-inf');
+  return { peak: db(peak), rms: db(Math.sqrt(sum / Math.max(1, x.length))) };
+}
+
+// In-place radix-2 FFT of re/im (length a power of two)
+function fft(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = -2 * Math.PI / len;
+    const wr = Math.cos(ang), wi = Math.sin(ang);
+    for (let i = 0; i < n; i += len) {
+      let cr = 1, ci = 0;
+      for (let k = 0; k < len / 2; k++) {
+        const a = i + k, b = a + len / 2;
+        const tr = re[b] * cr - im[b] * ci, ti = re[b] * ci + im[b] * cr;
+        re[b] = re[a] - tr; im[b] = im[a] - ti;
+        re[a] += tr; im[a] += ti;
+        const nr = cr * wr - ci * wi;
+        ci = cr * wi + ci * wr;
+        cr = nr;
+      }
+    }
+  }
+}
+
+// Average power spectrum in dB (Hann window, 50 % overlap, up to 400 frames)
+export function spectrum(buf, size = 4096) {
+  const x = buf.getChannelData(0);
+  const hop = size / 2;
+  const frames = Math.max(1, Math.floor((x.length - size) / hop) + 1);
+  const step = Math.max(1, Math.floor(frames / 400));
+  const power = new Float64Array(size / 2);
+  const win = new Float32Array(size).map((_, i) => 0.5 - 0.5 * Math.cos(2 * Math.PI * i / (size - 1)));
+  let count = 0;
+  for (let f = 0; f < frames; f += step) {
+    const re = new Float64Array(size), im = new Float64Array(size);
+    for (let i = 0; i < size; i++) re[i] = (x[f * hop + i] ?? 0) * win[i];
+    fft(re, im);
+    for (let k = 0; k < size / 2; k++) power[k] += re[k] * re[k] + im[k] * im[k];
+    count++;
+  }
+  const norm = 4 / (size * size * 0.25);  // Hann coherent gain 0.5: a full-scale sine reads about 0 dB
+  return { db: Array.from(power, (p) => 10 * Math.log10(p / count * norm + 1e-20)), rate: buf.sampleRate, size };
+}
+
+// ---- Plots ----
+
+function setup(canvas) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = canvas.clientWidth, h = canvas.clientHeight || canvas.height;
+  canvas.width = w * dpr;
+  canvas.height = h * dpr;
+  const g = canvas.getContext('2d');
+  g.scale(dpr, dpr);
+  g.clearRect(0, 0, w, h);
+  g.font = '11px system-ui, sans-serif';
+  return { g, w, h };
+}
+
+const COLORS = { dry: 'rgba(154,163,173,0.75)', wet: 'rgba(47,196,178,0.85)', grid: '#262c33', text: '#7c8792' };
+
+export function drawWave(canvas, buffers, position = null) {
+  const { g, w, h } = setup(canvas);
+  if (!buffers) return;
+  const mid = h / 2;
+  g.strokeStyle = COLORS.grid;
+  g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();
+  const dur = buffers.wet.duration;
+  g.fillStyle = COLORS.text;
+  for (let s = 0; s <= dur; s += dur > 20 ? 5 : 1) {
+    const x = s / dur * w;
+    g.fillRect(x, h - 4, 1, 4);
+    g.fillText(`${s}s`, x + 3, h - 4);
+  }
+  // Scale to the louder of the two, so quiet DI recordings fill the view
+  let peak = 1e-6;
+  for (const k of ['dry', 'wet']) for (const v of buffers[k].getChannelData(0)) peak = Math.max(peak, Math.abs(v));
+  const scale = mid * 0.95 / peak;
+  for (const k of ['dry', 'wet']) {
+    const x = buffers[k].getChannelData(0);
+    const per = x.length / w;
+    g.fillStyle = COLORS[k];
+    for (let px = 0; px < w; px++) {
+      let lo = 0, hi = 0;
+      const end = Math.min(x.length, Math.floor((px + 1) * per));
+      for (let i = Math.floor(px * per); i < end; i++) { if (x[i] < lo) lo = x[i]; if (x[i] > hi) hi = x[i]; }
+      g.fillRect(px, mid - hi * scale, 1, Math.max(1, (hi - lo) * scale));
+    }
+  }
+  legend(g, w);
+  if (position !== null) {
+    g.fillStyle = '#fff';
+    g.fillRect(position / dur * w, 0, 1.5, h);
+  }
+}
+
+export function drawSpectrum(canvas, specs) {
+  const { g, w, h } = setup(canvas);
+  if (!specs) return;
+  const f0 = 20, f1 = 20000, top = 0, bottom = -110;
+  const fx = (f) => Math.log(f / f0) / Math.log(f1 / f0) * w;
+  const dy = (db) => (top - db) / (top - bottom) * (h - 14);
+  g.strokeStyle = COLORS.grid;
+  g.fillStyle = COLORS.text;
+  for (const f of [50, 100, 200, 500, 1000, 2000, 5000, 10000]) {
+    g.beginPath(); g.moveTo(fx(f), 0); g.lineTo(fx(f), h - 14); g.stroke();
+    g.fillText(f >= 1000 ? `${f / 1000}k` : `${f}`, fx(f) + 2, h - 3);
+  }
+  for (let db = -20; db > bottom; db -= 20) {
+    g.beginPath(); g.moveTo(0, dy(db)); g.lineTo(w, dy(db)); g.stroke();
+    g.fillText(`${db} dB`, 3, dy(db) - 2);
+  }
+  for (const k of ['dry', 'wet']) {
+    const s = specs[k];
+    g.strokeStyle = COLORS[k];
+    g.lineWidth = 1.5;
+    g.beginPath();
+    let started = false;
+    for (let px = 0; px < w; px += 1) {
+      // Highest bin in this pixel's frequency range, so narrow peaks stay visible
+      const fa = f0 * Math.pow(f1 / f0, px / w), fb = f0 * Math.pow(f1 / f0, (px + 1) / w);
+      const ka = Math.max(1, Math.floor(fa * s.size / s.rate)), kb = Math.max(ka + 1, Math.ceil(fb * s.size / s.rate));
+      let v = -Infinity;
+      if (kb - ka <= 1) {
+        // Narrower than a bin (low frequencies): interpolate, or the curve becomes a staircase
+        const k = fa * s.size / s.rate, k0 = Math.floor(k), t = k - k0;
+        if (k0 + 1 < s.db.length) v = s.db[k0] * (1 - t) + s.db[k0 + 1] * t;
+      } else {
+        for (let k2 = ka; k2 < kb && k2 < s.db.length; k2++) v = Math.max(v, s.db[k2]);
+      }
+      if (!isFinite(v)) continue;
+      const y = Math.min(h - 14, dy(v));
+      if (started) g.lineTo(px, y); else { g.moveTo(px, y); started = true; }
+    }
+    g.stroke();
+  }
+  legend(g, w);
+}
+
+function legend(g, w) {
+  g.fillStyle = COLORS.dry; g.fillRect(w - 128, 8, 10, 10);
+  g.fillStyle = COLORS.text; g.fillText('before', w - 114, 17);
+  g.fillStyle = COLORS.wet; g.fillRect(w - 66, 8, 10, 10);
+  g.fillStyle = COLORS.text; g.fillText('after', w - 52, 17);
+}

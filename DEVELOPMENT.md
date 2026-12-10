@@ -181,6 +181,26 @@ cd software/tools/render
 first channel used) or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `gen:noise`, `gen:impulse`. See the top of
 [render.cpp](software/tools/render/render.cpp) for all options.
 
+### Web app
+
+```bash
+python3 software/tools/web/serve.py            # then open http://localhost:8000 in Chrome or Edge
+python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders (default: ../IDMT-SMT-GUITAR_V2)
+```
+
+- **Play**: "Connect pedal" picks the ST-Link's serial port. Without a pedal the page works offline on the chain
+  chosen at the top of the parameters (same code, run on the PC). Drag knobs, click toggles, hold footswitches;
+  edit routes; save presets (kept in the browser, exportable as `.txt`). "Unroute knobs" helps while the knobs
+  aren't fitted: unconnected ADC inputs float and would keep taking over.
+- **Chain editor**: open a chain (hand-written ones open as a copy), add modules from the left, wire outputs to
+  inputs, name the modules, write the setup commands, then Save / Build / Build + flash. It writes
+  `software/pedal/app/chains/<name>.cpp`.
+- **Render**: pick an input (generator or sample), a chain and its settings, optional timed events
+  (`1.5 set flinch.hold 1`), then Render. Before/After switches instantly while playing (or press `a`); space plays.
+
+The helper only listens on 127.0.0.1. Rendered files go to `software/tools/web/cache/` (ignored by git). If the
+pedal photo changes, run `make_assets.py` (needs Pillow and numpy) to cut the parts out again.
+
 ### Chains
 
 Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one build. Pick it with `make CHAIN=<name>`

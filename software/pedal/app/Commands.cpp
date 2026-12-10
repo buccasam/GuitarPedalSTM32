@@ -102,6 +102,35 @@ void Sources()
     Print("exprange %s %s\n", h, t);
 }
 
+// The whole state as commands that recreate it: a preset. Values first, then the routes, so the routes'
+// knobs wait for soft takeover instead of overwriting the values.
+void Dump()
+{
+    ParamRegistry &reg = Engine::Params();
+    ModMatrix &m = Engine::Matrix();
+    char a[16], b[16];
+    Print("chain %s\n", kChainName);
+    FormatValue(Engine::Tempo().Bpm(), a, sizeof(a));
+    Print("bpm %s\n", a);
+    for (size_t i = 0; i < reg.Count(); i++) {
+        char id[48];
+        reg.FullId((int) i, id, sizeof(id));
+        FormatValue(reg.Get((int) i), a, sizeof(a));
+        Print("set %s %s\n", id, a);
+    }
+    Print("unroute all\n");
+    for (size_t i = 0; i < m.RouteCount(); i++) {
+        PrintRoute(i);  // "route <n> <src> ..." : the index is skipped when read back
+    }
+    Print("mode fs1 %s\n", m.Latch(ModSource::Fs1) ? "latch" : "momentary");
+    Print("mode fs2 %s\n", m.Latch(ModSource::Fs2) ? "latch" : "momentary");
+    float heel, toe;
+    m.ExpRange(&heel, &toe);
+    FormatValue(heel, a, sizeof(a));
+    FormatValue(toe, b, sizeof(b));
+    Print("exprange %s %s\n", a, b);
+}
+
 bool Set(const char *id, const char *text)
 {
     ParamRegistry &reg = Engine::Params();
@@ -191,7 +220,12 @@ bool Commands_Run(const char *line, CommandOutput out)
     } else if (strcasecmp(cmd, "duty") == 0 && n == 2) {
         ok = Set("flinch.duty", w[1]);  // Shortcut from the first Flinch firmware
     } else if (strcasecmp(cmd, "route") == 0 && n >= 3) {
-        ok = AddRoute(w, n);
+        // "route <n> <src> ..." as printed by routes/dump: the index is ignored, routes are added in order
+        if (n >= 4 && w[1][0] >= '0' && w[1][0] <= '9') {
+            ok = AddRoute(w + 1, n - 1);
+        } else {
+            ok = AddRoute(w, n);
+        }
     } else if (strcasecmp(cmd, "unroute") == 0 && n == 2) {
         if (strcasecmp(w[1], "all") == 0) {
             matrix.ClearRoutes();
@@ -223,6 +257,11 @@ bool Commands_Run(const char *line, CommandOutput out)
         matrix.SetSource(s, v);  // Like a hand on the control: knob routes still use soft takeover
     } else if (strcasecmp(cmd, "sources") == 0 && n == 1) {
         Sources();
+    } else if (strcasecmp(cmd, "dump") == 0 && n == 1) {
+        Dump();
+    } else if (strcasecmp(cmd, "chain") == 0 && n == 2) {
+        // A preset's first line: only a check, as the chain is fixed at build time
+        if (strcmp(w[1], kChainName) != 0) return Fail("this pedal runs chain '%s'", kChainName);
     } else if (strcasecmp(cmd, "status") == 0 && n == 1) {
         Commands_PrintTempo(output);
         for (size_t i = 0; i < Engine::Params().Count(); i++) PrintValue((int) i);
@@ -230,7 +269,7 @@ bool Commands_Run(const char *line, CommandOutput out)
     } else if (strcasecmp(cmd, "help") == 0) {
         Print("list | get <id> | set <id> <value> | bpm <v> | route <src> <dest> [amount] [abs|offset|trigger]\n"
               "unroute <n>|all | routes | mode <fs1|fs2> momentary|latch | exprange <heel> <toe>\n"
-              "source <src> <v> | sources | status | cpu\n");
+              "source <src> <v> | sources | dump | status | cpu | watch on|off\n");
     } else {
         return Fail("unknown command '%s'. Try: help", line);
     }

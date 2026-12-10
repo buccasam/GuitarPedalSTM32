@@ -17,6 +17,9 @@
 //                                           pedal the hardware overwrites it on the next reading
 //   sources                                 current value of every source
 //   status                                  tempo, every parameter, the routes
+//   dump                                    the whole state as commands that recreate it (a preset):
+//                                           chain, bpm, set ..., unroute all, route ..., mode ..., exprange
+//   chain <name>                            fails unless this is the chain running (a preset's first line)
 //   help
 //
 // Each command prints its result, then "ok" or "err <reason>". Sources: knob1..6, exp, fs1, fs2, tog1,

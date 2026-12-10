@@ -69,7 +69,9 @@ namespace {
 // A footswitch routed to tempo.tap was pressed
 void OnTapTempo(ModSource src, int /*dest*/)
 {
-    uint32_t edge = (src == ModSource::Fs1) ? fs1.EdgeCycles() : fs2.EdgeCycles();
+    // A press from the hardware is timed from its first edge; one sent over UART ("source fs2 1") from now
+    Footswitch &fs = (src == ModSource::Fs1) ? fs1 : fs2;
+    uint32_t edge = fs.Down() ? fs.EdgeCycles() : Timing_Cycles();
     Engine::Tempo().ResetPhase();  // Each tap is on the beat
     if (tapTempo.Tap(Timing_Millis(), edge)) {
         Engine::Tempo().SetBpm(tapTempo.Bpm());  // Effects pick it up on the next block
@@ -154,6 +156,7 @@ void App_Loop()
         ControlTick(now);
     }
     Relay_Update(now);
+    Remote_Poll(now);
 
     char line[64];
     if (Console_ReadLine(line, sizeof(line))) {

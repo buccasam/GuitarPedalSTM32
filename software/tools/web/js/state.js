@@ -1,0 +1,229 @@
+// What the page knows about the pedal: the chain's parameters, their values, the routes, the sources.
+//
+// Filled from the pedal's own `list` and `dump` (or, with no pedal, from the helper running the same commands
+// on the PC), so it always matches the firmware. With no pedal connected, `apply` runs commands on this
+// model instead, so presets and renders still work offline.
+
+export const SOURCES = ['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'exp', 'fs1', 'fs2', 'tog1', 'tog2',
+  'lfoA', 'lfoB', 'lfoC', 'lfoD'];
+export const MODES = ['abs', 'offset', 'trigger'];
+
+// ---- Parameter curves, as in lib/params/ParamRegistry.cpp ----
+
+export function toPos(p, v) {
+  if (p.max <= p.min) return 0;
+  const c = (x) => Math.min(1, Math.max(0, x));
+  if (p.curve === 'log' && p.min > 0) return c(Math.log(v / p.min) / Math.log(p.max / p.min));
+  return c((v - p.min) / (p.max - p.min));
+}
+
+export function fromPos(p, pos) {
+  pos = Math.min(1, Math.max(0, pos));
+  if (p.curve === 'log' && p.min > 0) return p.min * Math.pow(p.max / p.min, pos);
+  const v = p.min + pos * (p.max - p.min);
+  return p.curve === 'step' ? Math.round(v) : v;
+}
+
+// Up to 3 decimals, like the firmware's FormatValue, but fewer for big numbers
+export function fmt(v) {
+  const a = Math.abs(v);
+  const digits = a >= 1000 ? 0 : a >= 100 ? 1 : a >= 10 ? 2 : 3;
+  return String(Number(v.toFixed(digits)));
+}
+
+export function display(p, v) {
+  if (p.labels) return p.labels[Math.round(v - p.min)] ?? fmt(v);
+  return p.unit ? `${fmt(v)} ${p.unit}` : fmt(v);
+}
+
+// Splits a line into words, keeping "quoted strings" together
+function words(line) {
+  return [...line.matchAll(/"([^"]*)"|(\S+)/g)].map((m) => m[1] ?? m[2]);
+}
+
+export class PedalState extends EventTarget {
+  constructor() {
+    super();
+    this.reset();
+  }
+
+  reset() {
+    this.chain = '';
+    this.params = [];         // {id, module, key, name, min, max, def, unit, curve, labels, value}
+    this.byId = new Map();
+    this.routes = [];         // {src, dest, amount, mode}
+    this.modes = { fs1: 'momentary', fs2: 'momentary' };
+    this.exprange = [0, 1];
+    this.bpm = 120;
+    this.sources = Object.fromEntries(SOURCES.map((s) => [s, s.startsWith('tog') ? 0.5 : 0]));
+    this.leds = [0, 0];
+    this.live = false;        // true: values come from a connected pedal
+  }
+
+  changed(what) { this.dispatchEvent(new CustomEvent('change', { detail: what })); }
+
+  // ---- Loading ----
+
+  // `list` output: "chain <name>" and "param <id> "<name>" <min> <max> <def> "<unit>" <curve> [labels]"
+  loadList(lines) {
+    this.params = [];
+    this.byId = new Map();
+    for (const line of lines) {
+      const w = words(line);
+      if (w[0] === 'chain') this.chain = w[1];
+      if (w[0] !== 'param') continue;
+      const [id, name, min, max, def, unit, curve, ...labels] = w.slice(1);
+      const [module, key] = id.split('.');
+      const p = { id, module, key, name, min: +min, max: +max, def: +def, unit, curve,
+        labels: labels.length ? labels : null, value: +def };
+      this.params.push(p);
+      this.byId.set(id, p);
+    }
+  }
+
+  // `dump` output: the state as commands
+  loadDump(lines) {
+    this.routes = [];
+    for (const line of lines) this.apply(line, { notify: false });
+    this.changed('all');
+  }
+
+  // ---- Commands on the model (offline, and to mirror what was sent to the pedal) ----
+
+  // Returns null when fine, or an error message. Understands the commands presets use.
+  apply(line, { notify = true } = {}) {
+    const w = words(line.trim());
+    if (!w.length || w[0].startsWith('#')) return null;
+    let cmd = w[0].toLowerCase();
+    if (cmd.includes('.') && w.length === 2) { w.unshift('set'); cmd = 'set'; }
+    let what = cmd;
+    switch (cmd) {
+      case 'chain':
+        if (this.chain && w[1] !== this.chain) return `preset is for chain '${w[1]}'`;
+        return null;
+      case 'bpm':
+        this.bpm = +w[1];
+        break;
+      case 'set': {
+        const p = this.byId.get(w[1]);
+        if (!p) return `unknown parameter '${w[1]}'`;
+        const v = this.parseValue(p, w[2]);
+        if (v === null) return `bad value '${w[2]}'`;
+        p.value = v;
+        what = 'param:' + p.id;
+        break;
+      }
+      case 'unroute':
+        if (w[1] === 'all') this.routes = [];
+        else this.routes.splice(+w[1], 1);
+        what = 'routes';
+        break;
+      case 'route': {
+        let a = w.slice(1);
+        if (/^\d+$/.test(a[0]) && a.length >= 3) a = a.slice(1);  // "route <n> ..." from routes/dump
+        const [src, dest] = a;
+        let amount = 1;
+        let mode = dest === 'tempo.tap' ? 'trigger' : src.startsWith('lfo') ? 'offset' : 'abs';
+        let i = 2;
+        if (a[i] !== undefined && !isNaN(+a[i])) amount = +a[i++];
+        if (a[i] !== undefined) mode = a[i];
+        if (!SOURCES.includes(src)) return `unknown source '${src}'`;
+        if (dest !== 'tempo.tap' && !this.byId.has(dest)) return `unknown destination '${dest}'`;
+        this.routes.push({ src, dest, amount, mode });
+        what = 'routes';
+        break;
+      }
+      case 'mode':
+        this.modes[w[1]] = w[2];
+        what = 'routes';
+        break;
+      case 'exprange':
+        this.exprange = [+w[1], +w[2]];
+        what = 'routes';
+        break;
+      default:
+        return null;  // Other commands don't change the model
+    }
+    if (notify) this.changed(what);
+    return null;
+  }
+
+  parseValue(p, text) {
+    if (p.labels) {
+      const i = p.labels.indexOf(text);
+      if (i >= 0) return p.min + i;
+    }
+    const v = parseFloat(text);
+    if (isNaN(v)) return null;
+    return Math.min(p.max, Math.max(p.min, p.curve === 'step' ? Math.round(v) : v));
+  }
+
+  // The whole state as commands, like the pedal's `dump`
+  dump() {
+    const out = [`chain ${this.chain}`, `bpm ${fmt(this.bpm)}`];
+    for (const p of this.params) out.push(`set ${p.id} ${fmt(p.value)}`);
+    out.push('unroute all');
+    for (const r of this.routes) out.push(`route ${r.src} ${r.dest} ${fmt(r.amount)} ${r.mode}`);
+    out.push(`mode fs1 ${this.modes.fs1}`, `mode fs2 ${this.modes.fs2}`);
+    out.push(`exprange ${fmt(this.exprange[0])} ${fmt(this.exprange[1])}`);
+    return out;
+  }
+
+  // ---- Questions the views ask ----
+
+  // The abs route a source drives a parameter with, or null
+  absRoute(src) {
+    return this.routes.find((r) => r.src === src && r.mode === 'abs' && r.dest !== 'tempo.tap') ?? null;
+  }
+
+  routesTo(id) { return this.routes.filter((r) => r.dest === id); }
+  routesFrom(src) { return this.routes.filter((r) => r.src === src); }
+
+  modules() {
+    const groups = new Map();
+    for (const p of this.params) {
+      if (!groups.has(p.module)) groups.set(p.module, []);
+      groups.get(p.module).push(p);
+    }
+    return groups;
+  }
+
+  // ---- Offline: what the mod matrix would do with a switch (lib/mod/ModMatrix.cpp) ----
+
+  // Switch source changed (footswitch 0/1, toggle 0/0.5/1). Returns the commands it caused, for the log.
+  switchSource(src, value) {
+    const old = this.sources[src];
+    this.sources[src] = value;
+    if (src.startsWith('fs') && this.modes[src] === 'latch') {
+      if (value >= 0.5 && old < 0.5) this.latched = { ...this.latched, [src]: !(this.latched?.[src]) };
+      value = this.latched?.[src] ? 1 : 0;
+    }
+    const rising = src.startsWith('fs') && value >= 0.5 && !(old >= 0.5);
+    const done = [];
+    for (const r of this.routes.filter((x) => x.src === src)) {
+      if (r.mode === 'trigger' && rising) {
+        if (r.dest === 'tempo.tap') { this.tap(); done.push('tap'); continue; }
+        const p = this.byId.get(r.dest);
+        p.value = p.value >= (p.min + p.max) / 2 ? p.min : p.max;
+        done.push(`set ${p.id} ${fmt(p.value)}`);
+      } else if (r.mode === 'abs' && r.dest !== 'tempo.tap') {
+        const p = this.byId.get(r.dest);
+        const pos = r.amount >= 0 ? r.amount * value : 1 + r.amount * value;
+        p.value = fromPos(p, pos);
+        done.push(`set ${p.id} ${fmt(p.value)}`);
+      }
+    }
+    this.changed('all');
+    return done;
+  }
+
+  tap() {
+    const now = performance.now();
+    this.taps = (this.taps ?? []).filter((t) => now - t < 2000);
+    this.taps.push(now);
+    if (this.taps.length >= 2) {
+      const gaps = this.taps.slice(1).map((t, i) => t - this.taps[i]).slice(-4);
+      this.bpm = 60000 / (gaps.reduce((a, b) => a + b) / gaps.length);
+    }
+  }
+}

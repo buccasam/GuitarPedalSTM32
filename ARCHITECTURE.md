@@ -272,9 +272,12 @@ It's readable in any serial terminal, so every feature is tested by hand before 
 > exprange 0.05 0.92                     → heel/toe calibration, saved in the preset
 > sources                                → current value of every source
 > source knob1 0.5                       → move a control by hand (render tool, web app)
-> save 2  |  load 2  |  dump             → presets; dump prints the current state as commands
-> watch on                               → ~20 Hz stream:
-< @meter knob 0.12 0.50 ... exp 0.00 bpm 120.0 lfo 0.25 0.75 ... cpu 31
+> dump                                   → the whole state as commands (a preset): chain, bpm, set ..., routes, ...
+> save 2  |  load 2                      → presets in flash (step 8)
+> watch on                               → every 50 ms:
+< @src 0.12 0.50 0.31 0.00 0.75 0.20 0.00 0 1 0.5 0   (knob1..6 exp fs1 fs2 tog1 tog2)
+< @led 1 0
+< @set flinch.duty 42                     (each parameter changed since the last one)
 ```
 
 `list` matters most: **the web app builds its UI from the pedal's own description**, so a new parameter in an effect
@@ -315,16 +318,24 @@ glitches; **the output is muted during a save** (presets are saved between songs
 
 ## Web app (`tools/web/`)
 
-One static `index.html`. It connects with the **Web Serial API** (Chrome or Edge), with no server or install.
+A page served by a small local helper, `serve.py` (Python standard library only). The page talks to the pedal
+itself over the **Web Serial API** (Chrome or Edge). The helper does what a browser can't: read and write chain
+files, run `make`/`make flash`, and run the render tool.
 
-- **Connect** → `list` → a slider for every parameter, grouped by effect
-- **Routing table**: sources × destinations, amount, mode
-- **LFO editor**: shape, tempo multiple, depth, with a live phase display from `@meter`
-- **Live view**: knob positions, EXP, BPM, LED states, CPU %
-- **EXP calibration**: rock the pedal heel to toe and the page records the range (`exp range ...`)
-- **Presets**: save/load slots on the pedal, import/export `.txt` files
+- **Play**: a picture of the pedal (`img/pedal.png`, cut from `images/pedal_webapp.png` by `make_assets.py`) with
+  live knobs, toggles, footswitches and LEDs; a slider for every parameter (built from `list`); the route table;
+  presets; a console. Dragging a knob sets the parameter it's routed to; clicking a toggle or footswitch sends
+  `source ...`, so the mod matrix on the pedal does the rest.
+- **Chain editor**: a node graph (modules, ×, mixers; an output can feed several inputs) that generates
+  `app/chains/<name>.cpp`, with the graph saved in its first line so it opens again. Build and flash from the page.
+  The module list comes from the effects' headers, so a new effect shows up without changing the page.
+- **Render**: a chain over a generator or a sample WAV (e.g. the IDMT-SMT-GUITAR dataset) with the current
+  settings, a preset or any commands, plus timed events; before/after playback, waveform and spectrum.
+- **Offline**: with no pedal connected the page works on a model of a chain, filled by running `list` and `dump`
+  through the render tool, so presets can be made and rendered with no hardware.
+- **Presets** are `dump` output: plain command text, kept in the browser for now (flash storage is step 8).
 
-The page only sends the commands above. Anything it does can also be typed in a terminal.
+The page only sends commands from the protocol above. Anything it does can also be typed in a terminal.
 
 ## PC tools (`tools/render/`, `tools/plot.py`)
 
@@ -365,8 +376,8 @@ Each step leaves the pedal working.
 | 3 ✅ | `Module`/`Effect` + `ParamRegistry`; port Flinch; `list/get/set/bpm` commands | Flinch is `effects/flinch/`, declares its params; chain file `flinch.cpp` |
 | 3b ✅ | Blocks + Mixer, PC render tool (from step 9), first effects: SoftClip, Tremolo, Oscillator, Lpf/Hpf/Bpf | Each effect rendered to a WAV on the PC; filter responses plotted |
 | 4 ✅ | `ModMatrix` with knob, EXP, footswitch, toggle sources, plus default routes; `route/routes/sources` commands (`app/Commands`, shared with the render tool) | Same behaviour as today, but driven by the table |
-| 5 | Remote: `watch` | Every command works from a serial terminal |
-| 6 | `tools/web`: connect, sliders, routing table, live view | Reassign a knob from the browser |
+| 5 ✅ | Remote: `watch`, `dump` | Every command works from a serial terminal |
+| 6 ✅ | `tools/web`: connect, sliders, routing table, live pedal view, chain editor, render with before/after | Reassign a knob from the browser |
 | 7 | `SyncedLfo` sources | An LFO at ½× tap modulates a Flinch param, phase shown live |
 | 8 | Presets in flash (`dump/save/load`) | A preset survives power cycle and reflash |
 | 9 | `tools/render` events file + `plot.py` (basic render tool came in step 3b) | Render a WAV through `flinch` with an events file |

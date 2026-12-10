@@ -12,6 +12,8 @@
 //   --len <seconds>             length of a generated input (default 4)
 //   --tail <seconds>            silence added after the input, to hear tails (default 0)
 //   --list                      print the chain's parameters and exit
+//   --dry <out.wav>             also write the input (generated or read, tail added), for before/after
+//   With --cmd and no files, runs the commands without audio and exits ("--cmd list --cmd dump")
 //
 // Generated inputs, instead of a file:
 //   gen:pluck[:<Hz>]   plucked-string notes (root, 5th, octave, 5th), one every 0.5 s. Default 110 Hz
@@ -156,6 +158,7 @@ int main(int argc, char **argv)
     double len = 4.0, tail = 0.0;
     float bpm = 120.0f;
     bool list = false;
+    std::string dryPath;
 
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -170,6 +173,8 @@ int main(int argc, char **argv)
             len = atof(argv[++i]);
         } else if (a == "--tail" && i + 1 < argc) {
             tail = atof(argv[++i]);
+        } else if (a == "--dry" && i + 1 < argc) {
+            dryPath = argv[++i];
         } else if (a == "--list") {
             list = true;
         } else if (a.rfind("--", 0) == 0) {
@@ -183,6 +188,14 @@ int main(int argc, char **argv)
     if (list) {
         Engine::Init(48000.0f, bpm);
         List();
+        return 0;
+    }
+    if (files.empty() && !initial.empty()) {
+        // No audio: just run the commands and print what they print ("--cmd list --cmd dump")
+        Engine::Init(48000.0f, bpm);
+        for (const Event &ev : initial) {
+            if (!Apply(ev)) return 1;
+        }
         return 0;
     }
     if (files.size() != 2) {
@@ -199,6 +212,10 @@ int main(int argc, char **argv)
         return 1;
     }
     audio.samples.resize(audio.samples.size() + (size_t) (tail * audio.sampleRate), 0.0f);
+    if (!dryPath.empty() && !WriteWav(dryPath, audio, error)) {
+        fprintf(stderr, "%s\n", error.c_str());
+        return 1;
+    }
 
     Engine::Init(audio.sampleRate, bpm);
     for (const Event &ev : initial) {
