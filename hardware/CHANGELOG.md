@@ -46,11 +46,28 @@ Open questions:
 - **4-layer board:** move to 4 layers and redo the layout.
 - **3V3 regulator (U7) heat:** U7 runs at about 60 °C dropping 9 V to 3.3 V. Solve this.
 - **Cost down:** reduce the BOM and fab cost.
+- **Remove the RGB LED option (D3, R25), so `LED_R` becomes `FOOT_SWITCH_2`:** on v3.0/v3.1, PA8 is shared between FS2 and the red leg
+  of D3, and LED1/LED2 connect after R15/R26, on the same nodes as D3's blue and green legs (`LED_B_ALT`, `LED_G_ALT`). Only one build
+  can be fitted: two footswitches + LED1/LED2, or one footswitch + D3. Fitting both shorts PA8 to GND when FS2 is pressed while the red
+  LED is driven, and puts LED1 in parallel with D3's blue LED. This fork always builds two footswitches, so drop D3 and R25, rename the
+  net to `FOOT_SWITCH_2` (PA8 input only), and give LED1/LED2 their own nets and resistors.
+- **Revise the LED layout:** with D3 gone, the LED pins no longer have to fit the RGB option, and 49 of the MCU's GPIOs are unconnected
+  on v3.1, so choose the LED count, positions and pins afresh. Points to decide:
+  - **How many LEDs, and where:** one per footswitch, a tempo LED, or a small row to show presets or parameters.
+  - **PWM on every LED pin,** so LEDs can fade and show brightness (LEDs are destinations in the mod matrix, see
+    [ARCHITECTURE.md](../ARCHITECTURE.md)). Today PA9/PA11 are on TIM1 (CH2/CH4), and PA10 (TIM1_CH3) is free. PD12-PD15 (TIM4 CH1-4) are
+    also free. Avoid TIM3, which triggers the ADC, and confirm the alternate functions in CubeMX before routing.
+  - **Pins to avoid for LEDs:** PC13-PC15 (backup domain, low drive strength) and PC2_C/PC3_C (analog switch pins).
+  - **Resistor values:** about 1 mA at 3.3 V through 1.5 kΩ is dim; size each resistor for its LED colour.
+  - Free GPIOs on v3.1: PA0-PA2, PA4, PA10, PA12, PB2, PB4, PB8, PB9, PB12-PB15, PC0-PC3, PC6-PC10, PC12-PC15, PD1, PD3-PD15,
+    PE0, PE1, PE7, PE8, PE10, PE12, PE14, PE15.
 
 ### Firmware impact
 
 - **New GPIO** for the dry mute.
 - **Relay** is simply energised at startup.
+- **FS2:** the CubeMX pin label for PA8 changes from `GPIO_input_Footswitch2_or_ledR` to a footswitch name (`platform/Footswitch.cpp`).
+- **LEDs:** the new pins and PWM timer channels go in `platform/Leds.cpp`, and LED brightness becomes a 0..1 value instead of on/off.
 - **Board selection:** firmware will need to know which board it targets, for example `make BOARD=v3.2`.
 
 ## v3.1
