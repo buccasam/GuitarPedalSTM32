@@ -21,16 +21,18 @@ SIZE    := $(TOOLCHAIN)size
 
 DAISYSP := ../deps/DaisySP/Source
 UTIL    := ../util
+# Our own code: platform/ (hardware), app/ (the pedal). See ARCHITECTURE.md
+PEDAL   := ../pedal
 
 C_SRCS   := $(shell find Core Drivers -name '*.c')
-CXX_SRCS := $(shell find Core -name '*.cpp') $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
+CXX_SRCS := $(shell find Core $(PEDAL) -name '*.cpp') $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
 ASM_SRCS := Core/Startup/startup_stm32h7b0vbtx.s
 
 MCU  := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard
 DEFS := -DDEBUG -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H7B0xx
 INCS := -ICore/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc/Legacy \
         -IDrivers/CMSIS/Device/ST/STM32H7xx/Include -IDrivers/CMSIS/Include \
-        -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL)
+        -I$(PEDAL) -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL)
 COMMON := $(MCU) $(DEFS) $(INCS) -g3 -ffunction-sections -fdata-sections -Wall -MMD -MP --specs=nano.specs
 
 CFLAGS   := $(COMMON) -std=gnu11 -O0

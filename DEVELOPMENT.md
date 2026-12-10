@@ -106,49 +106,49 @@ For a hard-to-follow function, add `__attribute__((optimize("O0")))` to it tempo
 
 - `main` holds the board/tooling changes (Makefile, notes) on top of `upstream/main`. Sync it with
   `git fetch upstream && git rebase upstream/main`.
-- One branch per effect, named `fx/<name>` and branched from `main`. This matches upstream, where each effect lives on its own branch.
+- Every effect lives on `main`, in its own folder. Branches are short-lived and hold one change
+  (`feat/tap-tempo-lib`, `fx/flinch-edge-fade`): merge them, then delete them. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - To try an upstream effect: `git fetch upstream && git switch -c try-<name> upstream/<branch>`.
-- Fixes to shared code (codec, controls, bypass) go on `main` first. Then rebase or merge them into each `fx/` branch.
+  Upstream still keeps one effect per branch, all in `main.cpp`.
 
 ## Writing an effect
 
-Everything lives in [`Core/Src/main.cpp`](software/stm32h7b0vbt6_guitar_pedal/Core/Src/main.cpp).
-Only edit inside the `USER CODE BEGIN/END` blocks if you plan to regenerate code from the `.ioc`.
-CubeMX overwrites everything outside them; see the README for the `main.c`/`main.cpp` rename trick.
+Our code lives in [`software/pedal/`](software/pedal/), in layers. [ARCHITECTURE.md](ARCHITECTURE.md) has the full plan and
+the roadmap; this is where things are today.
 
-### Where things go
+| Folder | What | Rule |
+|--------|------|------|
+| [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
+| [`app/`](software/pedal/app/) | `App.cpp` connects the hardware to the effect; the effect itself (`Flinch`) and `TapTempo` live here until roadmap steps 2-3 | `Flinch` and `TapTempo` must compile without STM32 headers |
+| `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
-| What | Where in `main.cpp` |
-|------|---------------------|
-| DSP objects (DaisySP classes, delay lines, your structs) | Globals in `USER CODE BEGIN PV` |
-| One-time `Init()` / default parameters | `main()`, after `MX_*_Init()` and before the SAI DMA starts |
-| Per-sample processing | `Process_HalfBuffer()`, between `BEGIN DSP` and `END DSP`. Read `leftIn` and write `leftOut` (mono, floats in -1..1) |
-| Knob → parameter mapping | `switch (controlSettingNum)` in the main loop |
-| Toggle switches → modes | "Toggle Switches" block in the main loop |
-| Aux footswitch action | "Aux Footswitch" block in the main loop |
-
-Keep the bypass footswitch, relay and mute logic as they are unless you are changing bypass behaviour.
+| What | Where |
+|------|-------|
+| Audio processing | `ProcessAudio()` in `app/App.cpp`, called every 12 frames from the audio interrupt with mono floats in -1..1 |
+| One-time set-up, defaults | `App_Init()` |
+| Footswitches, console commands | `App_Loop()` |
 
 ### Controls
 
-| Control | Source | Notes |
-|---------|--------|-------|
-| Knob 1-6 | `controlSetting[0..5]` | 0.0-1.0. Only acted on when it changes by more than 0.5 % |
-| Expression | `controlSetting[6]` | Takes over from knob 5 when moved |
-| Left toggle | `leftTogglePosition` | 0 = up, 1 = middle, 2 = down (PE9 / PA3) |
-| Right toggle | `rightTogglePosition` | 0 = up, 1 = middle, 2 = down (PE13 / PE11) |
-| Bypass footswitch | PC11 → `bypass` | Drives relay PD0, mute PD2 and LED PA11 |
-| Aux footswitch | PA8 → `aux` | Active while held. LED PA9 |
+| Control | In code | Notes |
+|---------|---------|-------|
+| Knob 1-6, expression | `Controls_Raw(0..6)` | Raw 0-65535, in ADC1 rank order. Scaling and assignment come with the mod matrix (roadmap step 4) |
+| Footswitch 1 | `Footswitch` with `FootswitchId::Fs1` | PC11 |
+| Footswitch 2 | `Footswitch` with `FootswitchId::Fs2` | PA8 |
+| LEDs | `Leds_Set(Led::Led1 / Led2, on)` | PA9 / PA11 |
+| Relay | `Relay_Set(on, nowMs)` + `Relay_Update(nowMs)` | Relay PD0, mute PD2 |
+| Toggles | not in `platform/` yet | Left PE9 / PA3, right PE13 / PE11 (up / down) |
 
 ### Real-time budget
 
 - 48 kHz. Each callback processes 12 samples, so it must finish in **250 µs**, or about **5,800 CPU cycles per sample** at 280 MHz.
   Going over gives clicks and dropouts.
-- `Process_HalfBuffer()` runs in the SAI DMA interrupt. Don't block, print, or call HAL I2C/UART functions in it.
+- The audio callback runs in the SAI DMA interrupt. Don't block, print, or call HAL I2C/UART functions in it.
 - Use `float` with `f` suffixes (`0.5f`, `sinf`). A bare constant like `0.5` is a `double`, which drags the whole expression into
   double precision. The FPU handles doubles in hardware, but they are slower and `sin()`/`pow()` on doubles are much slower than `sinf()`/`powf()`.
 - Do expensive parameter maths, such as filter coefficients and `powf`, in the main loop when a knob changes, not per sample.
-- To measure load, read `DWT->CYCCNT` at the start and end of `Process_HalfBuffer()` and print the max from the main loop over UART.
+- To measure load, read `Timing_Cycles()` at the start and end of the audio callback and print the max from the main loop over UART
+  (a `CpuMeter` is planned in `platform/`).
 
 ### Memory
 
@@ -166,9 +166,11 @@ Keep the bypass footswitch, relay and mute logic as they are unless you are chan
 
 ### Starting a new effect
 
+Until the `Effect` interface exists (roadmap step 3), an effect is a pair of files in `app/` like `Flinch.h/.cpp`,
+called from `ProcessAudio()`. Make the change on a short-lived branch from `main`:
+
 ```bash
 git switch main && git switch -c fx/my-effect
-# edit Core/Src/main.cpp: replace the delay/reverb objects, the DSP block, the knob switch and the toggle handling
 make flash
 ```
 

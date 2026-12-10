@@ -52,7 +52,7 @@ software/
   stm32h7b0vbt6_guitar_pedal/   CubeMX project + Makefile (Core/, Drivers/, linker scripts)
   pedal/
     platform/   AudioIO, Codec (CS4270), Controls (6 knobs + EXP), Footswitch, Toggle, Leds,
-                Relay, Console (UART3), Storage (flash), CpuMeter
+                Relay, Console (UART3), Timing (ms tick + cycle counter), Storage (flash), CpuMeter
     lib/
       params/   ParamDesc, ParamRegistry, smoothing, curves
       mod/      ModMatrix, sources (knob, exp, footswitch, toggle, SyncedLfo)
