@@ -25,7 +25,14 @@ UTIL    := ../util
 PEDAL   := ../pedal
 
 C_SRCS   := $(shell find Core Drivers -name '*.c')
-CXX_SRCS := $(shell find Core $(PEDAL) -name '*.cpp') $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
+# Chain to build: one file in $(PEDAL)/app/chains/ (make CHAIN=<name>)
+CHAIN   ?= flinch
+CHAINS  := $(notdir $(basename $(wildcard $(PEDAL)/app/chains/*.cpp)))
+ifeq ($(filter $(CHAIN),$(CHAINS)),)
+$(error Unknown CHAIN '$(CHAIN)'. Available: $(CHAINS))
+endif
+
+CXX_SRCS := $(shell find Core $(PEDAL) -name '*.cpp' -not -path '*/app/chains/*') $(PEDAL)/app/chains/$(CHAIN).cpp $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
 ASM_SRCS := Core/Startup/startup_stm32h7b0vbtx.s
 
 MCU  := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard

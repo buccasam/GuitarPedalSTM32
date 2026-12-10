@@ -12,7 +12,7 @@ constexpr uint32_t kBaud       = 115200;
 constexpr uint32_t kLineIdleMs = 100;  // A line also ends after this long without a character
 
 // Written by the USART3 interrupt until rxReady is set, then read by Console_ReadLine
-char rxLine[32];
+char rxLine[64];
 volatile uint8_t  rxLen    = 0;
 volatile bool     rxReady  = false;
 volatile uint32_t rxLastMs = 0;  // Tick of the last character received

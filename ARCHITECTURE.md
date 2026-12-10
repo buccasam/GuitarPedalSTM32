@@ -72,45 +72,66 @@ software/
     plot.py     waveform + spectrogram, before/after
 ```
 
-## The effect interface
+## Modules: the building blocks
+
+Anything with parameters is a **Module** ([lib/Module.h](software/pedal/lib/Module.h)). There are three kinds:
+
+| Kind | Signal | Examples |
+|---|---|---|
+| `Effect` | 1 in → 1 out, in place | Flinch, SoftClip, Tremolo, Lpf/Hpf/Bpf |
+| `Source` | 0 in → 1 out | Oscillator (ring-mod carrier) |
+| `Mixer` | 2 in → 1 out | sums two signals with a gain each |
 
 ```cpp
 // lib/params/ParamDesc.h
 enum class Curve : uint8_t { Linear, Log, Stepped };
 
 struct ParamDesc {
-    const char* id;       // "duty": full id becomes "flinch.duty"
+    const char* id;       // "duty": full id becomes "<instance>.duty"
     const char* name;     // "Duty", shown in the web app
     float       min, max, def;
     const char* unit;     // "ms", "%", "" ...
     Curve       curve;
+    const char* const* labels;  // Stepped only: "1/4", "1/8", ...
 };
 
-// lib/Effect.h
-struct Context {          // filled in once per block by the app
-    float    sampleRate;
-    float    bpm;         // from the one shared TapTempo / TempoClock
-    float    beatPhase;   // 0..1 within the current beat
+// lib/Module.h
+struct Context {          // filled in once per block by the engine
+    float sampleRate;
+    float bpm;            // from the one TempoClock
+    float beatPhase;      // 0..1 within the current beat
 };
 
-class Effect {
+class Module {
 public:
-    virtual const char* Name() const = 0;                          // "flinch", the id prefix
+    explicit Module(const char* name);                           // instance name: "flinch", "lpf2"
     virtual const ParamDesc* Params(size_t& count) const = 0;
-    virtual void Init(float sampleRate) = 0;                       // last chance to set up
+    virtual void Init(float sampleRate) = 0;                       // before audio starts
     virtual void Update(const float* params, const Context&) = 0;  // once per block, values in Params() order
-    virtual void Process(float* buf, size_t frames) = 0;           // mono, in place
+};
+
+class Effect : public Module {
+public:
+    void Run(float* buf, size_t frames);                           // what the chain calls: applies on/mix
+protected:
+    virtual void Process(float* buf, size_t frames) = 0;           // what an effect implements: mono, in place
 };
 ```
 
-An effect reads its parameter values as an array indexed by its own enum. It doesn't know where they come from: a knob,
+A module reads its parameter values as an array indexed by its own enum. It doesn't know where they come from: a knob,
 an LFO, the web app or a preset. Footswitch actions that belong to an effect, like Flinch's freeze, are parameters too
 (`flinch.hold`, 0 or 1). A footswitch is routed to them like any other source.
 
-The chain wraps each effect in a **slot** that adds two parameters automatically, so effects don't implement them:
+Each module has an **instance name**, which prefixes its parameter ids, so a chain can hold two of the same kind
+(`lpf1.freq`, `lpf2.freq`).
 
-- `<name>.on`: bypass, with a short crossfade
+Every `Effect` gets two parameters from the base class, so effects don't implement them:
+
+- `<name>.on`: bypass, with a short crossfade. A bypassed effect isn't processed at all, so it costs no CPU.
 - `<name>.mix`: dry/wet
+
+Operations without parameters are plain functions in `lib/dsp/Blocks.h`: `Split` (copy one signal into two buffers)
+and `Multiply` (sample-by-sample product, for ring modulation).
 
 ## Parameters and the mod matrix
 
@@ -185,16 +206,32 @@ copy of the table and swapped in with one pointer write, so the audio side never
 | Tap tempo, divisions | New protocol commands, footswitch behaviours |
 | Saving and loading presets | Sample rate, block size, anything in `platform/` |
 
-The chain is one file per build:
+The chain is one file per build ([app/Chain.h](software/pedal/app/Chain.h)). It declares its modules, lists them so
+their parameters are registered, and wires them together **in plain code**, so series, parallel and ring-mod structures
+are all just a few lines:
 
 ```cpp
-// app/chains/flinch_delay.cpp
-static Flinch flinch;
-static Delay  delay;
-Effect* const kChain[] = { &flinch, &delay };   // series, in this order
+// app/chains/ringmod.cpp
+static SoftClip   clip("clip");
+static Oscillator carrier("carrier");
+static Mixer      blend("blend");
+static Lpf        lpf("lpf");
+static Module* const kModules[] = { &clip, &carrier, &blend, &lpf };
+
+void Chain_Process(float* buf, size_t n) {
+    float wet[kMaxBlockFrames], car[kMaxBlockFrames];
+    Split(buf, buf, wet, n);
+    clip.Run(wet, n);
+    carrier.Process(car, n);
+    Multiply(wet, car, wet, n);         // ring mod
+    blend.Process(buf, wet, buf, n);    // dry + wet
+    lpf.Run(buf, n);
+}
 ```
 
-`make CHAIN=flinch_delay` picks the file. Every chain lives on `main` side by side; there's no runtime routing engine.
+`make CHAIN=ringmod` picks the file (default: `flinch`). Every chain lives on `main` side by side; there's no runtime
+routing engine. [app/Engine](software/pedal/app/Engine.h) runs the chain with no hardware, so the pedal and the PC
+render tool share it.
 
 ## UART protocol
 
@@ -315,13 +352,14 @@ Each step leaves the pedal working.
 |---|---|---|
 | 1 | Split `main.cpp` into `platform/` and `app/`, no change in behaviour | Flinch plays exactly as before; `Core/main.cpp` only calls `App_Init`/`App_Loop` |
 | 2 | `lib/tempo`: TapTempo, TempoClock | Flinch takes its BPM from `TempoClock` |
-| 3 | `Effect` + `ParamRegistry`; port Flinch | Flinch is `effects/flinch/`, declares its params; chain file `flinch.cpp` |
+| 3 | `Module`/`Effect` + `ParamRegistry`; port Flinch; `list/get/set/bpm` commands | Flinch is `effects/flinch/`, declares its params; chain file `flinch.cpp` |
+| 3b | Blocks + Mixer, PC render tool (from step 9), first effects: SoftClip, Tremolo, Oscillator, Lpf/Hpf/Bpf | Each effect rendered to a WAV on the PC; filter responses plotted |
 | 4 | `ModMatrix` with knob, EXP, footswitch, toggle sources, plus default routes | Same behaviour as today, but driven by the table |
-| 5 | Remote: `list/get/set/route/routes/watch` | Every command works from a serial terminal |
+| 5 | Remote: `route/routes/watch` (`list/get/set` came in step 3) | Every command works from a serial terminal |
 | 6 | `tools/web`: connect, sliders, routing table, live view | Reassign a knob from the browser |
 | 7 | `SyncedLfo` sources | An LFO at ½× tap modulates a Flinch param, phase shown live |
 | 8 | Presets in flash (`dump/save/load`) | A preset survives power cycle and reflash |
-| 9 | `tools/render` + `plot.py` | Render a WAV through `flinch` with an events file |
+| 9 | `tools/render` events file + `plot.py` (basic render tool came in step 3b) | Render a WAV through `flinch` with an events file |
 | 10 | `selftest` chain; retire `fx/test` and `fx/flinch` | Both branches deleted |
 
 ## Decisions
