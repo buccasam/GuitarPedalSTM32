@@ -22,14 +22,14 @@ void AudioIO_Unlock() { engineLock.unlock(); }
 
 void Audio_Run(const float *in, int inChannels, int channel, float *out, int outChannels, size_t frames)
 {
-    const float gain = hw.inputGain, volume = hw.volume;
+    const float volume = hw.volume;
     const bool  through = hw.bypass || !hw.relay;  // Before/after, or the relay in bypass (as on the board)
     std::lock_guard<std::recursive_mutex> g(engineLock);
     for (size_t at = 0; at < frames; at += kBlockFrames) {
         size_t n = std::min(kBlockFrames, frames - at);
         float  dry[kBlockFrames], wet[kBlockFrames];
         for (size_t i = 0; i < n; i++) {
-            dry[i] = in ? in[(at + i) * (size_t) inChannels + (size_t) channel] * gain : 0.0f;
+            dry[i] = in ? in[(at + i) * (size_t) inChannels + (size_t) channel] : 0.0f;
         }
         if (callback) {
             callback(dry, wet, n);  // The pedal always runs, so its LFOs, envelopes and meters keep going

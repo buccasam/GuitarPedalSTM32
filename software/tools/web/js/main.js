@@ -168,9 +168,9 @@ function setOnline(online) {
   $('vconnect').textContent = virtual ? '🎸 Virtual pedal: on' : '🎸 Virtual pedal';
   $('vconnect').disabled = online && !virtual;
   $('listen').disabled = virtual;  // You hear the virtual pedal itself; Before/After and volume go to it
-  $('pedal-hint').textContent = virtual
-    ? 'Virtual pedal: the knobs, toggles and footswitches are the pedal\'s own. A knob takes over its parameter once it passes the parameter\'s value (soft takeover); hold a footswitch to press it.'
-    : 'Drag a knob up/down (shift = fine, double-click = default). Click a toggle to move it, hold a footswitch to press it.';
+  // The Play tab looks the same as offline: the chain picker stays, and switches the virtual pedal's chain
+  document.body.classList.toggle('virtual', virtual);
+  if (!virtual) $('status-audio').textContent = '';
 }
 
 $('connect').addEventListener('click', async () => {
@@ -187,6 +187,7 @@ $('connect').addEventListener('click', async () => {
 });
 
 link.addEventListener('close', async () => {
+  if (restartingVirtual) return;  // Switching chains: it comes straight back
   setOnline(false);
   log('pedal disconnected: working offline', 'info');
   hwTouched.clear();
@@ -222,6 +223,16 @@ link.addEventListener('event', (e) => {
     case 'eff':
       showModulated(w[1], +w[2]);
       break;
+    case 'audio': {  // Virtual pedal: "@audio exclusive latency 6.7 ms underruns 0 drops 3 overflows 0 load 2%"
+      const v = (k) => w[w.indexOf(k) + 1];
+      const bad = +v('underruns') > 0;
+      $('status-audio').textContent = `${v('latency')} ms${bad ? ` · ${v('underruns')} dropouts` : ''}`;
+      $('status-audio').title = `Virtual pedal, ${w[1]} mode: ${v('latency')} ms from the interface's input to its output `
+        + `through the PC (plus the interface's own converters). Dropouts (underruns): ${v('underruns')}; `
+        + `skips to keep the latency down: ${v('drops')}; peak load ${v('load')}.`;
+      $('status-audio').classList.toggle('warn', bad || w[1] === 'shared');
+      break;
+    }
     case 'env':  // "@env <loudest dB since the last line> <env1> <stage1> <env2> <stage2>"
       scope.push(performance.now(), +w[1], [+w[2], +w[4]]);
       envStages[0] = +w[3];
@@ -254,7 +265,10 @@ async function loadOffline(chain) {
   }
 }
 
-$('offline-chain').addEventListener('change', (e) => loadOffline(e.target.value));
+$('offline-chain').addEventListener('change', (e) => {
+  if (link.virtual) restartVirtual(e.target.value);
+  else loadOffline(e.target.value);
+});
 
 // ---- The pedal picture ----
 
@@ -470,7 +484,12 @@ function addSweep(p, src) {
   if (!src) { log('all four LFOs are in use', 'err'); return; }
   const pos = toPos(p, p.value);
   let lo, hi;
-  if (src.startsWith('env')) {
+  if (p.curve === 'step') {
+    // A switch or choice: sweep from where it is to the other end, so it flips halfway (an envelope above 0.5).
+    // A small sweep would round to the same step at both ends, and never move it.
+    lo = p.value;
+    hi = pos < 0.5 ? p.max : p.min;
+  } else if (src.startsWith('env')) {
     lo = p.value;
     hi = fromPos(p, pos <= 0.7 ? pos + 0.3 : pos - 0.3);
   } else {
@@ -678,8 +697,11 @@ function buildEnvelope() {
     $('env-global').append(h('p', { className: 'hint', textContent: 'This chain\'s firmware has no input envelopes: rebuild it.' }));
     return;
   }
-  $('env-global').append(paramRow(state.byId.get('detect.window')),
-    h('p', { className: 'hint', textContent: 'Shared by both envelopes: shorter reacts faster.' }));
+  $('env-global').append(...['detect.window', 'detect.reset', 'detect.floor']
+    .map((id) => state.byId.get(id)).filter(Boolean).map((p) => paramRow(p)),
+  h('p', { className: 'hint', textContent: 'Shared by both envelopes. Window: shorter reacts faster. Reset: when an '
+    + 'envelope fires, the level forgets the pick\'s attack and follows the note from there. Floor: anything quieter '
+    + 'counts as silence (-120 = off).' }));
   ENVS.forEach((env, i) => {
     const canvas = h('canvas');
     envCurves.push(canvas);
@@ -1072,6 +1094,7 @@ state.addEventListener('change', (e) => {
   } else if (what === 'bpm') {
     for (const l of ['lfoA', 'lfoB', 'lfoC', 'lfoD']) rows.get(l + '.rate')?.update();
   }
+  if (link.virtual && state.chain) $('offline-chain').value = state.chain;
   $('status-chain').textContent = state.chain ? `chain: ${state.chain}${state.live ? '' : ' (offline)'}` : '';
   showRenderWhat();
   if (what === 'all' && livePlayer.running && livePlayer.chain !== state.chain) startListening();
@@ -1473,34 +1496,80 @@ async function openVirtual() {
   };
   fill($('vp-in'), devices.inputs, saved.inName);
   fill($('vp-out'), devices.outputs, saved.outName);
+  // Driver: the ASIO drivers first (the interface's own, lowest latency), then Windows audio. The default is the
+  // one picked last time, else an ASIO driver named like the chosen input (Focusrite...), else Windows audio.
+  const drv = $('vp-driver');
+  drv.innerHTML = '';
+  for (const a of devices.asio ?? []) drv.append(h('option', { value: 'asio:' + a.index, textContent: `ASIO: ${a.name}` }));
+  drv.append(h('option', { value: 'wasapi', textContent: `Windows audio (${devices.backend || 'WASAPI'})` }));
+  const inName = $('vp-in').selectedOptions[0]?.textContent ?? '';
+  const brand = (devices.asio ?? []).find((a) => inName && a.name.split(' ')[0] && inName.includes(a.name.split(' ')[0])
+    && !/thunderbolt/i.test(a.name));
+  drv.value = [...drv.options].some((o) => o.textContent === saved.driver)
+    ? [...drv.options].find((o) => o.textContent === saved.driver).value
+    : brand ? 'asio:' + brand.index : 'wasapi';
+  showDriver();
   vpMsg(`${devices.backend}: ${devices.inputs.length} inputs, ${devices.outputs.length} outputs.`);
   $('vp-start').disabled = false;
 }
 
+function showDriver() {
+  document.querySelector('.vp-grid').classList.toggle('asio', $('vp-driver').value.startsWith('asio:'));
+}
+$('vp-driver').addEventListener('change', showDriver);
+
 $('vconnect').addEventListener('click', openVirtual);
 $('vp-cancel').addEventListener('click', () => { $('vp-dialog').hidden = true; });
+let lastVirtual = null;         // The options the virtual pedal was started with
+let restartingVirtual = false;  // Stopping it only to start it again on another chain
+
+async function startVirtual(opts) {
+  // The page's own audio would hold the interface open, and exclusive mode needs it to itself
+  await livePlayer.release();
+  await player.release();
+  const info = await link.connectVirtual(opts);
+  lastVirtual = opts;
+  setOnline(true);
+  listenAB(player.which ?? 'wet');
+  log(`virtual pedal: chain '${info.chain}', ${info.audio}`, 'info');
+  await sync();
+}
+
+// The chain picker while the virtual pedal runs: the same interface and settings, another chain
+async function restartVirtual(chain) {
+  restartingVirtual = true;
+  await link.disconnect();
+  restartingVirtual = false;
+  log(`virtual pedal: switching to '${chain}' (building it first if it changed)…`, 'info');
+  try {
+    await startVirtual({ ...lastVirtual, chain, volume: +$('listen-volume').value / 0.7 });
+    $('vp-chain').value = chain;
+  } catch (e) {
+    log('virtual pedal: ' + e.message, 'err');
+    setOnline(false);
+    hwTouched.clear();
+    await loadOffline(chain);
+  }
+}
+
 $('vp-start').addEventListener('click', async () => {
   const opts = {
     chain: $('vp-chain').value, in: +$('vp-in').value, out: +$('vp-out').value,
     channel: +$('vp-channel').value || 1, gain: +$('vp-gain').value || 0, shared: $('vp-shared').checked,
     volume: +$('listen-volume').value / 0.7,
+    asio: $('vp-driver').value.startsWith('asio:') ? +$('vp-driver').value.slice(5) : -1,
   };
   localStorage.setItem(VP_KEY, JSON.stringify({
     chain: opts.chain, channel: opts.channel, gain: opts.gain, shared: opts.shared,
+    driver: $('vp-driver').selectedOptions[0]?.textContent,
     inName: $('vp-in').selectedOptions[0]?.textContent.replace(/ \(default\)$/, ''),
     outName: $('vp-out').selectedOptions[0]?.textContent.replace(/ \(default\)$/, ''),
   }));
   $('vp-start').disabled = true;
   vpMsg(`Starting '${opts.chain}' (building it first if it changed)…`);
-  await livePlayer.stop();  // It would play through the same interface
-  player.stop();
   try {
-    const info = await link.connectVirtual(opts);
+    await startVirtual(opts);
     $('vp-dialog').hidden = true;
-    setOnline(true);
-    listenAB('wet');
-    log(`virtual pedal: chain '${info.chain}', ${info.audio}`, 'info');
-    await sync();
   } catch (e) {
     vpMsg(e.message, true);
   }

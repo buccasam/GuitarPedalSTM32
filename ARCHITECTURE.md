@@ -223,6 +223,11 @@ per-sample levels.
   it doesn't hold whole cycles: ±0.85 dB on low E with a 5 ms window. This one reads a sine within ±0.1 dB from
   30 Hz to 12 kHz, even with a 1 ms window. The running sum is a double, so it doesn't drift. Levels are dBFS
   RMS: a full-scale sine reads -3 dB. It costs about 70 cycles a sample, which is why the envelopes share it.
+  - `detect.reset` (`off`/`on`, default on): when either envelope fires, the window is emptied: the level drops
+    to 0 and climbs back over `window` ms as it refills with what came after the trigger. While it refills, the
+    envelopes don't re-arm (or the drop would re-arm them, and the note still sounding would fire them again).
+  - `detect.floor` (-120..-40 dB, default -80; -120 = off): samples quieter than this count as silence, so hum
+    and hiss add nothing to the level between notes.
 - **On** (per envelope: `on`, `off`/`on`, default on). Off, an envelope ignores the input and outputs 0, so
   whatever it's routed to rests at that end of its range. The detector keeps running either way, so the
   Envelope tab still shows the input level.
@@ -241,7 +246,7 @@ per-sample levels.
   so a note still sounding when it ends doesn't fire it.
 - **Routing.** Output 0..1, routed like an LFO: `route env1 lpf.freq range 300 3000`, with the ends swapped to
   invert it.
-- **Envelope files.** The settings above (`detect.window` and every `env1.*` / `env2.*`: calibration and shape)
+- **Envelope files.** The settings above (`detect.window`, `detect.reset`, `detect.floor` and every `env1.*` / `env2.*`: calibration and shape)
   and `on`, aren't part of a chain's setup or of presets. They live in envelope files, `app/envelopes/<name>.cpp`
   ([app/Envelopes.h](software/pedal/app/Envelopes.h)), one `set` line each. Every chain names the file it starts with,
   `CHAIN_ENVELOPE(default);` after `kChainName`, and its lines run at start-up after the common setup and before
@@ -422,11 +427,14 @@ The page only sends commands from the protocol above. Anything it does can also 
 ### Virtual pedal (`tools/vpedal/`)
 
 The whole firmware `App` built for the PC with a different HAL: `Platform.cpp` (clock, controls, footswitch and
-toggle reads, LEDs, relay, console over stdin/stdout), `AudioMiniaudio.cpp` (duplex WASAPI/ALSA device at 48 kHz,
-run in 12-frame blocks like the codec DMA) and `AudioNone.cpp` (silence, when the miniaudio submodule is missing).
+toggle reads, LEDs, relay, console over stdin/stdout), `AudioAsio.cpp` (Windows: an ASIO driver, the pedal in
+its buffer-switch callback; the default, since WASAPI measured ~200 ms through a Focusrite driver and ASIO 5.6 ms),
+`AudioMiniaudio.cpp` (separate capture and playback WASAPI/ALSA devices at 48 kHz with a ring buffer between them;
+the pedal runs in the playback callback, in 12-frame blocks like the codec DMA) and `AudioNone.cpp` (silence, when the miniaudio submodule is missing).
 `platform/Footswitch.cpp` and `Toggle.cpp` keep the debouncing; their pin reads are in `FootswitchPins.cpp` and
 `TogglePins.cpp`, which only the firmware build compiles. Stdin `hw ...` lines set the virtual controls; everything
-else is the normal UART protocol. `serve.py` bridges it to the web app, which treats it as a second transport of
+else is the normal UART protocol. The main loop runs `App_Loop` without a lock, as on the board, where the audio
+interrupt can preempt it anywhere; only `AudioIO_Lock` sections keep the audio thread out. `serve.py` bridges it to the web app, which treats it as a second transport of
 `PedalLink`. See DEVELOPMENT.md, "Virtual pedal".
 
 ## PC tools (`tools/render/`, `tools/plot.py`)

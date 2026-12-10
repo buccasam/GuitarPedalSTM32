@@ -252,7 +252,7 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     file). Off, it ignores the input and outputs 0, so what it's routed to rests at that end.
   - **Env 1 / Env 2** (graph header): only show or hide each envelope and its lines on the graph (remembered in
     the browser); they don't turn it off.
-  - **Settings:** on the right are the shared RMS window, each envelope's trigger, re-arm, mode and shape (attack
+  - **Settings:** on the right are the shared detector (RMS window, reset after a trigger, floor), each envelope's trigger, re-arm, mode and shape (attack
     to peak, hold sliding to hold end, release) with a preview, and Retrigger: `when-idle` stops an envelope
     interrupting itself, and the routes from the envelopes (⇄ inverts
     one).
@@ -279,8 +279,9 @@ that get flashed) for the PC, swapping only the HAL: audio comes from your audio
 footswitches and LEDs are virtual. Footswitch holds, tap tempo, soft takeover, smoothing and the 12-sample block size
 all behave as on the pedal, because it is the same code.
 
-From the web app: click **🎸 Virtual pedal**, pick the chain, the input device and channel (e.g. Focusrite
-"Analogue 1 + 2", channel 1 for the guitar), the output, and an input gain. The page then talks to it exactly as it would
+From the web app: click **🎸 Virtual pedal**, pick the chain, the driver (on Windows, the interface's ASIO driver
+when it has one: it's picked by default), the channel the guitar is on and an input gain. With Windows audio instead,
+pick the input and output devices too. The page then talks to it exactly as it would
 to a pedal on USB (presets, watch, the scope, the pedal view), and the knobs, toggles and footswitches on the pedal
 photo move the virtual hardware. Before/After is the bypass switch; the volume slider is the output level.
 
@@ -288,18 +289,54 @@ From a shell:
 
 ```
 software/tools/vpedal/vpedal.sh tremolo --list-devices
-software/tools/vpedal/vpedal.sh tremolo --in 2 --channel 1 --out 3 --gain 6
+software/tools/vpedal/vpedal.sh tremolo --asio 2 --channel 1 --gain 6     # ASIO driver 2
+software/tools/vpedal/vpedal.sh tremolo --in 1 --out 0 --channel 1        # Windows audio (WASAPI)
 ```
 
-Options: `--in N`, `--out N` (from `--list-devices`), `--channel N` (input channel, from 1), `--period frames`,
-`--gain dB`, `--volume 0..1`, `--shared`. Stdin takes the normal UART commands plus `hw` lines that move the hardware:
+Options: `--asio N` (an ASIO driver from `--list-devices`: input and output both), `--in N`, `--out N`, `--channel N` (input channel, from 1), `--period frames`,
+`--gain dB`, `--volume 0..1`, `--shared`, `--measure-latency`. Stdin takes the normal UART commands plus `hw` lines that move the hardware:
 `hw knob1..6 0..1`, `hw exp 0..1`, `hw fs1|fs2 down|up`, `hw tog1|tog2 0|1|2`, `hw gain dB`, `hw volume 0..1`,
 `hw bypass 0|1`; `quit` exits.
 
-Latency: WASAPI **exclusive** mode is the default, about 8 ms round trip at 48 kHz on a Focusrite. Shared mode
-(`--shared`, or the tick box in the dialog; also used automatically if exclusive fails) is about 60 ms. In exclusive
-mode nothing else can use the interface, so Listen and Render playback in the page are disabled while it runs, and
-other apps go quiet. ASIO is not supported. On Linux, miniaudio uses ALSA/PulseAudio/JACK.
+**Measuring the real latency.** The header's figure is only the PC's buffers; the interface's driver, USB and
+converters add their own, which only a loop through a cable shows. Turn Direct Monitor off and the speakers down,
+plug an output (e.g. line out 1) into a free input (line level, gain low), then:
+
+```
+software/tools/vpedal/vpedal.sh flinch --asio 2 --channel 1 --measure-latency
+```
+
+It sends a short click every second instead of running the pedal, and prints `latency out->in 11.2 ms ...;
+playing through the pedal: ~12.0 ms` for each one that comes back. At start-up it also prints what the drivers
+report for each stream. Under ~12 ms feels immediate; over ~20 ms feels like a delay.
+
+Latency, measured through a cable on a Scarlett Solo 2nd Gen at 48 kHz:
+
+| Driver | Round trip |
+|---|---|
+| ASIO, 32-sample buffer | **5.6 ms** |
+| Windows audio (WASAPI), exclusive | ~207 ms |
+| Windows audio (WASAPI), shared | ~270 ms |
+
+The Windows path's own buffers were only ~8 ms of that: Focusrite's driver adds the rest below WASAPI, whatever its
+buffer setting. So on Windows use the **ASIO** driver: the virtual pedal runs in the driver's callback at the buffer
+size set in the interface's control panel (Focusrite Notifier: 32 here), with nothing queued in between. The header
+shows the driver's reported latency. ASIO comes without the Steinberg SDK: `tools/vpedal/AudioAsio.cpp` declares the
+interface itself and finds drivers in the registry.
+
+Windows audio stays for interfaces without ASIO. Its exclusive mode needs the interface to itself: the page closes
+its own audio first (Listen, Render playback) and Listen stays off while it runs, but another program using the
+interface makes it fail with "the interface is in use". Shared mode lets other programs play too but adds ~50 ms, so
+it's never picked on its own. On Linux, miniaudio uses ALSA/PulseAudio/JACK.
+
+With the virtual pedal on, the Play tab looks as it does offline, and its Chain picker restarts the virtual pedal on
+another chain with the same interface settings.
+
+The input and output are two streams, each on its own thread, with a small ring buffer between them: the output side
+keeps a margin of 32 frames in it, grows it if it ever runs dry, and skips whatever builds up beyond it, so the
+latency stays put. Every second that something goes wrong it prints `@audio exclusive latency 8.9 ms underruns 0
+drops 0 overflows 0 load 3%` (underruns: dropouts; drops: skips to keep the latency down; load: the pedal's peak
+time per buffer). `VPEDAL_DEBUG=1` prints it every second, with frame counts.
 
 Without the miniaudio submodule it still builds, with silent audio (`AudioNone.cpp`), so the controls can be tested.
 

@@ -36,6 +36,7 @@ export class ABPlayer extends EventTarget {
   play(from = this.offset) {
     if (!this.buffers) return;
     this.stop(false);
+    this.ctx ??= new AudioContext();  // Closed by release(); the decoded buffers work in a new one
     this.ctx.resume();
     this.master = this.ctx.createGain();
     this.master.gain.value = this.volume;
@@ -66,6 +67,15 @@ export class ABPlayer extends EventTarget {
     this.nodes = [];
     this.playing = false;
     if (notify) this.dispatchEvent(new Event('state'));
+  }
+
+  // Stops and closes the audio context, so the browser lets go of the sound card (the virtual pedal needs it
+  // for itself: WASAPI exclusive mode). The next play() opens a new one.
+  async release() {
+    this.stop();
+    const ctx = this.ctx;
+    this.ctx = null;
+    await ctx?.close().catch(() => {});
   }
 
   seek(t) {
@@ -301,6 +311,14 @@ export class LivePlayer extends EventTarget {
     this.master?.disconnect();
     this.dispatchEvent(new Event('state'));
     await fetch('/api/live/stop', { method: 'POST', body: '{}' }).catch(() => {});
+  }
+
+  // As ABPlayer.release: stops, and closes the audio context so the sound card is free
+  async release() {
+    await this.stop();
+    const ctx = this.ctx;
+    this.ctx = null;
+    await ctx?.close().catch(() => {});
   }
 
   // A command for the live engine. A newer `set` of the same parameter, or `range` of the same route, replaces

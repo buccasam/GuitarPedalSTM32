@@ -244,9 +244,9 @@ bool Commands_Run(const char *line, CommandOutput out)
     char buf[96];
     strncpy(buf, line, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
-    char *w[6] = {};
+    char *w[8] = {};  // The longest: "route <n> <src> <dest> range <lo> <hi>", as dump prints it
     int n = 0;
-    for (char *t = strtok(buf, " \t\r\n"); t && n < 6; t = strtok(nullptr, " \t\r\n")) {
+    for (char *t = strtok(buf, " \t\r\n"); t && n < 8; t = strtok(nullptr, " \t\r\n")) {
         w[n++] = t;
     }
     if (n == 0) return true;

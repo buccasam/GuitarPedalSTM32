@@ -18,6 +18,7 @@
   <div class="status">
     <span id="status-chain" title="Chain the pedal (or the offline model) is running"></span>
     <span id="status-bpm"></span>
+    <span id="status-audio"></span>
     <span class="listen" title="Hear the Play tab's chain and settings on this computer, live: the pedal's code runs on the PC (input: Render tab)">
       <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
       <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
@@ -34,11 +35,12 @@
     the interface and play: the Play tab's knobs, toggles and footswitches act exactly as the pedal's.</p>
   <div class="vp-grid">
     <label>Chain</label><select id="vp-chain"></select>
-    <label>Input</label><select id="vp-in"></select>
+    <label title="ASIO is the interface's own low-latency driver: use it when there is one. Windows audio (WASAPI) can be far slower through some drivers: ~200 ms on a Scarlett Solo">Driver</label><select id="vp-driver"></select>
+    <label class="vp-wasapi">Input</label><select id="vp-in" class="vp-wasapi"></select>
     <label>Guitar on channel</label><input id="vp-channel" type="number" min="1" max="16" value="1">
-    <label>Output</label><select id="vp-out"></select>
+    <label class="vp-wasapi">Output</label><select id="vp-out" class="vp-wasapi"></select>
     <label title="The interface's level isn't the pedal's: set this so the Envelope tab shows what the pedal would see">Input gain (dB)</label><input id="vp-gain" type="number" step="1" value="0">
-    <label title="Exclusive mode gives the lowest latency (~8 ms), but nothing else (this page's Listen and Render playback included) can use the interface while it runs">Shared mode</label><input id="vp-shared" type="checkbox">
+    <label class="vp-wasapi" title="Leave off: exclusive mode gives ~7 ms, and needs the interface to itself (close other programs using it). Shared mode lets other programs play too, but adds ~50 ms: too much to play through">Shared mode (~50 ms)</label><input id="vp-shared" type="checkbox" class="vp-wasapi">
   </div>
   <p class="hint" id="vp-msg"></p>
   <div class="vp-buttons"><button id="vp-cancel">Cancel</button><button id="vp-start" class="primary">Start</button></div>

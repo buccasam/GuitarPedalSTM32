@@ -75,8 +75,9 @@ void Envelope::Update(const float *p, const Context &)
     rCurve_ = (int) lroundf(p[kRCurve]);
 }
 
-void Envelope::Process(const float *power, size_t frames)
+void Envelope::Process(const float *power, const bool *settled, size_t frames)
 {
+    fired_ = false;
     if (!on_) {  // Off: no triggers, output 0; it starts from idle when turned back on
         stage_ = StageId::Idle;
         armed_ = true;
@@ -91,15 +92,17 @@ void Envelope::Process(const float *power, size_t frames)
                 armed_ = false;  // Busy: this trigger is ignored, not saved for when the envelope ends
             } else if (armed_) {
                 armed_ = false;
+                fired_ = true;
                 from_ = Current();  // Attack from wherever the output is, so a retrigger doesn't click
                 stage_ = StageId::Attack;
                 t_ = 0.0f;
             }
-        } else if (pow < rearmPow_) {
+        } else if (pow < rearmPow_ && settled[i]) {
             armed_ = true;
         }
-        // Gate mode: the hold doesn't start moving while the input stays above the re-arm line
-        if (gate_ && stage_ == StageId::Hold && pow >= rearmPow_) t_ = 0.0f;
+        // Gate mode: the hold doesn't start moving while the input stays above the re-arm line (or while the
+        // detector refills after a reset, when it can't tell)
+        if (gate_ && stage_ == StageId::Hold && (pow >= rearmPow_ || !settled[i])) t_ = 0.0f;
         Tick();
     }
     value_ = Current();

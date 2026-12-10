@@ -33,10 +33,12 @@ public:
     void Init(float sampleRate) override;
     void Update(const float *params, const Context &ctx) override;
 
-    // One block: power is the Detector's level for each sample (mean square, linear)
-    void Process(const float *power, size_t frames);
+    // One block: power is the Detector's level for each sample (mean square, linear); settled is false where
+    // the detector is refilling after a reset (no re-arming there)
+    void Process(const float *power, const bool *settled, size_t frames);
 
     float Value() const { return value_; }        // 0..1 at the end of the last block
+    bool  Fired() const { return fired_; }        // It triggered during the last block
     int   Stage() const { return (int) stage_; }  // 0 idle, 1 attack, 2 hold, 3 release
 
 private:
@@ -48,6 +50,7 @@ private:
     float sampleRate_ = 48000.0f;
     bool  armed_ = true;
     bool  on_ = true;
+    bool  fired_ = false;
 
     // Settings, as powers and samples
     float levelPow_ = 0.0f, rearmPow_ = 0.0f;

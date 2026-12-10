@@ -42,6 +42,9 @@ bool Audio_Open(const AudioOptions &)
     return true;
 }
 
+bool Audio_Stats(AudioStats *) { return false; }
+bool Audio_Measured(float *, uint32_t *, uint32_t *) { return false; }
+
 void Audio_Close()
 {
     running = false;

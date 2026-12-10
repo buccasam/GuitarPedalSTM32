@@ -87,9 +87,10 @@ void Process(const float *in, float *out, size_t frames)
     for (int i = 0; i < 4; i++) matrix.SetLfo(i, lfos[i].Value());
     detector.Process(in, frames);  // Reads the input before the chain changes it
     for (int i = 0; i < 2; i++) {
-        envelopes[i].Process(detector.Power(), frames);
+        envelopes[i].Process(detector.Power(), detector.Settled(), frames);
         matrix.SetEnv(i, envelopes[i].Value());
     }
+    if (envelopes[0].Fired() || envelopes[1].Fired()) detector.Triggered();  // detect.reset
 
     if (out != in) {
         for (size_t i = 0; i < frames; i++) out[i] = in[i];

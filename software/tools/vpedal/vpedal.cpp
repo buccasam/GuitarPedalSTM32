@@ -6,12 +6,16 @@
 //
 // Options:
 //   --list-devices        print the sound cards ("in <n> <name>", "out <n> <name>"; * marks the default), exit
+//   --asio <n>            Windows: use ASIO driver n (from --list-devices) for input and output, at its own
+//                         buffer size (its control panel's). Far lower latency than WASAPI on some cards
 //   --in <n>, --out <n>   capture and playback device (default: the system's)
 //   --channel <n>         input channel the guitar is on, from 1 (default 1)
 //   --period <frames>     device buffer size to ask for (default 64): smaller is less latency, more risk of clicks
-//   --shared              Windows: WASAPI shared mode, so other programs can still use the card. The default is
-//                         exclusive mode (~8 ms round trip on a Focusrite instead of ~60 ms), falling back to
-//                         shared when the card is busy
+//   --shared              Windows: WASAPI shared mode, so other programs can still use the card, at ~50 ms. The
+//                         default is exclusive mode (~7-9 ms on a Focusrite), which fails if the card is busy
+//   --measure-latency     instead of the pedal, a click out once a second, timed back in: plug an output into
+//                         the input (--channel) with a cable. Prints what the drivers and interface add, and the
+//                         total a guitar would hear. Turn the speakers down: the clicks are loud
 //   --gain <dB>           input gain before the pedal (default 0): the interface's level isn't the pedal's
 //   --volume <0..2>       output volume (default 1)
 //
@@ -47,10 +51,21 @@
 
 namespace {
 
+// About a millisecond, as the board's loop ticks. (std::this_thread::sleep_for of less than a millisecond
+// doesn't sleep at all on Windows: the loop spun a whole core.)
+void Sleep1ms()
+{
+#ifdef _WIN32
+    Sleep(1);
+#else
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+#endif
+}
+
 void Usage()
 {
-    fprintf(stderr, "usage: vpedal.sh <chain> [--list-devices] [--in <n>] [--out <n>] [--channel <n>] [--period <frames>]\n"
-                    "                         [--shared] [--gain <dB>] [--volume <0..2>]\n");
+    fprintf(stderr, "usage: vpedal.sh <chain> [--list-devices] [--asio <n>] [--in <n>] [--out <n>] [--channel <n>] [--period <frames>]\n"
+                    "                         [--shared] [--gain <dB>] [--volume <0..2>] [--measure-latency]\n");
 }
 
 // Where a control must be for its abs route to give the parameter its current value: 0..1
@@ -101,11 +116,13 @@ int main(int argc, char **argv)
             return argv[++i];
         };
         if (a == "--list-devices") list = true;
+        else if (a == "--asio") audio.asio = atoi(next());
         else if (a == "--in") audio.input = atoi(next());
         else if (a == "--out") audio.output = atoi(next());
         else if (a == "--channel") audio.channel = atoi(next()) - 1;
         else if (a == "--period") audio.period = atoi(next());
         else if (a == "--shared") audio.shared = true;
+        else if (a == "--measure-latency") audio.measure = true;
         else if (a == "--gain") gainDb = (float) atof(next());
         else if (a == "--volume") volume = (float) atof(next());
         else {
@@ -136,13 +153,44 @@ int main(int argc, char **argv)
     fflush(stdout);
     Console_StartReader();
 
+    // The board's main loop: App_Loop as often as it likes, the audio running alongside (see Hardware.h)
+    auto lastStats = std::chrono::steady_clock::now();
+    AudioStats reported{};
+    bool first = true;
     while (!hw.quit) {
-        {
-            std::lock_guard<std::recursive_mutex> g(engineLock);
-            App_Loop();
-        }
+        App_Loop();
         Console_Flush();
-        std::this_thread::sleep_for(std::chrono::microseconds(500));
+        auto now = std::chrono::steady_clock::now();
+        if (now - lastStats >= std::chrono::seconds(1)) {
+            lastStats = now;
+            float ms;
+            uint32_t got, lost;
+            static uint32_t shown = 0;
+            if (Audio_Measured(&ms, &got, &lost) && (got != shown || lost)) {
+                AudioStats s{};
+                Audio_Stats(&s);
+                if (got != shown) {
+                    printf("latency out->in %.1f ms (drivers, USB, converters); playing through the pedal: ~%.1f ms\n", ms,
+                           ms + s.ringMs);
+                } else {
+                    printf("latency: no click came back (%u missed): cable from an output to input channel %d? level?\n", lost,
+                           audio.channel + 1);
+                }
+                fflush(stdout);
+                shown = got;
+            }
+            AudioStats s;
+            // "@audio": at the start, then when something went wrong, at most once a second
+            if (Audio_Stats(&s) && (first || getenv("VPEDAL_DEBUG") || s.underruns != reported.underruns || s.drops != reported.drops ||
+                                    s.overflows != reported.overflows)) {
+                printf("@audio %s latency %.1f ms underruns %u drops %u overflows %u load %.0f%%\n",
+                       s.asio ? "asio" : s.exclusive ? "exclusive" : "shared", s.latencyMs, s.underruns, s.drops, s.overflows, s.loadPeak);
+                fflush(stdout);
+                reported = s;
+                first = false;
+            }
+        }
+        Sleep1ms();
     }
     Audio_Close();
     Console_Flush();

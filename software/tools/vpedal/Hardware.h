@@ -25,9 +25,10 @@ struct Hardware {
 
 extern Hardware hw;
 
-// The engine lock: the audio callback holds it while it runs a buffer, the main loop while it runs App_Loop,
-// so the two never touch the engine at the same time (on the pedal the interrupt simply preempts the loop).
-// Recursive: App_CpuLoad takes it inside App_Loop.
+// The engine lock: the audio callback holds it while it runs a buffer, and AudioIO_Lock takes it, as on the board
+// (where AudioIO_Lock holds off the audio interrupt). The main loop runs App_Loop without it, as the board's
+// does: the board's audio interrupts the loop anywhere, and the PC's audio thread runs alongside it.
+// Recursive, so AudioIO_Lock works from inside the audio callback too.
 extern std::recursive_mutex engineLock;
 
 // "hw <what> <value>": knob1..6 / exp 0..1, fs1 / fs2 0|1, tog1 / tog2 0|1|2, gain <dB>, volume 0..1,

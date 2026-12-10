@@ -17,7 +17,8 @@ export PATH := $(GIT_USR_BIN);$(PATH)
 SHELL := sh.exe
 EXE   := .exe
 # MinGW g++ adds .exe to what it links
-LIBS  := -lwinmm
+LIBS  := -lwinmm -lole32 -luuid -ladvapi32
+ASIO  := AudioAsio.cpp
 else
 LIBS  := -lpthread -lm -ldl
 endif
@@ -42,7 +43,7 @@ SRCS := vpedal.cpp Platform.cpp AudioIO.cpp \
         $(call rwildcard,$(DAISYSP),*.cpp)
 
 ifneq ($(wildcard $(MINIAUDIO)/miniaudio.h),)
-SRCS += AudioMiniaudio.cpp miniaudio.c
+SRCS += AudioMiniaudio.cpp miniaudio.c $(ASIO)
 CXXFLAGS += -isystem $(MINIAUDIO)
 else
 SRCS += AudioNone.cpp

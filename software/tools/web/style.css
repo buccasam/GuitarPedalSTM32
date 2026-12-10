@@ -53,12 +53,14 @@ main { flex: 1; min-height: 0; }
 #tab-play { gap: 12px; padding: 12px; }
 .col { min-height: 0; display: flex; flex-direction: column; gap: 12px; }
 .pedal-col { flex: 0 0 auto; align-items: center; }
+#pedal-hint { width: 0; min-width: 100%; }  /* Wraps to the pedal's width, never widens the column */
+#status-audio.warn { color: var(--warn); }
 #pedal { height: calc(100vh - 120px); aspect-ratio: 560 / 782; }
 #pedal svg { width: 100%; height: 100%; user-select: none; touch-action: none; }
 .params-col { flex: 1 1 340px; overflow-y: auto; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
 .side-col { flex: 1 1 380px; overflow-y: auto; }
 
-body:not(.offline) .offline-only { display: none; }
+body:not(.offline):not(.virtual) .offline-only { display: none; }
 
 .module { margin-bottom: 12px; }
 .module-head { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
@@ -159,6 +161,7 @@ canvas { width: 100%; background: #101316; border-radius: 6px; display: block; }
 .vp-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }
 .vp-grid input[type=number] { width: 80px; }
 .vp-grid input[type=checkbox] { justify-self: start; }
+.vp-grid.asio .vp-wasapi { display: none; }  /* An ASIO driver is its own input and output */
 .vp-buttons { display: flex; gap: 8px; justify-content: flex-end; }
 #vconnect.online { background: #1d5f58; border-color: var(--accent); color: #fff; }
 .modal-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; width: min(900px, 92vw); max-height: 86vh; display: flex; flex-direction: column; gap: 8px; }

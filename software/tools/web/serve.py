@@ -379,12 +379,15 @@ def vpedal_build(chain):
 
 def vpedal_devices(chain):
     r = run([vpedal_build(chain), '--list-devices'], timeout=60)
-    out = {'backend': None, 'inputs': [], 'outputs': [], 'error': None if r['ok'] else r['err'] or r['out']}
+    out = {'backend': None, 'inputs': [], 'outputs': [], 'asio': [], 'error': None if r['ok'] else r['err'] or r['out']}
     for line in r['out'].splitlines():
         m = re.match(r'^(in|out) (\d+)(\*?) (.*)$', line)
         if m:
             out['inputs' if m.group(1) == 'in' else 'outputs'].append(
                 {'index': int(m.group(2)), 'default': m.group(3) == '*', 'name': m.group(4)})
+        elif re.match(r'^asio \d+ ', line):
+            n, name = line[5:].split(' ', 1)
+            out['asio'].append({'index': int(n), 'name': name})
         elif line.startswith('backend '):
             out['backend'] = line[8:]
         elif line.startswith('none:'):
@@ -400,11 +403,14 @@ class VirtualPedal:
         exe = vpedal_build(req.get('chain', ''))
         args = [exe, '--channel', str(int(req.get('channel', 1))), '--gain', str(float(req.get('gain', 0))),
                 '--volume', str(float(req.get('volume', 1)))]
-        for key in ('in', 'out'):
-            if req.get(key) is not None and int(req[key]) >= 0:
-                args += ['--' + key, str(int(req[key]))]
-        if req.get('shared'):
-            args.append('--shared')
+        if req.get('asio') is not None and int(req['asio']) >= 0:
+            args += ['--asio', str(int(req['asio']))]  # One ASIO driver does input and output
+        else:
+            for key in ('in', 'out'):
+                if req.get(key) is not None and int(req[key]) >= 0:
+                    args += ['--' + key, str(int(req[key]))]
+            if req.get('shared'):
+                args.append('--shared')
         self.chain = req['chain']
         self.listeners = []
         self.lock = threading.Lock()

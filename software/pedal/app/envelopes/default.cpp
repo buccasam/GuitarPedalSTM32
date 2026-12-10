@@ -6,6 +6,8 @@
 
 ENVELOPE(default) = {
     "set detect.window 5",
+    "set detect.reset on",
+    "set detect.floor -80",
     "set env1.on on",
     "set env1.level -40",
     "set env1.rearm 6",
