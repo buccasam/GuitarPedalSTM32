@@ -1,0 +1,335 @@
+# Firmware Architecture
+
+How the pedal firmware is organised, and the rules that keep it modular. This is the plan to work towards. The
+[Roadmap](#roadmap) says what exists today.
+
+See [DEVELOPMENT.md](DEVELOPMENT.md) for building and flashing.
+
+## Goals
+
+- **Write each thing once.** Tap tempo, LFOs, debouncing and the codec are shared by every effect, never copied into one.
+- **Small pieces you can read.** One module per file, each under ~300 lines, with a header comment saying what it does and what it doesn't.
+- **Effects are pure DSP.** They can be tested on a PC with WAV files, without flashing the board.
+- **Controls are data, not code.** Which knob drives which parameter, the LFOs and their tempo multiples are a routing table you edit live from a web page over UART.
+- **Structure stays simple.** The effect chain is a short C++ file. Changing it means a reflash, and that's fine.
+
+## Layers
+
+```
+            ┌───────────────────────────────────────────────┐
+            │ tools/web (browser)    tools/render (PC)      │   off the pedal
+            └───────────────┬───────────────────────────────┘
+                            │ text protocol over UART (ST-Link VCP)
+┌───────────────────────────┴───────────────────────────────────┐
+│ app/      main loop, Remote (protocol), chain, presets         │
+├────────────────────────────────────────────────────────────────┤
+│ effects/  Flinch, Delay, ...        pure DSP, no HAL           │
+├────────────────────────────────────────────────────────────────┤
+│ lib/      params, mod matrix, tempo, LFOs, buffers, envelopes  │
+│           + deps/DaisySP              no HAL                   │
+├────────────────────────────────────────────────────────────────┤
+│ platform/ audio I/O, codec, ADC, footswitches, LEDs, relay,    │
+│           UART console, flash storage, CPU meter    HAL only   │
+├────────────────────────────────────────────────────────────────┤
+│ Core/     CubeMX-generated init (clocks, DMA, pins)            │
+└────────────────────────────────────────────────────────────────┘
+```
+
+Rules:
+
+1. **Only `platform/` and `Core/` include STM32 HAL headers.** `lib/`, `effects/` and `app/chain*` must compile on a PC.
+2. **Dependencies point down only.** An effect never knows about knobs, footswitches or UART; it only sees parameter values.
+3. **`Core/` stays as CubeMX generates it.** `main()` initialises the hardware and then calls `App_Init()` / `App_Loop()`.
+   Our code lives outside `Core/`, so regenerating from the `.ioc` file never overwrites it.
+4. **Nothing allocates after `Init()`.** All buffers are static and sized at compile time.
+5. **The audio interrupt never prints, blocks or touches flash.** UART, protocol parsing and preset saving run in the main loop.
+
+### Directory layout
+
+```
+software/
+  deps/DaisySP/                 submodule: oscillators, filters, delay lines, ...
+  stm32h7b0vbt6_guitar_pedal/   CubeMX project + Makefile (Core/, Drivers/, linker scripts)
+  pedal/
+    platform/   AudioIO, Codec (CS4270), Controls (6 knobs + EXP), Footswitch, Toggle, Leds,
+                Relay, Console (UART3), Storage (flash), CpuMeter
+    lib/
+      params/   ParamDesc, ParamRegistry, smoothing, curves
+      mod/      ModMatrix, sources (knob, exp, footswitch, toggle, SyncedLfo)
+      tempo/    TapTempo, TempoClock
+      dsp/      HistoryBuffer, SCurve/fades, ...  (software/util/ moves in here over time)
+    effects/
+      flinch/   Flinch.h, Flinch.cpp
+      selftest/ the fx/test board checks, as an effect
+    app/
+      App.cpp     App_Init / App_Loop / audio callback glue
+      Remote.cpp  text protocol
+      Presets.cpp
+      chains/     one file per build: flinch.cpp, selftest.cpp, ...
+  tools/
+    web/        index.html: the editor, no server
+    render/     PC build: WAV in → chain → WAV out
+    plot.py     waveform + spectrogram, before/after
+```
+
+## The effect interface
+
+```cpp
+// lib/params/ParamDesc.h
+enum class Curve : uint8_t { Linear, Log, Stepped };
+
+struct ParamDesc {
+    const char* id;       // "duty": full id becomes "flinch.duty"
+    const char* name;     // "Duty", shown in the web app
+    float       min, max, def;
+    const char* unit;     // "ms", "%", "" ...
+    Curve       curve;
+};
+
+// lib/Effect.h
+struct Context {          // filled in once per block by the app
+    float    sampleRate;
+    float    bpm;         // from the one shared TapTempo / TempoClock
+    float    beatPhase;   // 0..1 within the current beat
+};
+
+class Effect {
+public:
+    virtual const char* Name() const = 0;                          // "flinch", the id prefix
+    virtual const ParamDesc* Params(size_t& count) const = 0;
+    virtual void Init(float sampleRate) = 0;                       // last chance to set up
+    virtual void Update(const float* params, const Context&) = 0;  // once per block, values in Params() order
+    virtual void Process(float* buf, size_t frames) = 0;           // mono, in place
+};
+```
+
+An effect reads its parameter values as an array indexed by its own enum. It doesn't know where they come from: a knob,
+an LFO, the web app or a preset. Footswitch actions that belong to an effect, like Flinch's freeze, are parameters too
+(`flinch.hold`, 0 or 1). A footswitch is routed to them like any other source.
+
+The chain wraps each effect in a **slot** that adds two parameters automatically, so effects don't implement them:
+
+- `<name>.on`: bypass, with a short crossfade
+- `<name>.mix`: dry/wet
+
+## Parameters and the mod matrix
+
+**ParamRegistry** collects every slot's `ParamDesc`s at start-up, plus the global ones (`tempo.bpm`, `tempo.div`, ...).
+Each parameter has a **base value** (set by the web app, a preset, or `set`). Ids are always `<effect>.<param>`.
+
+**ModMatrix** is a fixed-size table of **16 routes**:
+
+| Source | → Destination | Amount | Mode |
+|---|---|---|---|
+| `knob1` | `flinch.duty` | 1.0 | `abs` |
+| `exp` | `flinch.mix` | 1.0 | `abs` |
+| `lfoA` | `flinch.edge` | 0.4 | `offset` |
+| `fs1` | `flinch.hold` | 1.0 | `abs` |
+| `fs2` | `tempo.tap` | | `trigger` |
+| `fs1` | `led.2` | 1.0 | `abs` |
+| `beat` | `led.1` | 1.0 | `abs` |
+
+- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**), `beat` (a short pulse on
+  each beat of `TempoClock`), later `env` (envelope follower). Each produces 0..1 (LFOs produce -1..1).
+- **`exp` is calibrated per preset.** The raw ADC reading is mapped through the preset's heel/toe range
+  (`exp range 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
+  have its range adjusted without touching its routes.
+- **Modes:**
+  - `abs`: the source sets the value across the parameter's range, scaled by amount. A knob has at most one `abs` route
+    per parameter.
+  - `offset`: added to the base value, as a fraction of the range. This is how LFOs and expression sweeps work.
+  - `trigger`: fires on a rising edge, for actions like `tempo.tap`.
+- **Destinations** can also be another route's amount (`route.3.amount`), so a knob can set an LFO's depth.
+- **Footswitch behaviour** (momentary vs latching) is a property of the source: `fs1 mode latch`.
+- **Footswitches never change presets.** Presets are loaded over UART only, so the footswitches are always free
+  for the effect.
+- **The LEDs are destinations, not fixed indicators.** `led.1` and `led.2` are global parameters (0..1) like any
+  other, so a preset decides what they show: a footswitch's state (bypass), `beat` (tempo blink), an LFO, etc.
+  They're GPIO on/off today (lit above 0.5); with TIM3 PWM, which `main.cpp` already has placeholders for, the
+  value becomes brightness and an LFO can fade them.
+
+Every block the app:
+
+1. reads the controls (platform)
+2. advances `TempoClock` and the LFOs
+3. computes `value = clamp(base + Σ routes)`, then smooths it (one-pole, ~5 ms) to avoid zipper noise
+4. calls `Update()` on each slot, then `Process()` on each slot in chain order
+
+A block is 12 frames (250 µs at 48 kHz), so this runs at 4 kHz. That's far faster than any knob needs, and the
+matrix loop for ~20 routes is a small part of the budget.
+
+**Soft takeover.** When a preset loads or a knob is reassigned, the knob's physical position won't match the value. The
+knob's route stays inactive until the knob passes through the current value, so the parameter never jumps.
+
+**Thread safety.** The main loop (Remote) writes base values (single floats, atomic on the M7). Route edits are made on a
+copy of the table and swapped in with one pointer write, so the audio side never reads a half-written route.
+
+## Tempo and LFOs
+
+- **TapTempo**: taps in, BPM out (today's moving-average-of-4 logic, from `main.cpp`). It knows nothing about footswitches.
+- **TempoClock**: owns the BPM and a running beat phase. Anything tempo-synced reads from it.
+- **SyncedLfo**: shape (sine, tri, square, saw, ramp, S&H), a **tempo multiple** (`1/4x`, `1/2x`, `1x`, `2x`, dotted,
+  triplet) or a free rate in Hz, and a phase offset. Built on DaisySP's `Oscillator`, with its phase driven by
+  `TempoClock` so it stays locked when you re-tap.
+
+## Live vs reflash
+
+**Structure is code, settings are data.**
+
+| Changed live (UART, presets) | Needs a reflash |
+|---|---|
+| Every parameter value | Which effects are in the build |
+| Each effect's `mix` and `on` | Chain order and topology (series, parallel, dry path) |
+| Knob / EXP / footswitch / toggle assignments | Buffer sizes (max delay time, Flinch history length) |
+| LFO shape, rate, tempo multiple, depth | New parameters, LFO shapes or source types |
+| Tap tempo, divisions | New protocol commands, footswitch behaviours |
+| Saving and loading presets | Sample rate, block size, anything in `platform/` |
+
+The chain is one file per build:
+
+```cpp
+// app/chains/flinch_delay.cpp
+static Flinch flinch;
+static Delay  delay;
+Effect* const kChain[] = { &flinch, &delay };   // series, in this order
+```
+
+`make CHAIN=flinch_delay` picks the file. Every chain lives on `main` side by side; there's no runtime routing engine.
+
+## UART protocol
+
+ASCII lines ending in `\n` over UART3, 115200 baud, through the ST-Link V3 virtual COM port (`/dev/ttyACM0`, `COMx`).
+It's readable in any serial terminal, so every feature is tested by hand before the web app uses it.
+
+- Each command gets zero or more data lines, then `ok` or `err <reason>`.
+- Unsolicited lines (meters, button events) start with `@`, so they're easy to tell apart from replies.
+
+```
+> list
+< param flinch.duty "Duty" 0.1 2.0 1.0 "" lin
+< param flinch.div "Division" 0 6 3 "" step
+< param flinch.mix "Mix" 0 1 1 "" lin
+< source knob1 knob2 knob3 knob4 knob5 knob6 exp fs1 fs2 tog1 tog2 lfoA lfoB lfoC lfoD
+< chain flinch
+< ok
+> get flinch.duty
+< flinch.duty 1.25
+< ok
+> set flinch.duty 0.8
+< ok
+> route knob1 flinch.duty 1.0 abs        → assigns a route, replies with its index
+< route 0
+< ok
+> unroute 0
+> routes                                 → lists the table
+> lfo A tri 1/2x                         → shape, tempo multiple (or "2.5hz")
+> fs1 mode momentary
+> exp range 0.05 0.92                    → heel/toe calibration, saved in the preset
+> save 2  |  load 2  |  dump             → presets; dump prints the current state as commands
+> watch on                               → ~20 Hz stream:
+< @meter knob 0.12 0.50 ... exp 0.00 bpm 120.0 lfo 0.25 0.75 ... cpu 31
+```
+
+`list` matters most: **the web app builds its UI from the pedal's own description**, so a new parameter in an effect
+shows up in the browser without changing the web app.
+
+At 115200 baud (~11 KB/s) a 20 Hz meter line is a few percent of the link. If it gets tight, raise the baud rate in
+`platform/Console`.
+
+## Presets and storage
+
+**A preset is a text file of protocol commands**: the output of `dump`.
+
+```
+set flinch.duty 0.8
+set tempo.bpm 120
+route knob1 flinch.duty 1.0 abs
+exp range 0.05 0.92
+lfo A tri 1/2x
+route lfoA flinch.edge 0.4 offset
+```
+
+Loading a preset replays its lines through Remote. This means:
+
+- one parser for live editing, presets, the web app's import/export and the PC render tool
+- **presets survive chain changes**: lines naming parameters that no longer exist return `err` and are skipped, and new
+  parameters keep their defaults
+- you can read and edit presets in a text editor
+
+Storage: the **last 8 KB flash sector (0x0801E000)** is reserved for presets. The linker script's `FLASH` length drops
+from 128K to 120K, so code can never grow into it. Check that `make flash` only erases the sectors it writes, so a
+reflash keeps the presets.
+
+At power-up the pedal loads **the last preset loaded**, so it comes back exactly as you left it. Its slot number is
+stored in the same sector.
+
+Saving erases and rewrites the whole sector. The H7B0 has a single flash bank, so an erase stalls the CPU and the audio
+glitches; **the output is muted during a save** (presets are saved between songs, not mid-note).
+
+## Web app (`tools/web/`)
+
+One static `index.html`. It connects with the **Web Serial API** (Chrome or Edge), with no server or install.
+
+- **Connect** → `list` → a slider for every parameter, grouped by effect
+- **Routing table**: sources × destinations, amount, mode
+- **LFO editor**: shape, tempo multiple, depth, with a live phase display from `@meter`
+- **Live view**: knob positions, EXP, BPM, LED states, CPU %
+- **EXP calibration**: rock the pedal heel to toe and the page records the range (`exp range ...`)
+- **Presets**: save/load slots on the pedal, import/export `.txt` files
+
+The page only sends the commands above. Anything it does can also be typed in a terminal.
+
+## PC tools (`tools/render/`, `tools/plot.py`)
+
+`lib/` + `effects/` + a chain file, built with the host `g++`:
+
+```
+render --chain flinch --preset my.txt --events events.txt in.wav out.wav
+python tools/plot.py in.wav out.wav
+```
+
+`events.txt` scripts what a player would do (`1.0 fs1 down`, `1.5 knob2 0.7`, `0.0 tap 120`) through the same
+mod-matrix sources. Use it to hear and see a change before flashing, and to test the fiddly parts (tap averaging, edge
+fades, LFO sync) with exact timing.
+
+## Resource budget
+
+| Resource | Size | Notes |
+|---|---|---|
+| CPU | 280 MHz; **70,000 cycles per 12-frame block** | `CpuMeter` reports % used per block (DWT cycle counter); keep under ~70% |
+| Flash | 128 KB, 120 KB for code | ~53 KB used today. **Most likely to run out first**: check `arm-none-eabi-size` after adding effects or DaisySP modules |
+| RAM | 1 MB AXI + 128 KB + 32 KB + 128 KB DTCM + 64 KB ITCM | Flinch alone uses ~450 KB of buffers. Each effect's static buffers are listed in its header comment |
+
+## Repository workflow
+
+- **Every effect lives on `main`**, in its own folder, with its own chain file.
+- **Branches are short-lived and for one change**: `feat/tap-tempo-lib`, `fx/flinch-edge-fade`. Merge them, then delete them.
+- **One module per change.** The `.h` (the interface) is agreed first, then the `.cpp` is written.
+- The `fx/test` and `fx/flinch` branches become the `selftest` and `flinch` chains, and are then retired.
+
+## Roadmap
+
+Each step leaves the pedal working.
+
+| # | Step | Done when |
+|---|---|---|
+| 1 | Split `main.cpp` into `platform/` and `app/`, no change in behaviour | Flinch plays exactly as before; `Core/main.cpp` only calls `App_Init`/`App_Loop` |
+| 2 | `lib/tempo`: TapTempo, TempoClock | Flinch takes its BPM from `TempoClock` |
+| 3 | `Effect` + `ParamRegistry`; port Flinch | Flinch is `effects/flinch/`, declares its params; chain file `flinch.cpp` |
+| 4 | `ModMatrix` with knob, EXP, footswitch, toggle sources, plus default routes | Same behaviour as today, but driven by the table |
+| 5 | Remote: `list/get/set/route/routes/watch` | Every command works from a serial terminal |
+| 6 | `tools/web`: connect, sliders, routing table, live view | Reassign a knob from the browser |
+| 7 | `SyncedLfo` sources | An LFO at ½× tap modulates a Flinch param, phase shown live |
+| 8 | Presets in flash (`dump/save/load`) | A preset survives power cycle and reflash |
+| 9 | `tools/render` + `plot.py` | Render a WAV through `flinch` with an events file |
+| 10 | `selftest` chain; retire `fx/test` and `fx/flinch` | Both branches deleted |
+
+## Decisions
+
+| Question | Decision |
+|---|---|
+| LEDs: fixed meaning or matrix destinations? | **Destinations** (`led.1`, `led.2`), set by each preset |
+| How many LFOs and routes? | **4 LFOs, 16 routes** to start |
+| Presets selectable from the footswitches? | **No.** Presets load over UART only |
+| EXP calibration per pedal or per preset? | **Per preset** (`exp range`, saved in the preset) |
+| Which preset loads at power-up? | **The last one loaded** (its slot number is stored with the presets) |
