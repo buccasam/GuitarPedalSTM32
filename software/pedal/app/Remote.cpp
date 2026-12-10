@@ -1,81 +1,15 @@
 #include "app/Remote.h"
 
 #include <cmath>
-#include <cstdio>
 #include <cstring>
 #include <strings.h>
 
 #include "app/Chain.h"
 #include "app/Engine.h"
+#include "lib/params/ParamText.h"
 #include "platform/Console.h"
 
 namespace {
-
-// Formats v with up to 3 decimals, trailing zeros removed ("1000", "0.707", "-6.5").
-// The console's printf has no float support, to keep the firmware small.
-void FormatValue(float v, char *buf, size_t size)
-{
-    long milli = lroundf(v * 1000.0f);
-    bool negative = milli < 0;
-    unsigned long mag = (unsigned long) (negative ? -milli : milli);
-    unsigned long whole = mag / 1000, frac = mag % 1000;
-    char fracStr[5] = "";
-    if (frac) {
-        fracStr[0] = '.';
-        fracStr[1] = (char) ('0' + frac / 100);
-        fracStr[2] = (char) ('0' + frac / 10 % 10);
-        fracStr[3] = (char) ('0' + frac % 10);
-        fracStr[4] = '\0';
-        for (int i = 3; i > 0 && fracStr[i] == '0'; i--) fracStr[i] = '\0';
-    }
-    snprintf(buf, size, "%s%lu%s", negative ? "-" : "", whole, fracStr);
-}
-
-// Parses a plain decimal number ("1000", "-6.5", ".25"). The C library's strtof would work too, but it
-// costs ~10 KB of flash for exponents and hex floats we don't need.
-bool ParseNumber(const char *s, float *out)
-{
-    bool negative = (*s == '-');
-    if (*s == '-' || *s == '+') s++;
-    float value = 0.0f, scale = 1.0f;
-    bool digits = false, point = false;
-    for (; *s; s++) {
-        if (*s >= '0' && *s <= '9') {
-            digits = true;
-            if (point) {
-                scale *= 0.1f;
-                value += (float) (*s - '0') * scale;
-            } else {
-                value = value * 10.0f + (float) (*s - '0');
-            }
-        } else if (*s == '.' && !point) {
-            point = true;
-        } else {
-            return false;
-        }
-    }
-    if (!digits) return false;
-    *out = negative ? -value : value;
-    return true;
-}
-
-const char *CurveName(Curve c)
-{
-    switch (c) {
-    case Curve::Log:     return "log";
-    case Curve::Stepped: return "step";
-    default:             return "lin";
-    }
-}
-
-// The label for value v of a Stepped parameter with labels, or nullptr
-const char *LabelFor(const ParamDesc &d, float v)
-{
-    if (!d.labels) return nullptr;
-    long i = lroundf(v - d.min);
-    long n = lroundf(d.max - d.min);
-    return (i >= 0 && i <= n) ? d.labels[i] : nullptr;
-}
 
 void PrintValue(int index)
 {
@@ -83,7 +17,7 @@ void PrintValue(int index)
     char id[32], value[16];
     reg.FullId(index, id, sizeof(id));
     FormatValue(reg.Get(index), value, sizeof(value));
-    const char *label = LabelFor(reg.Desc(index), reg.Get(index));
+    const char *label = ParamLabel(reg.Desc(index), reg.Get(index));
     const char *unit = reg.Desc(index).unit;
     if (label) {
         Console_Printf("%s %s (%s)\n", id, value, label);
@@ -125,21 +59,6 @@ void List()
     }
 }
 
-// Parses a number, or a label of a Stepped parameter. Returns false if it's neither.
-bool ParseValue(const ParamDesc &d, const char *text, float *value)
-{
-    if (d.labels) {
-        long n = lroundf(d.max - d.min);
-        for (long l = 0; l <= n; l++) {
-            if (strcasecmp(text, d.labels[l]) == 0) {
-                *value = d.min + (float) l;
-                return true;
-            }
-        }
-    }
-    return ParseNumber(text, value);
-}
-
 bool Set(const char *id, const char *text)
 {
     ParamRegistry &reg = Engine::Params();
@@ -149,7 +68,7 @@ bool Set(const char *id, const char *text)
         return false;
     }
     float value;
-    if (!ParseValue(reg.Desc(index), text, &value)) {
+    if (!ParseParamValue(reg.Desc(index), text, &value)) {
         Console_Printf("err bad value '%s'\n", text);
         return false;
     }

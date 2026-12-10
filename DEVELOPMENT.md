@@ -164,6 +164,22 @@ the roadmap; this is where things are today.
 - `make` prints the `text`/`bss` sizes. `arm-none-eabi-nm -SC --size-sort build/pedal.elf | tail` shows the biggest symbols.
 - Don't use `new`/`malloc` or `std::vector` for audio buffers. The heap is tiny.
 
+### Trying effects on the PC
+
+`software/tools/render/render.sh` runs a chain over a WAV file with the same code as the pedal, so you can hear and
+measure a change before flashing. It needs `g++` and `make`.
+
+```bash
+cd software/tools/render
+./render.sh flinch --list                                   # the chain's parameters
+./render.sh flinch --bpm 120 --at 1 "flinch.hold 1" --at 3 "flinch.hold 0" my_di.wav out.wav
+./render.sh flinch --set "flinch.div 1/8" gen:pluck out.wav  # generated input, no recording needed
+```
+
+`--set` and `--at <seconds>` take the same `<id> <value>` as the UART `set` command. Inputs can be a WAV (16/24/32-bit,
+first channel used) or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `gen:noise`, `gen:impulse`. See the top of
+[render.cpp](software/tools/render/render.cpp) for all options.
+
 ### Starting a new effect
 
 Until the `Effect` interface exists (roadmap step 3), an effect is a pair of files in `app/` like `Flinch.h/.cpp`,
