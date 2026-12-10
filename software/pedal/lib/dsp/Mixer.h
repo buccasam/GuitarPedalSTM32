@@ -22,4 +22,5 @@ public:
 private:
     float targetA_ = 1.0f, targetB_ = 1.0f;  // Linear gains wanted
     float gainA_ = 1.0f, gainB_ = 1.0f;      // Linear gains at the end of the last block
+    bool  primed_ = false;                   // First Update jumps straight to the targets
 };

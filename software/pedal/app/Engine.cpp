@@ -1,6 +1,9 @@
 #include "app/Engine.h"
 
 #include "app/Chain.h"
+#include "lib/params/ParamText.h"
+
+#include <cstring>
 
 namespace {
 
@@ -23,6 +26,20 @@ void Init(float sampleRate, float bpm)
         registry.Add(*modules[i]);
     }
     registry.InitAll(sampleRate);
+
+    // The chain's own starting values: "<id> <value>"
+    for (const char *const *line = kChainSetup; *line; line++) {
+        char id[48];
+        const char *space = strchr(*line, ' ');
+        if (!space || (size_t) (space - *line) >= sizeof(id)) continue;
+        memcpy(id, *line, (size_t) (space - *line));
+        id[space - *line] = '\0';
+        int index = registry.Find(id);
+        float value;
+        if (index >= 0 && ParseParamValue(registry.Desc(index), space + 1, &value)) {
+            registry.Set(index, value);
+        }
+    }
 }
 
 void Process(const float *in, float *out, size_t frames)

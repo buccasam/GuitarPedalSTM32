@@ -4,6 +4,7 @@
 #include "effects/flinch/Flinch.h"
 
 const char *const kChainName = "flinch";
+const char *const kChainSetup[] = {nullptr};
 const char *const kChainFs1Param = "flinch.hold";
 
 static Flinch flinch("flinch");

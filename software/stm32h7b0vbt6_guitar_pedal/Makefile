@@ -60,7 +60,11 @@ $(BUILD)/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/%.cpp.o: %.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/%.s.o: %.s ; @mkdir -p $(@D); $(CC) $(MCU) -x assembler-with-cpp -c $< -o $@
 
-$(BUILD)/$(TARGET).elf: $(OBJS)
+# Marks which chain the last link used, so switching CHAIN always relinks
+CHAIN_STAMP := $(BUILD)/chain.$(CHAIN)
+$(CHAIN_STAMP): ; @mkdir -p $(@D); rm -f $(BUILD)/chain.*; touch $@
+
+$(BUILD)/$(TARGET).elf: $(OBJS) $(CHAIN_STAMP)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@
 	$(SIZE) $@
 

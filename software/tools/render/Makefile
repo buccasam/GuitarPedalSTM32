@@ -7,7 +7,7 @@ DAISYSP := ../../deps/DaisySP/Source
 BUILD   := build
 
 CXX      ?= g++
-CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -I. -I$(PEDAL) -I$(DAISYSP) -I$(DAISYSP)/Utility
+CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
 
 # Everything except the hardware: lib/, effects/, the engine and one chain
 SRCS := render.cpp Wav.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/chains/$(CHAIN).cpp \

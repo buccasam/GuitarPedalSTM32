@@ -25,14 +25,18 @@ const ParamDesc *Mixer::Params(size_t &count) const
 
 void Mixer::Init(float)
 {
-    gainA_ = targetA_;
-    gainB_ = targetB_;
+    primed_ = false;
 }
 
 void Mixer::Update(const float *p, const Context &)
 {
     targetA_ = DbToGain(p[kGainA]);
     targetB_ = DbToGain(p[kGainB]);
+    if (!primed_) {
+        gainA_ = targetA_;
+        gainB_ = targetB_;
+        primed_ = true;
+    }
 }
 
 void Mixer::Process(const float *a, const float *b, float *out, size_t frames)

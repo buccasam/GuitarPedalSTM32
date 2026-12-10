@@ -14,6 +14,10 @@
 
 extern const char *const kChainName;
 
+// Starting values that differ from the modules' defaults, as "<id> <value>" lines (same format as the
+// UART `set` command), ending with nullptr.
+extern const char *const kChainSetup[];
+
 // Parameter driven by footswitch 1 (held = 1), or nullptr. Replaced by the mod matrix in roadmap step 4.
 extern const char *const kChainFs1Param;
 
