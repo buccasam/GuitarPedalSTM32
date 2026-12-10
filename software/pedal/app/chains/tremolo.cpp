@@ -4,6 +4,7 @@
 #include "effects/tremolo/Tremolo.h"
 
 const char *const kChainName = "tremolo";
+CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
     "set trem.on 0",
     "route fs1 trem.on",  // Held = on

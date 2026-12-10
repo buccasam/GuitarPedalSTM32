@@ -8,7 +8,7 @@ import { PedalLink } from './serial.js';
 import { PedalState, SOURCES, MODES, toPos, fromPos, fmt, display, routeCommand } from './state.js';
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
-import { check, generate, parseSetup, TEMPLATES } from './chaingen.js';
+import { check, generate, parseSetup, parseEnvelope, TEMPLATES } from './chaingen.js';
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 
@@ -26,7 +26,8 @@ const livePlayer = new LivePlayer();
 // Every change to the settings also goes to live listening, if it's on, so you hear what the pedal would do
 const mirror = (cmd) => livePlayer.queue(cmd);
 let view = null;
-let chains = [];   // [{name, generated}]
+let chains = [];   // [{name, generated, envelope}]
+let envelopes = [];  // Envelope file names (app/envelopes/<name>.cpp)
 let modules = [];  // Module catalogue from the helper
 
 // ---- Helper API ----
@@ -160,8 +161,16 @@ async function sync() {
 
 function setOnline(online) {
   document.body.classList.toggle('offline', !online);
-  $('connect').textContent = online ? 'Disconnect' : 'Connect pedal';
-  $('connect').classList.toggle('online', online);
+  const virtual = online && link.virtual;
+  $('connect').textContent = online ? (virtual ? 'Stop' : 'Disconnect') : 'Connect pedal';
+  $('connect').classList.toggle('online', online && !virtual);
+  $('vconnect').classList.toggle('online', virtual);
+  $('vconnect').textContent = virtual ? '🎸 Virtual pedal: on' : '🎸 Virtual pedal';
+  $('vconnect').disabled = online && !virtual;
+  $('listen').disabled = virtual;  // You hear the virtual pedal itself; Before/After and volume go to it
+  $('pedal-hint').textContent = virtual
+    ? 'Virtual pedal: the knobs, toggles and footswitches are the pedal\'s own. A knob takes over its parameter once it passes the parameter\'s value (soft takeover); hold a footswitch to press it.'
+    : 'Drag a knob up/down (shift = fine, double-click = default). Click a toggle to move it, hold a footswitch to press it.';
 }
 
 $('connect').addEventListener('click', async () => {
@@ -180,6 +189,7 @@ $('connect').addEventListener('click', async () => {
 link.addEventListener('close', async () => {
   setOnline(false);
   log('pedal disconnected: working offline', 'info');
+  hwTouched.clear();
   await loadOffline(state.chain || 'flinch');
 });
 
@@ -190,7 +200,10 @@ link.addEventListener('event', (e) => {
   const w = line.split(' ');
   switch (w[0]) {
     case 'src':
-      SOURCES.forEach((s, i) => { if (w[i + 1] !== undefined) state.sources[s] = +w[i + 1]; });
+      SOURCES.forEach((s, i) => {
+        if (w[i + 1] === undefined || performance.now() - (hwTouched.get(s) ?? -1e9) < 400) return;
+        state.sources[s] = +w[i + 1];
+      });
       refreshPedal();
       showLfos();
       break;
@@ -251,12 +264,29 @@ function shortName(dest) {
   return state.byId.get(dest)?.name ?? dest;
 }
 
+// The knob position at which an abs route puts its parameter at pos
+const knobFor = (r, pos) => Math.min(1, Math.max(0, r.amount >= 0 ? pos / (r.amount || 1) : (pos - 1) / r.amount));
+
+// Virtual pedal: a knob or toggle moved in the page. It moves the virtual hardware; the pedal's app does the rest
+// and its watch lines bring the parameters back. Value 0..1; for a toggle, hwValue is its position 0..2.
+const hwTouched = new Map();  // control -> time it was last moved here; '@src' readings are ignored for a moment
+function moveControl(src, value, hwValue = value) {
+  state.sources[src] = value;
+  hwTouched.set(src, performance.now());
+  link.hw(src, hwValue);
+  refreshPedal();
+}
+
 function refreshPedal() {
   if (!view) return;
   for (let i = 0; i < 6; i++) {
     const src = 'knob' + (i + 1);
     const r = state.absRoute(src);
-    if (r) {
+    if (link.virtual) {
+      // A real knob: it stays where it was turned, and the parameter follows once it's picked up
+      const p = r && state.byId.get(r.dest);
+      view.setKnob(i, state.sources[src], p ? `${p.name} ${display(p, p.value)}` : '', !!p);
+    } else if (r) {
       const p = state.byId.get(r.dest);
       const pos = toPos(p, p.value);
       const knob = r.amount >= 0 ? pos / (r.amount || 1) : (pos - 1) / r.amount;
@@ -287,6 +317,7 @@ async function makePedal() {
   const geometry = await (await fetch('img/geometry.json')).json();
   view = new PedalView($('pedal'), geometry, {
     knob(i, pos, final) {
+      if (link.virtual) { moveControl('knob' + (i + 1), pos); return; }
       const r = state.absRoute('knob' + (i + 1));
       if (!r) return;
       const p = state.byId.get(r.dest);
@@ -296,10 +327,16 @@ async function makePedal() {
     },
     knobReset(i) {
       const r = state.absRoute('knob' + (i + 1));
+      if (link.virtual) {
+        // Turn the knob to where the parameter's default is
+        if (r) { const p = state.byId.get(r.dest); moveControl('knob' + (i + 1), knobFor(r, toPos(p, p.def))); }
+        return;
+      }
       if (r) setParam(r.dest, state.byId.get(r.dest).def);
     },
     async toggle(i, position) {
       const src = 'tog' + (i + 1);
+      if (link.virtual) { moveControl(src, position / 2, position); return; }
       if (link.connected) {
         state.sources[src] = position / 2;
         refreshPedal();
@@ -311,6 +348,7 @@ async function makePedal() {
     async footswitch(i, down) {
       const src = 'fs' + (i + 1);
       refreshPedal();
+      if (link.virtual) { link.hw(src, down ? 1 : 0); return; }
       if (link.connected) await send(`source ${src} ${down ? 1 : 0}`);
       else offlineSwitch(src, down ? 1 : 0);
     },
@@ -610,9 +648,10 @@ const ENVS = ['env1', 'env2'];
 const STAGES = ['idle', 'attack', 'hold', 'release'];
 const envParam = (env, key) => state.byId.get(`${env}.${key}`);
 const hasEnvelopes = () => state.byId.has('env1.level');
+const envOn = (env) => (envParam(env, 'on')?.value ?? 1) >= 0.5;  // Firmware without env.on: always on
 const scope = new EnvScope($('env-scope'), {
   layers: () => (hasEnvelopes()
-    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value, active: true }))
+    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value, active: envOn(e) }))
     : []),
   onLevel: (i, db) => setParam(`${ENVS[i]}.level`, db),
 });
@@ -628,7 +667,7 @@ function drawEnvCurves() {
   envCurves.forEach((canvas, i) => {
     const v = (k) => envParam(ENVS[i], k).value;
     drawCurve(canvas, { attack: v('attack'), hold: v('hold'), release: v('release'), peak: v('peak'), holdEnd: v('holdend'),
-      aCurve: Math.round(v('acurve')), rCurve: Math.round(v('rcurve')) }, ENV_COLORS[i].line, true);
+      aCurve: Math.round(v('acurve')), rCurve: Math.round(v('rcurve')) }, ENV_COLORS[i].line, envOn(ENVS[i]));
   });
 }
 
@@ -649,9 +688,9 @@ function buildEnvelope() {
         h('span', { className: 'hint', textContent: `${env}: attack to peak, hold sliding to hold end, release` })),
       canvas);
     card.style.setProperty('--layer', ENV_COLORS[i].line);
-    // Trigger, then the shape in the order it runs
-    for (const k of ['level', 'rearm', 'mode', 'retrig', 'attack', 'acurve', 'peak', 'hold', 'holdend', 'release', 'rcurve']) {
-      card.append(paramRow(envParam(env, k)));
+    // On, then the trigger, then the shape in the order it runs
+    for (const k of ['on', 'level', 'rearm', 'mode', 'retrig', 'attack', 'acurve', 'peak', 'hold', 'holdend', 'release', 'rcurve']) {
+      if (envParam(env, k)) card.append(paramRow(envParam(env, k)));
     }
     $('env-layers').append(card);
   });
@@ -720,6 +759,91 @@ $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; 
   }
   requestAnimationFrame(envLoop);
 })();
+
+// ---- Envelope files: the detector's and envelopes' settings, kept apart from presets ----
+//
+// app/envelopes/<name>.cpp holds every detect.* / env1.* / env2.* value; a chain starts with the one its
+// CHAIN_ENVELOPE(<name>) names. Presets keep the routes from the envelopes but not these settings.
+
+const ENV_IDS = /^(detect|env1|env2)\./;
+
+// A preset line that sets an envelope setting ("set env1.level -30", or "env1.level -30")
+function isEnvelopeSetting(line) {
+  const w = line.trim().split(/\s+/);
+  return (w[0] === 'set' && ENV_IDS.test(w[1] ?? '')) || (w.length === 2 && ENV_IDS.test(w[0]));
+}
+
+// The current settings as an envelope file's lines; labels where a setting has them ("set env1.mode gate")
+function envelopeLines() {
+  return state.params.filter((p) => ENV_IDS.test(p.id))
+    .map((p) => `set ${p.id} ${p.labels ? display(p, p.value) : fmt(p.value)}`);
+}
+
+function fillEnvelopeSelect(sel, want) {
+  sel.innerHTML = '';
+  for (const n of envelopes) sel.append(h('option', { value: n, textContent: n }));
+  sel.value = envelopes.includes(want) ? want : (envelopes.includes('default') ? 'default' : envelopes[0] ?? '');
+}
+
+function buildEnvelopeLists() {
+  fillEnvelopeSelect($('envfile'), $('envfile').value || state.envelope);
+  fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope || 'default');
+  showEnvelopeInfo();
+}
+
+let envInfoChain = null;  // The chain the Envelope file picker was last set for
+function showEnvelopeInfo() {
+  if (state.chain !== envInfoChain && envelopes.includes(state.envelope)) {
+    envInfoChain = state.chain;
+    $('envfile').value = state.envelope;  // A new chain: show the file it starts with
+  }
+  $('envfile-info').textContent =
+    (state.chain ? `Chain '${state.chain}' starts with envelope '${state.envelope || '?'}'. ` : '') +
+    'These settings live in envelope files (software/pedal/app/envelopes/<name>.cpp), not in presets: a preset ' +
+    "keeps only what the envelopes are routed to. Load puts a file's settings in place now; a saved file reaches " +
+    'the pedal with the next Build + flash of a chain that uses it. Each chain picks its file in the chain editor.';
+}
+
+$('envfile-load').addEventListener('click', async () => {
+  const name = $('envfile').value;
+  if (!name) return;
+  let env;
+  try { env = await api('envelope?name=' + encodeURIComponent(name)); } catch (e) { log('envelope: ' + e.message, 'err'); return; }
+  let errors = 0;
+  for (const line of env.lines) if (!(await send(line)).ok) errors++;
+  log(`loaded envelope '${name}'` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
+});
+
+async function saveEnvelope(name) {
+  try {
+    await api('envelope', { name, lines: envelopeLines(), overwrite: true });
+    envelopes = await api('envelopes');
+    chains = await api('chains');
+  } catch (e) {
+    log('envelope: ' + e.message, 'err');
+    return;
+  }
+  $('envfile').value = name;
+  buildEnvelopeLists();
+  $('envfile').value = name;
+  const users = chains.filter((c) => c.envelope === name).map((c) => c.name);
+  log(`saved app/envelopes/${name}.cpp` +
+    (users.length ? `: ${users.join(', ')} start with it from their next build` : ': no chain uses it yet (pick it in the chain editor)'), 'info');
+}
+
+$('envfile-save').addEventListener('click', () => {
+  const name = $('envfile').value;
+  if (!name) { $('envfile-saveas').click(); return; }
+  if (confirm(`Write the current envelope settings into '${name}'?`)) saveEnvelope(name);
+});
+
+$('envfile-saveas').addEventListener('click', () => {
+  const name = prompt('New envelope file name (lowercase letters, digits and _), e.g. strat_bridge:', '')?.trim();
+  if (!name) return;
+  if (!/^[a-z][a-z0-9_]{0,23}$/.test(name)) { log('envelope names are lowercase letters, digits and _, starting with a letter', 'err'); return; }
+  if (envelopes.includes(name) && !confirm(`Replace envelope '${name}'?`)) return;
+  saveEnvelope(name);
+});
 
 // ---- Routes panel ----
 
@@ -878,7 +1002,10 @@ function buildPresets() {
 }
 
 async function loadPreset(pr) {
-  const lines = pr.text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  const all = pr.text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  // Envelope settings come from envelope files: an older preset's are skipped, its routes from them kept
+  const lines = all.filter((l) => !isEnvelopeSetting(l));
+  if (lines.length < all.length) log(`preset '${pr.name}': skipped ${all.length - lines.length} envelope settings (they're in envelope files now)`, 'info');
   let errors = 0;
   for (const line of lines) {
     const r = await send(line);
@@ -906,6 +1033,7 @@ $('preset-save').addEventListener('click', async () => {
     const r = await link.command('dump', { quiet: true });
     if (r.ok) lines = r.lines;
   }
+  lines = lines.filter((l) => !isEnvelopeSetting(l));  // Those are in envelope files; the routes from them stay
   const list = loadPresets().filter((p) => p.name !== name);
   list.push({ name, text: lines.join('\n'), saved: new Date().toISOString() });
   savePresets(list);
@@ -950,7 +1078,7 @@ state.addEventListener('change', (e) => {
   $('status-bpm').textContent = `${fmt(state.bpm)} BPM`;
   if (document.activeElement !== $('bpm')) $('bpm').value = fmt(state.bpm);
   refreshPedal();
-  if (what === 'all') buildPresets();
+  if (what === 'all') { buildPresets(); showEnvelopeInfo(); }
 });
 
 // ---- Chain editor ----
@@ -1024,6 +1152,11 @@ function showInspector() {
 editor.addEventListener('select', showInspector);
 editor.addEventListener('rename', () => { const f = $('node-name'); f?.focus(); f?.select(); });
 editor.addEventListener('change', () => { editing.dirty = true; showInspector(); chainMsg('unsaved changes'); });
+$('chain-envelope').addEventListener('change', (e) => {
+  editor.graph.envelope = e.target.value;
+  editing.dirty = true;
+  chainMsg('unsaved changes');
+});
 $('chain-setup').addEventListener('input', () => {
   editor.graph.setup = $('chain-setup').value.split('\n');
   editing.dirty = true;
@@ -1031,8 +1164,9 @@ $('chain-setup').addEventListener('input', () => {
 });
 
 function openGraph(graph, name, generated) {
-  editor.load(graph);
+  editor.load({ ...graph, envelope: graph.envelope || 'default' });
   $('chain-setup').value = (graph.setup || []).join('\n');
+  fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope);
   $('chain-name').value = name;
   editing = { name, generated, dirty: false };
   $('chain-log').textContent = '';
@@ -1048,7 +1182,7 @@ $('chain-open').addEventListener('change', async (e) => {
   if (c.graph) { openGraph(c.graph, name, true); return; }
   const t = TEMPLATES[name];
   if (!t) { chainMsg(`'${name}' is hand-written and has no graph`, true); return; }
-  openGraph({ ...t, setup: parseSetup(c.source) }, name + '2', false);
+  openGraph({ ...t, setup: parseSetup(c.source), envelope: parseEnvelope(c.source) }, name + '2', false);
 });
 
 $('chain-new').addEventListener('click', () => {
@@ -1287,28 +1421,104 @@ livePlayer.addEventListener('status', (e) => {
   }
 });
 const listenAB = (which) => {
+  if (link.virtual) link.hw('bypass', which === 'dry' ? 1 : 0);
   livePlayer.select(which);
   $('listen-dry').classList.toggle('on', which === 'dry');
   $('listen-wet').classList.toggle('on', which === 'wet');
 };
 $('listen-dry').addEventListener('click', () => listenAB('dry'));
 $('listen-wet').addEventListener('click', () => listenAB('wet'));
-$('listen-volume').addEventListener('input', (e) => livePlayer.setVolume(+e.target.value));
+$('listen-volume').addEventListener('input', (e) => {
+  livePlayer.setVolume(+e.target.value);
+  if (link.virtual) link.hw('volume', +e.target.value / 0.7);  // The slider's default (0.7) is the pedal's own level
+});
 // A new input: start again with it
 for (const id of ['gen-kind', 'gen-freq']) $(id).addEventListener('change', () => { if (livePlayer.running) startListening(); });
 document.querySelectorAll('input[name=render-src]').forEach((r) => r.addEventListener('change', () => { if (livePlayer.running) startListening(); }));
+
+// ---- Virtual pedal: the firmware app on this computer, played through the audio interface ----
+
+const VP_KEY = 'pedal.virtual';  // The last choices
+function vpMsg(text, err = false) {
+  $('vp-msg').textContent = text;
+  $('vp-msg').classList.toggle('err', err);
+}
+
+async function openVirtual() {
+  if (link.virtual) { $('connect').click(); return; }  // On: the button stops it
+  const saved = JSON.parse(localStorage.getItem(VP_KEY) || '{}');
+  const chainSel = $('vp-chain');
+  chainSel.innerHTML = '';
+  for (const c of chains) chainSel.append(h('option', { value: c.name, textContent: c.name }));
+  chainSel.value = state.chain || saved.chain || 'flinch';
+  $('vp-channel').value = saved.channel ?? 1;
+  $('vp-gain').value = saved.gain ?? 0;
+  $('vp-shared').checked = !!saved.shared;
+  $('vp-start').disabled = true;
+  $('vp-dialog').hidden = false;
+  vpMsg('Finding the audio interfaces (the first time builds the virtual pedal: about a minute)…');
+  let devices;
+  try {
+    devices = await api('vpedal/devices?chain=' + encodeURIComponent(chainSel.value));
+  } catch (e) {
+    vpMsg(e.message, true);
+    return;
+  }
+  if (devices.error) { vpMsg(devices.error, true); return; }
+  const fill = (sel, list, want) => {
+    sel.innerHTML = '';
+    for (const d of list) sel.append(h('option', { value: d.index, textContent: d.name + (d.default ? ' (default)' : '') }));
+    const byName = list.find((d) => d.name === want);
+    sel.value = byName ? byName.index : (list.find((d) => d.default)?.index ?? list[0]?.index ?? '');
+  };
+  fill($('vp-in'), devices.inputs, saved.inName);
+  fill($('vp-out'), devices.outputs, saved.outName);
+  vpMsg(`${devices.backend}: ${devices.inputs.length} inputs, ${devices.outputs.length} outputs.`);
+  $('vp-start').disabled = false;
+}
+
+$('vconnect').addEventListener('click', openVirtual);
+$('vp-cancel').addEventListener('click', () => { $('vp-dialog').hidden = true; });
+$('vp-start').addEventListener('click', async () => {
+  const opts = {
+    chain: $('vp-chain').value, in: +$('vp-in').value, out: +$('vp-out').value,
+    channel: +$('vp-channel').value || 1, gain: +$('vp-gain').value || 0, shared: $('vp-shared').checked,
+    volume: +$('listen-volume').value / 0.7,
+  };
+  localStorage.setItem(VP_KEY, JSON.stringify({
+    chain: opts.chain, channel: opts.channel, gain: opts.gain, shared: opts.shared,
+    inName: $('vp-in').selectedOptions[0]?.textContent.replace(/ \(default\)$/, ''),
+    outName: $('vp-out').selectedOptions[0]?.textContent.replace(/ \(default\)$/, ''),
+  }));
+  $('vp-start').disabled = true;
+  vpMsg(`Starting '${opts.chain}' (building it first if it changed)…`);
+  await livePlayer.stop();  // It would play through the same interface
+  player.stop();
+  try {
+    const info = await link.connectVirtual(opts);
+    $('vp-dialog').hidden = true;
+    setOnline(true);
+    listenAB('wet');
+    log(`virtual pedal: chain '${info.chain}', ${info.audio}`, 'info');
+    await sync();
+  } catch (e) {
+    vpMsg(e.message, true);
+  }
+  $('vp-start').disabled = false;
+});
 
 // ---- Start ----
 
 async function start() {
   setOnline(false);
   try {
-    [chains, modules] = await Promise.all([api('chains'), api('modules')]);
+    [chains, modules, envelopes] = await Promise.all([api('chains'), api('modules'), api('envelopes')]);
   } catch (e) {
     log('The helper is not running: start software/tools/web/serve.py', 'err');
   }
   buildPalette();
   buildChainList();
+  buildEnvelopeLists();
   await makePedal();
   await loadOffline('flinch');
   searchSamples();

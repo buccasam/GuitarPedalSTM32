@@ -1,3 +1,7 @@
 [submodule "software/deps/DaisySP"]
 	path = software/deps/DaisySP
 	url = https://github.com/daisyaudio/DaisySP.git
+[submodule "software/deps/miniaudio"]
+	path = software/deps/miniaudio
+	url = https://github.com/mackron/miniaudio.git
+	shallow = true

@@ -66,6 +66,7 @@ void Init(float sampleRate, float bpm)
     matrix.Init(&registry);
 
     for (const char *const *line = kCommonSetup; *line; line++) Commands_Run(*line, nullptr);
+    for (const char *const *line = kChainEnvelope; *line; line++) Commands_Run(*line, nullptr);
     for (const char *const *line = kChainSetup; *line; line++) Commands_Run(*line, nullptr);
 }
 

@@ -55,6 +55,7 @@ export class PedalState extends EventTarget {
 
   reset() {
     this.chain = '';
+    this.envelope = '';      // The envelope file the chain starts with (list's "envelope" line)
     this.params = [];         // {id, module, key, name, min, max, def, unit, curve, labels, value}
     this.byId = new Map();
     this.routes = [];         // {src, dest, amount, mode, lo, hi}; lo/hi (parameter units) for range
@@ -77,6 +78,7 @@ export class PedalState extends EventTarget {
     for (const line of lines) {
       const w = words(line);
       if (w[0] === 'chain') this.chain = w[1];
+      if (w[0] === 'envelope') this.envelope = w[1];  // The envelope file the chain starts with
       if (w[0] !== 'param') continue;
       const [id, name, min, max, def, unit, curve, ...labels] = w.slice(1);
       const [module, key] = id.split('.');

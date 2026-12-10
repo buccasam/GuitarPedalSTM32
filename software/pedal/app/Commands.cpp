@@ -78,6 +78,7 @@ void List()
 {
     ParamRegistry &reg = Engine::Params();
     Print("chain %s\n", kChainName);
+    Print("envelope %s\n", kChainEnvelopeName);  // The envelope file the chain starts with
     for (size_t i = 0; i < reg.Count(); i++) {
         const ParamDesc &d = reg.Desc((int) i);
         char id[48], mn[16], mx[16], df[16];

@@ -12,6 +12,7 @@
 #include "lib/dsp/Mixer.h"
 
 const char *const kChainName = "ringmod";
+CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
     "set carrier.freq 320",
     "set blend.gainA -60",  // Dry off

@@ -4,13 +4,15 @@
 
 namespace {
 
+const char *const kOnLabels[] = {"off", "on"};
 const char *const kModeLabels[] = {"shot", "gate"};
 const char *const kRetrigLabels[] = {"always", "when-idle"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
 enum { kLinear, kFast, kSlow, kSCurve };
 
-enum { kLevel, kRearm, kMode, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
+enum { kOn, kLevel, kRearm, kMode, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
 const ParamDesc kParams[] = {
+    {"on",      "On",            0.0f,   1.0f,    1.0f,   "",   Curve::Stepped, kOnLabels},
     {"level",   "Trigger level", -80.0f, 0.0f,    -40.0f, "dB", Curve::Linear},
     {"rearm",   "Re-arm",        1.0f,   24.0f,   6.0f,   "dB", Curve::Linear},
     {"mode",    "Mode",          0.0f,   1.0f,    0.0f,   "",   Curve::Stepped, kModeLabels},
@@ -59,6 +61,7 @@ void Envelope::Init(float sampleRate)
 void Envelope::Update(const float *p, const Context &)
 {
     float ms = sampleRate_ / 1000.0f;
+    on_ = lroundf(p[kOn]) == 1;
     levelPow_ = ToPow(p[kLevel]);
     rearmPow_ = ToPow(p[kLevel] - p[kRearm]);
     gate_ = lroundf(p[kMode]) == 1;
@@ -74,6 +77,12 @@ void Envelope::Update(const float *p, const Context &)
 
 void Envelope::Process(const float *power, size_t frames)
 {
+    if (!on_) {  // Off: no triggers, output 0; it starts from idle when turned back on
+        stage_ = StageId::Idle;
+        armed_ = true;
+        value_ = 0.0f;
+        return;
+    }
     for (size_t i = 0; i < frames; i++) {
         float pow = power[i];
         // Fire rising through the level; re-arm below the re-arm line

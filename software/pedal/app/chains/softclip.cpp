@@ -4,6 +4,7 @@
 #include "effects/softclip/SoftClip.h"
 
 const char *const kChainName = "softclip";
+CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
     "set clip.on 0",
     "route fs1 clip.on",  // Held = on

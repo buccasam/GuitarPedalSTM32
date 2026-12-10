@@ -4,6 +4,7 @@
 #include "effects/flinch/Flinch.h"
 
 const char *const kChainName = "flinch";
+CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
     "route fs1 flinch.hold",
     "route knob1 flinch.duty",

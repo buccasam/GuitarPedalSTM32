@@ -23,7 +23,11 @@ What each part needs:
 | OpenOCD 0.11+ and an ST-LINK V3 | flash only | | for Flash |
 | Host C++ compiler with C++20 (`g++` 11+) | | ✓ | offline Play, Render, Listen, Envelope |
 | Python 3.8+ (standard library only) | | | ✓ |
+| [miniaudio](https://miniaud.io) submodule (`software/deps/miniaudio`) + an audio interface | | | for the 🎸 Virtual pedal |
 | Chrome or Edge (Web Serial) | | | to talk to the pedal |
+
+Fetch the submodules with `git submodule update --init` (DaisySP and miniaudio). The virtual pedal uses the same host
+`g++` as the render tool; on Linux it also links `-lpthread -lm -ldl` (no extra packages).
 
 The ST-LINK V3 goes on the 10-pin JTAG header, and the pedal must also be powered from 9 V.
 `make_assets.py` (only when the pedal photo changes) also needs `pip install pillow numpy`.
@@ -156,7 +160,7 @@ the roadmap; this is where things are today.
 | [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
 | [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
 | [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Oscillator, filters | No hardware: builds on a PC |
-| [`app/`](software/pedal/app/) | `chains/` (one file per build), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
+| [`app/`](software/pedal/app/) | `chains/` (one file per build), `envelopes/` (input envelope settings a chain starts with), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
 | `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
 ### Controls
@@ -244,12 +248,20 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     dataset has real playing) or from the connected pedal.
   - **Lines:** each envelope has a trigger line (drag it) and a dashed re-arm line under it. The level must fall
     below the re-arm line between notes.
-  - **Env 1 / Env 2** (graph header): show or hide each envelope and its lines (remembered).
+  - **On** (top of each envelope's settings): turns the envelope off or on (`env1.on`, saved in the envelope
+    file). Off, it ignores the input and outputs 0, so what it's routed to rests at that end.
+  - **Env 1 / Env 2** (graph header): only show or hide each envelope and its lines on the graph (remembered in
+    the browser); they don't turn it off.
   - **Settings:** on the right are the shared RMS window, each envelope's trigger, re-arm, mode and shape (attack
     to peak, hold sliding to hold end, release) with a preview, and Retrigger: `when-idle` stops an envelope
     interrupting itself, and the routes from the envelopes (⇄ inverts
     one).
   - In Play, `~` offers both envelopes next to a free LFO.
+  - **Envelope file** (top right): the envelope settings are saved in their own files,
+    `software/pedal/app/envelopes/<name>.cpp`, not in presets. **Load** puts a file's settings in place now, **Save** /
+    **Save as…** write the current ones. Each chain starts with the file it names (the chain editor's **Envelope**
+    picker), so a saved change reaches the pedal at that chain's next Build + flash. Presets keep only the routes
+    from the envelopes (what they move), and skip any envelope settings an older preset has.
 - **Tap tempo** (above Routes): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
   light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate
   turns sync off again.
@@ -259,6 +271,41 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
 
 The helper only listens on 127.0.0.1. Rendered files go to `software/tools/web/cache/` (ignored by git). If the
 pedal photo changes, run `make_assets.py` (needs Pillow and numpy) to cut the parts out again.
+
+### Virtual pedal (play your guitar through the firmware)
+
+`software/tools/vpedal/` builds the real firmware `App` (the same `app/`, `lib/`, `effects/`, chain and envelope files
+that get flashed) for the PC, swapping only the HAL: audio comes from your audio interface, and the knobs, toggles,
+footswitches and LEDs are virtual. Footswitch holds, tap tempo, soft takeover, smoothing and the 12-sample block size
+all behave as on the pedal, because it is the same code.
+
+From the web app: click **🎸 Virtual pedal**, pick the chain, the input device and channel (e.g. Focusrite
+"Analogue 1 + 2", channel 1 for the guitar), the output, and an input gain. The page then talks to it exactly as it would
+to a pedal on USB (presets, watch, the scope, the pedal view), and the knobs, toggles and footswitches on the pedal
+photo move the virtual hardware. Before/After is the bypass switch; the volume slider is the output level.
+
+From a shell:
+
+```
+software/tools/vpedal/vpedal.sh tremolo --list-devices
+software/tools/vpedal/vpedal.sh tremolo --in 2 --channel 1 --out 3 --gain 6
+```
+
+Options: `--in N`, `--out N` (from `--list-devices`), `--channel N` (input channel, from 1), `--period frames`,
+`--gain dB`, `--volume 0..1`, `--shared`. Stdin takes the normal UART commands plus `hw` lines that move the hardware:
+`hw knob1..6 0..1`, `hw exp 0..1`, `hw fs1|fs2 down|up`, `hw tog1|tog2 0|1|2`, `hw gain dB`, `hw volume 0..1`,
+`hw bypass 0|1`; `quit` exits.
+
+Latency: WASAPI **exclusive** mode is the default, about 8 ms round trip at 48 kHz on a Focusrite. Shared mode
+(`--shared`, or the tick box in the dialog; also used automatically if exclusive fails) is about 60 ms. In exclusive
+mode nothing else can use the interface, so Listen and Render playback in the page are disabled while it runs, and
+other apps go quiet. ASIO is not supported. On Linux, miniaudio uses ALSA/PulseAudio/JACK.
+
+Without the miniaudio submodule it still builds, with silent audio (`AudioNone.cpp`), so the controls can be tested.
+
+How it fits: the pin reads from `platform/Footswitch.cpp` and `Toggle.cpp` moved to `FootswitchPins.cpp` and
+`TogglePins.cpp`, so the PC build keeps the debouncing and replaces only the reads (`tools/vpedal/Platform.cpp`).
+`serve.py` runs the exe and bridges it to the page (`/api/vpedal/start|stop|send|events|devices`).
 
 ### Chains
 
@@ -326,8 +373,12 @@ The state of the work, for whoever picks it up next. Branch `arch/split-main`; s
     changes, and reload the page after changing its JavaScript.
   - Presets are plain command text, so a preset using an old parameter name (e.g. `env.level`) fails on that
     line only.
+  - Every chain file needs a `CHAIN_ENVELOPE(<name>);` line (after `kChainName`), or the build fails to link
+    (`undefined reference to kChainEnvelope`). Chains written before envelope files need `CHAIN_ENVELOPE(default);`
+    added, or opening and re-saving them in the chain editor.
 - **The user's own files:** `software/pedal/app/chains/mychain.cpp` and `filters2.cpp` are the user's chain
-  experiments. They're untracked; don't commit or delete them.
+  experiments. They're untracked; don't commit or delete them. They predate envelope files, so they need
+  `CHAIN_ENVELOPE(default);` added (see Gotchas).
 - **Next on the roadmap:**
   - Step 8: presets in flash (`dump/save/load`, the last loaded preset at power-up).
   - Step 9: render events file + `plot.py`.

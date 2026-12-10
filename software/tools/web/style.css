@@ -153,6 +153,14 @@ canvas { width: 100%; background: #101316; border-radius: 6px; display: block; }
 
 #modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; }
 #modal[hidden] { display: none; }
+#vp-dialog { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 10; }
+#vp-dialog[hidden] { display: none; }
+.vp-box { width: min(560px, 92vw); }
+.vp-grid { display: grid; grid-template-columns: max-content 1fr; gap: 8px 12px; align-items: center; }
+.vp-grid input[type=number] { width: 80px; }
+.vp-grid input[type=checkbox] { justify-self: start; }
+.vp-buttons { display: flex; gap: 8px; justify-content: flex-end; }
+#vconnect.online { background: #1d5f58; border-color: var(--accent); color: #fff; }
 .modal-box { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 12px; width: min(900px, 92vw); max-height: 86vh; display: flex; flex-direction: column; gap: 8px; }
 .modal-box button { align-self: flex-end; }
 #modal-text { overflow: auto; margin: 0; font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; }

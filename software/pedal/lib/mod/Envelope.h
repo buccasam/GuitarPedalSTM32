@@ -8,6 +8,7 @@
 // start, slow finish), slow (the opposite), s-curve.
 //
 // Parameters (env1.level, ...):
+//   on      off, on    off: ignores the input and outputs 0, so what it's routed to rests at that end
 //   level   -80..0 dB  trigger level
 //   rearm   1..24 dB   hysteresis
 //   mode    shot, gate
@@ -46,6 +47,7 @@ private:
 
     float sampleRate_ = 48000.0f;
     bool  armed_ = true;
+    bool  on_ = true;
 
     // Settings, as powers and samples
     float levelPow_ = 0.0f, rearmPow_ = 0.0f;

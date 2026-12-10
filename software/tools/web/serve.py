@@ -6,12 +6,15 @@
 then open http://localhost:8000 in Chrome or Edge (Web Serial needs one of them).
 
 The page talks to the pedal itself, over Web Serial. This helper only:
-  - lists, reads and writes chain files (app/chains/<name>.cpp)
+  - lists, reads and writes chain files (app/chains/<name>.cpp) and envelope files (app/envelopes/<name>.cpp)
   - lists the modules a chain can use (found in the effects' headers)
   - builds and flashes the firmware (make / make flash CHAIN=<name>)
   - renders audio through a chain with the PC render tool, and lists sample WAVs to render
   - runs a live render for listening while you play with the settings: the render tool keeps running, the
     page asks for the next ~40 ms of audio at a time and sends its changes along with each request
+  - runs the virtual pedal (tools/vpedal): the firmware app on this PC with the audio interface as its codec,
+    so a guitar can be played through it. The page talks to its console as it would to the pedal's UART:
+    lines in with /api/vpedal/send, lines out as server-sent events from /api/vpedal/events
 
 It listens on 127.0.0.1 only, and uses nothing outside the Python standard library.
 """
@@ -20,6 +23,7 @@ import collections
 import hashlib
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
@@ -34,6 +38,7 @@ SOFTWARE = os.path.normpath(os.path.join(HERE, '..', '..'))
 REPO = os.path.dirname(SOFTWARE)
 PEDAL = os.path.join(SOFTWARE, 'pedal')
 CHAINS = os.path.join(PEDAL, 'app', 'chains')
+ENVELOPES = os.path.join(PEDAL, 'app', 'envelopes')
 FIRMWARE = os.path.join(SOFTWARE, 'stm32h7b0vbt6_guitar_pedal')
 RENDER = os.path.join(SOFTWARE, 'tools', 'render', 'render.sh')
 RENDER_CMD = [RENDER]
@@ -43,6 +48,7 @@ if os.name == 'nt':
     GIT_USR_BIN = os.environ.get('GIT_USR_BIN', r'C:\Program Files\Git\usr\bin')
     os.environ['PATH'] = GIT_USR_BIN + os.pathsep + os.environ.get('PATH', '')
     RENDER_CMD = [os.path.join(GIT_USR_BIN, 'sh.exe'), RENDER]
+VPEDAL_DIR = os.path.join(SOFTWARE, 'tools', 'vpedal')  # The virtual pedal: the firmware app on this PC's sound card
 CACHE = os.path.join(HERE, 'cache')  # Rendered WAVs, served as /cache/...; safe to delete
 
 GRAPH_MARK = '// graph: '  # First line of a chain made by the chain editor
@@ -65,6 +71,9 @@ def chain_path(name):
     return os.path.join(CHAINS, name + '.cpp')
 
 
+CHAIN_ENVELOPE_RE = re.compile(r'^\s*CHAIN_ENVELOPE\((\w+)\)', re.M)
+
+
 def read_chain(name):
     with open(chain_path(name), encoding='utf-8') as f:
         source = f.read()
@@ -72,7 +81,8 @@ def read_chain(name):
     first = source.split('\n', 1)[0]
     if first.startswith(GRAPH_MARK):
         graph = json.loads(first[len(GRAPH_MARK):])
-    return {'name': name, 'source': source, 'graph': graph}
+    m = CHAIN_ENVELOPE_RE.search(source)
+    return {'name': name, 'source': source, 'graph': graph, 'envelope': m.group(1) if m else None}
 
 
 def write_chain(name, source, overwrite):
@@ -87,6 +97,59 @@ def write_chain(name, source, overwrite):
         if not overwrite:
             raise ValueError("'%s' exists" % name)
     with open(path, 'w', encoding='utf-8', newline='\n') as f:  # Keep LF on Windows too
+        f.write(source)
+
+
+# ---- Envelope files (app/envelopes/<name>.cpp: the input envelopes' calibration and shape) ----
+
+ENV_MARK = '// envelope: '  # First line of an envelope file
+ENV_LINE_RE = re.compile(r'^set (detect|env1|env2)\.[a-z]+ [A-Za-z0-9./\-]+$')
+
+
+def envelope_names():
+    return sorted(f[:-4] for f in os.listdir(ENVELOPES) if f.endswith('.cpp'))
+
+
+def envelope_path(name):
+    if not NAME_RE.match(name or ''):
+        raise ValueError('envelope names are lowercase letters, digits and _, starting with a letter')
+    return os.path.join(ENVELOPES, name + '.cpp')
+
+
+def read_envelope(name):
+    with open(envelope_path(name), encoding='utf-8') as f:
+        source = f.read()
+    m = re.search(r'ENVELOPE\(\w+\)\s*=\s*\{([\s\S]*?)\};', source)
+    lines = [s.replace('\\"', '"').replace('\\\\', '\\') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))] if m else []
+    return {'name': name, 'lines': lines, 'chains': [c for c in chain_names() if read_chain(c)['envelope'] == name]}
+
+
+def write_envelope(name, lines, overwrite):
+    path = envelope_path(name)
+    lines = [l.strip() for l in lines if l.strip()]
+    bad = [l for l in lines if not ENV_LINE_RE.match(l)]
+    if bad:
+        raise ValueError('an envelope file only holds "set detect.* / env1.* / env2.*" lines: %s' % bad[0])
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            if not f.readline().startswith(ENV_MARK):
+                raise ValueError("'%s' isn't an envelope file" % name)
+        if not overwrite:
+            raise ValueError("'%s' exists" % name)
+    source = '\n'.join([
+        ENV_MARK + name,
+        "// The input envelopes' calibration and shape, made with the web app's Envelope tab (software/tools/web).",
+        '// Saving from there replaces this file. A chain starts with it if it has CHAIN_ENVELOPE(%s).' % name,
+        '',
+        '#include "app/Envelopes.h"',
+        '',
+        'ENVELOPE(%s) = {' % name,
+        *['    "%s",' % l for l in lines],
+        '    nullptr,',
+        '};',
+        '',
+    ])
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write(source)
 
 
@@ -302,6 +365,133 @@ def live_stop():
     return {'ok': True}
 
 
+# ---- Virtual pedal: the firmware app on this PC, with the audio interface as its codec (tools/vpedal) ----
+
+def vpedal_build(chain):
+    """Builds the virtual pedal for a chain (quick once built); returns the binary's path."""
+    chain_path(chain)
+    with make_lock:
+        r = run(['make', '-s', '-C', VPEDAL_DIR, 'CHAIN=' + chain], timeout=900)
+    if not r['ok']:
+        raise ValueError('virtual pedal build failed:\n' + (r['out'] + r['err'])[-2000:])
+    return os.path.join(VPEDAL_DIR, 'build', 'vpedal-' + chain + ('.exe' if os.name == 'nt' else ''))
+
+
+def vpedal_devices(chain):
+    r = run([vpedal_build(chain), '--list-devices'], timeout=60)
+    out = {'backend': None, 'inputs': [], 'outputs': [], 'error': None if r['ok'] else r['err'] or r['out']}
+    for line in r['out'].splitlines():
+        m = re.match(r'^(in|out) (\d+)(\*?) (.*)$', line)
+        if m:
+            out['inputs' if m.group(1) == 'in' else 'outputs'].append(
+                {'index': int(m.group(2)), 'default': m.group(3) == '*', 'name': m.group(4)})
+        elif line.startswith('backend '):
+            out['backend'] = line[8:]
+        elif line.startswith('none:'):
+            out['error'] = line
+    return out
+
+
+class VirtualPedal:
+    """One running virtual pedal. Its console lines go to every page listening on /api/vpedal/events; its
+    errors (stderr) go along as '@log ...' lines, so the page doesn't take them for replies."""
+
+    def __init__(self, req):
+        exe = vpedal_build(req.get('chain', ''))
+        args = [exe, '--channel', str(int(req.get('channel', 1))), '--gain', str(float(req.get('gain', 0))),
+                '--volume', str(float(req.get('volume', 1)))]
+        for key in ('in', 'out'):
+            if req.get(key) is not None and int(req[key]) >= 0:
+                args += ['--' + key, str(int(req[key]))]
+        if req.get('shared'):
+            args.append('--shared')
+        self.chain = req['chain']
+        self.listeners = []
+        self.lock = threading.Lock()
+        self.started = threading.Event()
+        self.audio = None
+        self.errors = collections.deque(maxlen=20)
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        threading.Thread(target=self._read, args=(self.proc.stdout, ''), daemon=True).start()
+        threading.Thread(target=self._read, args=(self.proc.stderr, '@log '), daemon=True).start()
+        self.started.wait(timeout=15)
+        if self.audio is None:
+            self.close()
+            raise ValueError('the virtual pedal did not start: ' + ' '.join(self.errors)[-800:])
+
+    def _read(self, stream, prefix):
+        for raw in stream:
+            line = prefix + raw.decode('utf-8', errors='replace').rstrip('\r\n')
+            if prefix:
+                self.errors.append(line[len(prefix):])
+            elif line.startswith('audio '):
+                self.audio = line[6:]
+                self.started.set()
+            self._send(line)
+        if not prefix:  # stdout closed: the process has ended
+            self.started.set()
+            self._send(None)
+
+    def _send(self, line):
+        with self.lock:
+            for q in self.listeners:
+                q.put(line)
+
+    def listen(self):
+        q = queue.Queue()
+        with self.lock:
+            self.listeners.append(q)
+        return q
+
+    def unlisten(self, q):
+        with self.lock:
+            if q in self.listeners:
+                self.listeners.remove(q)
+
+    def write(self, lines):
+        data = ''.join(l.replace('\n', ' ').replace('\r', ' ').strip() + '\n' for l in lines if l.strip())
+        try:
+            self.proc.stdin.write(data.encode())
+            self.proc.stdin.flush()
+        except OSError:
+            raise ValueError('the virtual pedal has stopped')
+
+    def close(self):
+        try:
+            self.proc.stdin.write(b'quit\n')
+            self.proc.stdin.flush()
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+vpedal = None
+vpedal_lock = threading.Lock()
+
+
+def vpedal_start(req):
+    global vpedal
+    with vpedal_lock:
+        if vpedal:
+            vpedal.close()
+            vpedal = None
+        vpedal = VirtualPedal(req)
+        return {'ok': True, 'audio': vpedal.audio, 'chain': vpedal.chain}
+
+
+def vpedal_stop():
+    global vpedal
+    with vpedal_lock:
+        if vpedal:
+            vpedal.close()
+            vpedal = None
+    return {'ok': True}
+
+
 # ---- HTTP ----
 
 class Handler(SimpleHTTPRequestHandler):
@@ -309,7 +499,7 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*a, directory=HERE, **kw)
 
     def log_message(self, fmt, *args):
-        if '/api/' in (args[0] if args else ''):
+        if '/api/' in str(args[0] if args else ''):
             sys.stderr.write('%s\n' % (fmt % args))
 
     def end_headers(self):
@@ -334,12 +524,33 @@ class Handler(SimpleHTTPRequestHandler):
         route = (method, url.path)
         try:
             if route == ('GET', '/api/chains'):
-                return self.send_json([{'name': n, 'generated': read_chain(n)['graph'] is not None}
-                                       for n in chain_names()])
+                return self.send_json([{'name': c['name'], 'generated': c['graph'] is not None, 'envelope': c['envelope']}
+                                       for c in map(read_chain, chain_names())])
             if route == ('GET', '/api/chain'):
                 return self.send_json(read_chain(q.get('name', '')))
             if route == ('POST', '/api/chain'):
                 write_chain(body.get('name', ''), body.get('source', ''), body.get('overwrite', False))
+                return self.send_json({'ok': True})
+            if route == ('GET', '/api/vpedal/devices'):
+                return self.send_json(vpedal_devices(q.get('chain', 'flinch')))
+            if route == ('POST', '/api/vpedal/start'):
+                return self.send_json(vpedal_start(body))
+            if route == ('POST', '/api/vpedal/stop'):
+                return self.send_json(vpedal_stop())
+            if route == ('POST', '/api/vpedal/send'):
+                session = vpedal
+                if not session:
+                    return self.send_json({'error': 'not running'}, HTTPStatus.CONFLICT)
+                session.write(body.get('lines', []))
+                return self.send_json({'ok': True})
+            if route == ('GET', '/api/vpedal/events'):
+                return self.send_events()
+            if route == ('GET', '/api/envelopes'):
+                return self.send_json(envelope_names())
+            if route == ('GET', '/api/envelope'):
+                return self.send_json(read_envelope(q.get('name', '')))
+            if route == ('POST', '/api/envelope'):
+                write_envelope(body.get('name', ''), body.get('lines', []), body.get('overwrite', False))
                 return self.send_json({'ok': True})
             if route == ('GET', '/api/modules'):
                 return self.send_json(modules())
@@ -375,6 +586,36 @@ class Handler(SimpleHTTPRequestHandler):
             return self.send_json({'error': 'no such endpoint'}, HTTPStatus.NOT_FOUND)
         except (ValueError, OSError, subprocess.TimeoutExpired) as e:
             return self.send_json({'ok': False, 'error': str(e)}, HTTPStatus.BAD_REQUEST)
+
+    def send_events(self):
+        """The virtual pedal's console as server-sent events: one 'data:' per line, 'event: end' when it stops."""
+        session = vpedal
+        if not session:
+            return self.send_json({'error': 'not running'}, HTTPStatus.CONFLICT)
+        self.send_response(HTTPStatus.OK)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+        q = session.listen()
+        try:
+            self.wfile.write(b': connected\n\n')
+            self.wfile.flush()
+            while True:
+                try:
+                    line = q.get(timeout=10)
+                except queue.Empty:
+                    self.wfile.write(b': ping\n\n')  # Finds out when the page has gone
+                    self.wfile.flush()
+                    continue
+                if line is None:
+                    self.wfile.write(b'event: end\ndata: \n\n')
+                    self.wfile.flush()
+                    return None
+                self.wfile.write(('data: ' + line + '\n\n').encode())
+                self.wfile.flush()
+        except OSError:
+            return None  # The page closed the stream
+        finally:
+            session.unlisten(q)
 
     def do_GET(self):
         if self.path.startswith('/api/'):

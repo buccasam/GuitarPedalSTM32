@@ -10,6 +10,7 @@
 #include "effects/tremolo/Tremolo.h"
 
 const char *const kChainName = "playground";
+CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
     "set clip.on 0", "set trem.on 0", "set hpf.on 0", "set bpf.on 0", "set lpf.on 0",
     "route knob1 clip.drive",

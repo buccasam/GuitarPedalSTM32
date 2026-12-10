@@ -21,16 +21,21 @@ CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -I. -I$(PEDAL) -isystem $
 # be lost on the way to Git's find, and '*.cpp' then expands to this folder's render.cpp and Wav.cpp
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
 
-# Everything except the hardware: lib/, effects/, the engine and one chain
+# Everything except the hardware: lib/, effects/, the engine, the envelope files and one chain
 SRCS := render.cpp Wav.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp $(PEDAL)/app/chains/$(CHAIN).cpp \
+        $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
         $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \
         $(call rwildcard,$(DAISYSP),*.cpp)
 
 obj  = $(patsubst %,$(BUILD)/obj/%.o,$(subst ../,_up/,$(1)))
 OBJS := $(call obj,$(SRCS))
 
+# Linked under a new name, then swapped in: Windows can't overwrite a program while it runs (the web app's
+# Listen keeps one running), but can rename it. The old copy is removed once nothing runs it.
 $(BUILD)/render-$(CHAIN)$(EXE): $(OBJS)
-	$(CXX) $(OBJS) -o $@
+	$(CXX) $(OBJS) -o $(BUILD)/render-$(CHAIN).new$(EXE)
+	rm -f $(BUILD)/render-$(CHAIN).old*$(EXE) 2>/dev/null; [ ! -e $@ ] || mv -f $@ $(BUILD)/render-$(CHAIN).old$$$$$(EXE)
+	mv -f $(BUILD)/render-$(CHAIN).new$(EXE) $@
 
 # DaisySP isn't ours: don't show its warnings
 $(BUILD)/obj/_up/_up/deps/%: CXXFLAGS += -w

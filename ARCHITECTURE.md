@@ -69,6 +69,7 @@ software/
   tools/
     web/        index.html: the editor, no server
     render/     PC build: WAV in → chain → WAV out
+    vpedal/     PC build: audio interface in → firmware App → out, virtual controls
     plot.py     waveform + spectrogram, before/after
 ```
 
@@ -222,6 +223,9 @@ per-sample levels.
   it doesn't hold whole cycles: ±0.85 dB on low E with a 5 ms window. This one reads a sine within ±0.1 dB from
   30 Hz to 12 kHz, even with a 1 ms window. The running sum is a double, so it doesn't drift. Levels are dBFS
   RMS: a full-scale sine reads -3 dB. It costs about 70 cycles a sample, which is why the envelopes share it.
+- **On** (per envelope: `on`, `off`/`on`, default on). Off, an envelope ignores the input and outputs 0, so
+  whatever it's routed to rests at that end of its range. The detector keeps running either way, so the
+  Envelope tab still shows the input level.
 - **Trigger** (per envelope: `level`, `rearm`). An envelope fires when the level rises through `level`, and
   re-arms once the level drops `rearm` dB below it, so a note's own decay can't fire it again. Checked every
   sample. If the level never falls under the re-arm line between notes, the envelope fires once and never again.
@@ -237,6 +241,14 @@ per-sample levels.
   so a note still sounding when it ends doesn't fire it.
 - **Routing.** Output 0..1, routed like an LFO: `route env1 lpf.freq range 300 3000`, with the ends swapped to
   invert it.
+- **Envelope files.** The settings above (`detect.window` and every `env1.*` / `env2.*`: calibration and shape)
+  and `on`, aren't part of a chain's setup or of presets. They live in envelope files, `app/envelopes/<name>.cpp`
+  ([app/Envelopes.h](software/pedal/app/Envelopes.h)), one `set` line each. Every chain names the file it starts with,
+  `CHAIN_ENVELOPE(default);` after `kChainName`, and its lines run at start-up after the common setup and before
+  `kChainSetup`. `list` prints it (`envelope default`). The routes from the envelopes stay with the chain and the
+  presets, since they name the chain's own parameters. So a preset says *what* the envelopes move; the envelope file
+  says *how they respond to the playing*, and can be calibrated once and shared by many chains. The web app's
+  Envelope tab loads and saves these files; the chain editor picks one per chain.
 - **Watch.** With `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <env1> <stage1> <env2>
   <stage2>` (stages: 0 idle, 1 attack, 2 hold, 3 release).
 - **Live render.** The render tool's live status line adds `env1= stage1= env2= stage2=` and
@@ -347,6 +359,10 @@ route lfoA flinch.edge range 1 6
 exprange 0.05 0.92
 ```
 
+A preset has no `detect.*`, `env1.*` or `env2.*` lines: those come from the chain's envelope file (see
+[Input envelopes](#input-envelopes)). It keeps the routes from `env1`/`env2`. The web app drops those lines when it
+saves a preset, and skips them when it loads an older one; `dump` itself still prints every parameter.
+
 Loading a preset replays its lines through Remote. This means:
 
 - one parser for live editing, presets, the web app's import/export and the PC render tool
@@ -396,9 +412,22 @@ files, run `make`/`make flash`, and run the render tool.
   - A renamed module shows its class.
 - **Offline**: with no pedal connected the page works on a model of a chain, filled by running `list` and `dump`
   through the render tool, so presets can be made and rendered with no hardware.
-- **Presets** are `dump` output: plain command text, kept in the browser for now (flash storage is step 8).
+- **Presets** are `dump` output: plain command text, kept in the browser for now (flash storage is step 8),
+  without the envelope settings.
+- **Envelope files**: the Envelope tab loads and saves `app/envelopes/<name>.cpp` through the helper; the chain
+  editor's Envelope picker writes `CHAIN_ENVELOPE(<name>)` into the chain.
 
 The page only sends commands from the protocol above. Anything it does can also be typed in a terminal.
+
+### Virtual pedal (`tools/vpedal/`)
+
+The whole firmware `App` built for the PC with a different HAL: `Platform.cpp` (clock, controls, footswitch and
+toggle reads, LEDs, relay, console over stdin/stdout), `AudioMiniaudio.cpp` (duplex WASAPI/ALSA device at 48 kHz,
+run in 12-frame blocks like the codec DMA) and `AudioNone.cpp` (silence, when the miniaudio submodule is missing).
+`platform/Footswitch.cpp` and `Toggle.cpp` keep the debouncing; their pin reads are in `FootswitchPins.cpp` and
+`TogglePins.cpp`, which only the firmware build compiles. Stdin `hw ...` lines set the virtual controls; everything
+else is the normal UART protocol. `serve.py` bridges it to the web app, which treats it as a second transport of
+`PedalLink`. See DEVELOPMENT.md, "Virtual pedal".
 
 ## PC tools (`tools/render/`, `tools/plot.py`)
 

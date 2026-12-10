@@ -1,6 +1,7 @@
 #include "platform/Footswitch.h"
 
-#include "main.h"
+// The debouncing. Reading the pins is in FootswitchPins.cpp, so a PC build (tools/vpedal) can supply its own.
+
 #include "platform/Timing.h"
 
 namespace {
@@ -33,13 +34,3 @@ bool Footswitch::Update(uint32_t nowMs)
 }
 
 // Footswitches pull their pin low when pressed
-bool Footswitch::ReadPressed() const
-{
-    switch (id_) {
-    case FootswitchId::Fs1:
-        return HAL_GPIO_ReadPin(GPIO_In_Footsw_GPIO_Port, GPIO_In_Footsw_Pin) == GPIO_PIN_RESET;
-    case FootswitchId::Fs2:
-        return HAL_GPIO_ReadPin(GPIO_input_Footswitch2_or_ledR_GPIO_Port, GPIO_input_Footswitch2_or_ledR_Pin) == GPIO_PIN_RESET;
-    }
-    return false;
-}

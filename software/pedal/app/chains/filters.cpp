@@ -5,6 +5,7 @@
 #include "effects/filters/Filters.h"
 
 const char *const kChainName = "filters";
+CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
     "set bpf.on 0",
     "route knob1 lpf.freq",

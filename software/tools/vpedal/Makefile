@@ -1,0 +1,71 @@
+# Builds the virtual pedal for one chain: build/vpedal-<chain>. Use vpedal.sh rather than calling this directly.
+#   make CHAIN=flinch
+#
+# The pedal's app, engine, effects and one chain, with tools/vpedal standing in for platform/. Sound comes
+# from software/deps/miniaudio (git submodule update --init); without it the virtual pedal has no sound card.
+
+CHAIN   ?= flinch
+PEDAL   := ../../pedal
+DAISYSP := ../../deps/DaisySP/Source
+MINIAUDIO := ../../deps/miniaudio
+BUILD   := build
+
+ifeq ($(OS),Windows_NT)
+# Recipes need a POSIX shell: use Git for Windows' sh, as the firmware Makefile does
+GIT_USR_BIN ?= C:/Program Files/Git/usr/bin
+export PATH := $(GIT_USR_BIN);$(PATH)
+SHELL := sh.exe
+EXE   := .exe
+# MinGW g++ adds .exe to what it links
+LIBS  := -lwinmm
+else
+LIBS  := -lpthread -lm -ldl
+endif
+
+ifeq ($(origin CC),default)
+CC       := gcc
+endif
+CXX      ?= g++
+CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
+CFLAGS   := -O2 -g -MMD -MP -isystem $(MINIAUDIO)
+
+# Every .cpp under a folder (make's own wildcard: see tools/render/Makefile)
+rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
+
+# The pedal's app and everything it runs, minus the hardware: platform/ is replaced by this folder, except the
+# switches' debouncing (Footswitch.cpp, Toggle.cpp), which is the board's own code
+SRCS := vpedal.cpp Platform.cpp AudioIO.cpp \
+        $(PEDAL)/app/App.cpp $(PEDAL)/app/Remote.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp \
+        $(PEDAL)/app/chains/$(CHAIN).cpp $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
+        $(PEDAL)/platform/Footswitch.cpp $(PEDAL)/platform/Toggle.cpp \
+        $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \
+        $(call rwildcard,$(DAISYSP),*.cpp)
+
+ifneq ($(wildcard $(MINIAUDIO)/miniaudio.h),)
+SRCS += AudioMiniaudio.cpp miniaudio.c
+CXXFLAGS += -isystem $(MINIAUDIO)
+else
+SRCS += AudioNone.cpp
+endif
+
+obj  = $(patsubst %,$(BUILD)/obj/%.o,$(subst ../,_up/,$(1)))
+OBJS := $(call obj,$(SRCS))
+
+# Linked under a new name, then swapped in, as in tools/render: Windows can't overwrite a running program
+$(BUILD)/vpedal-$(CHAIN)$(EXE): $(OBJS)
+	$(CXX) $(OBJS) -o $(BUILD)/vpedal-$(CHAIN).new$(EXE) $(LIBS)
+	rm -f $(BUILD)/vpedal-$(CHAIN).old*$(EXE) 2>/dev/null; [ ! -e $@ ] || mv -f $@ $(BUILD)/vpedal-$(CHAIN).old$$$$$(EXE)
+	mv -f $(BUILD)/vpedal-$(CHAIN).new$(EXE) $@
+
+# Not ours: don't show their warnings
+$(BUILD)/obj/_up/_up/deps/%: CXXFLAGS += -w
+$(BUILD)/obj/miniaudio.c.o: CFLAGS += -w
+
+$(BUILD)/obj/_up/_up/%.cpp.o: ../../%.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+$(BUILD)/obj/%.cpp.o: %.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+$(BUILD)/obj/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
+
+clean: ; rm -rf $(BUILD)
+
+-include $(OBJS:.o=.d)
+.PHONY: clean

@@ -1,11 +1,12 @@
 // Turns a chain graph into a chain file (app/chains/<name>.cpp), and checks the graph first.
 //
-// A graph is {nodes: [{id, type, cls, name, x, y}], wires: [{from, to, port}], setup: [lines]}:
+// A graph is {nodes: [{id, type, cls, name, x, y}], wires: [{from, to, port}], setup: [lines], envelope}:
 //   type  'input' | 'output' | 'effect' | 'source' | 'mixer' | 'multiply'
 //   cls   C++ class for effect/source/mixer nodes ("Tremolo"), with its header in the module catalogue
 //   name  instance name: the parameters' prefix ("trem" -> trem.rate)
 //   wire  from node `from`'s output to input `port` (0, or 0/1 for mixer and multiply) of node `to`.
 //         An output may feed several inputs (that's a split).
+//   envelope  the envelope file the chain starts with (app/envelopes/<envelope>.cpp), default 'default'
 //
 // The file starts with the graph as JSON on one line ("// graph: {...}"), so the editor can open it again.
 
@@ -139,9 +140,10 @@ export function generate(name, graph, modules) {
   if (nodes.some((n) => n.type === 'multiply')) headers.add('lib/dsp/Blocks.h');
   const setup = (graph.setup || []).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   const width = Math.max(0, ...instances.map((n) => n.cls.length));
+  const envelope = graph.envelope || 'default';
 
   const lines = [
-    '// graph: ' + JSON.stringify({ nodes: graph.nodes, wires: graph.wires, setup: graph.setup || [] }),
+    '// graph: ' + JSON.stringify({ nodes: graph.nodes, wires: graph.wires, setup: graph.setup || [], envelope }),
     `// Chain '${name}', made with the chain editor (software/tools/web). Edit it there: saving from the editor`,
     '// replaces this file.',
     '//',
@@ -154,6 +156,7 @@ export function generate(name, graph, modules) {
       .map((h) => `#include "${h}"`),
     '',
     `const char *const kChainName = ${cString(name)};`,
+    `CHAIN_ENVELOPE(${envelope});  // The input envelopes' settings: app/envelopes/${envelope}.cpp`,
     'const char *const kChainSetup[] = {',
     ...setup.map((l) => `    ${cString(l)},`),
     '    nullptr,',
@@ -187,6 +190,11 @@ export function parseSetup(source) {
   const m = source.match(/kChainSetup\[\]\s*=\s*\{([\s\S]*?)\};/);
   if (!m) return [];
   return [...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((x) => x[1].replace(/\\(.)/g, '$1'));
+}
+
+// The envelope file a chain starts with (CHAIN_ENVELOPE(<name>)), or 'default'
+export function parseEnvelope(source) {
+  return source.match(/^\s*CHAIN_ENVELOPE\((\w+)\)/m)?.[1] ?? 'default';
 }
 
 // Graphs for the hand-written chains, so they can be opened as a starting point

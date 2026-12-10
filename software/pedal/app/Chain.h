@@ -11,9 +11,21 @@
 
 #include <cstddef>
 
+#include "app/Envelopes.h"
 #include "lib/Module.h"
 
 extern const char *const kChainName;
+
+// The input envelopes' settings the chain starts with: one of app/envelopes/<name>.cpp (app/Envelopes.h).
+// Every chain names one, after kChainName:
+//     CHAIN_ENVELOPE(default);
+// Its lines run at start-up after the common setup and before kChainSetup.
+extern const char *const kChainEnvelopeName;
+extern const char *const *const kChainEnvelope;
+#define CHAIN_ENVELOPE(name)                         \
+    ENVELOPE_DECLARE(name);                          \
+    const char *const kChainEnvelopeName = #name; \
+    const char *const *const kChainEnvelope = kEnvelope_##name
 
 // Setup commands run at start-up (app/Commands.h), ending with nullptr: starting values that differ from
 // the modules' defaults ("set bpf.on 0") and the default routes ("route knob1 lpf.freq"). Every chain
