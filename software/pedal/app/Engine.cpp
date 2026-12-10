@@ -39,6 +39,7 @@ ModMatrix     matrix;
 TempoClock    tempoClock;
 LedParams     leds("led");
 Lfo           lfos[] = {Lfo("lfoA"), Lfo("lfoB"), Lfo("lfoC"), Lfo("lfoD")};
+Envelope      envelope("env");
 float         engineSampleRate = 48000.0f;
 float         offsets[ParamRegistry::kMaxParams];
 
@@ -58,6 +59,7 @@ void Init(float sampleRate, float bpm)
     }
     registry.Add(leds);
     for (Lfo &lfo : lfos) registry.Add(lfo);
+    registry.Add(envelope);
     registry.InitAll(sampleRate);
     matrix.Init(&registry);
 
@@ -80,6 +82,8 @@ void Process(const float *in, float *out, size_t frames)
     registry.Resolve(offsets, 1.0f - expf(-blockMs / kSmoothingMs));
     registry.UpdateAll(ctx);  // The LFOs move on here; the matrix uses their new values next block
     for (int i = 0; i < 4; i++) matrix.SetLfo(i, lfos[i].Value());
+    envelope.Process(in, frames);  // Reads the input before the chain changes it
+    matrix.SetEnv(envelope.Value());
 
     if (out != in) {
         for (size_t i = 0; i < frames; i++) out[i] = in[i];
@@ -100,6 +104,11 @@ ModMatrix &Matrix()
 TempoClock &Tempo()
 {
     return tempoClock;
+}
+
+Envelope &Env()
+{
+    return envelope;
 }
 
 }  // namespace Engine

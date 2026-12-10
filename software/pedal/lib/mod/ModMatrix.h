@@ -35,6 +35,7 @@ enum class ModSource : uint8_t {
     Fs1, Fs2,
     Tog1, Tog2,
     LfoA, LfoB, LfoC, LfoD,  // Set by the engine's Lfo modules
+    Env,                     // Set by the engine's input Envelope, 0..1
     Count
 };
 
@@ -66,6 +67,7 @@ public:
     bool  Latch(ModSource fs) const { return latch_[(int) fs]; }
     void  SetExpRange(float heel, float toe);
     void  SetLfo(int index, float value) { out_[(int) ModSource::LfoA + index] = value; }  // Audio side, -1..1
+    void  SetEnv(float value) { out_[(int) ModSource::Env] = value; }                       // Audio side, 0..1
     void  ExpRange(float *heel, float *toe) const { *heel = expHeel_; *toe = expToe_; }
 
     // ---- Routes (main loop) ----

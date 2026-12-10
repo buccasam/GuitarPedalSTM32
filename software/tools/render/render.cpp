@@ -187,9 +187,19 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             pos = (pos + 1) % in.size();
         }
         wet = dry;
-        for (size_t at = 0; at < frames; at += kBlock) {
+        // The envelope every 4 blocks (1 ms at 48 kHz): loudest RMS and output, for the web app's trace
+        std::string lvl, envTrace;
+        Envelope &env = Engine::Env();
+        char num[24];
+        for (size_t at = 0, block = 0; at < frames; at += kBlock, block++) {
             Engine::ControlUpdate(nullptr);
             Engine::Process(&wet[at], &wet[at], std::min(kBlock, frames - at));
+            if (block % 4 == 3 || at + kBlock >= frames) {
+                snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) env.PeakLevelDb());
+                lvl += num;
+                snprintf(num, sizeof(num), "%s%.3f", envTrace.empty() ? "" : ",", (double) env.Value());
+                envTrace += num;
+            }
         }
         fwrite(dry.data(), sizeof(float), frames, stdout);
         fwrite(wet.data(), sizeof(float), frames, stdout);
@@ -205,7 +215,8 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             reg.FullId(route.dest, id, sizeof(id));
             printf(" %s=%g", id, (double) reg.Effective(route.dest));
         }
-        printf("\n");
+        printf(" env=%.3f layer=%d trace=%zu:%s:%s\n", (double) env.Value(), env.Layer(), (size_t) (4 * kBlock),
+               lvl.c_str(), envTrace.c_str());
         fflush(stdout);
     }
     return 0;

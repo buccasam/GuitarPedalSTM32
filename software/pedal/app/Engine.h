@@ -7,13 +7,14 @@
 
 #include <cstddef>
 
+#include "lib/mod/Envelope.h"
 #include "lib/mod/ModMatrix.h"
 #include "lib/params/ParamRegistry.h"
 #include "lib/tempo/TempoClock.h"
 
 namespace Engine {
 
-// Registers the chain's modules plus the global ones (led.1, led.2, and the LFOs lfoA..lfoD), initialises them, then
+// Registers the chain's modules plus the global ones (led.1, led.2, the LFOs lfoA..lfoD, the input envelope env), initialises them, then
 // runs the common setup (FS2 taps the tempo, LED1 follows FS1) and the chain's own setup commands.
 void Init(float sampleRate, float bpm);
 
@@ -27,5 +28,6 @@ void Process(const float *in, float *out, size_t frames);
 ParamRegistry &Params();
 ModMatrix     &Matrix();
 TempoClock    &Tempo();
+Envelope      &Env();  // The input envelope: its level meter and state, for the watch line and the web app
 
 }  // namespace Engine

@@ -10,6 +10,7 @@ import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
 import { check, generate, parseSetup, TEMPLATES } from './chaingen.js';
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
+import { EnvScope, drawCurve, LAYER_COLORS } from './envelope.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, props = {}, ...children) => {
@@ -46,6 +47,7 @@ for (const b of document.querySelectorAll('.tab')) {
     document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === b));
     document.querySelectorAll('.tab-page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
     if (b.dataset.tab === 'render') redrawPlots();
+    if (b.dataset.tab === 'env') drawEnvCurves();
   });
 }
 
@@ -207,6 +209,11 @@ link.addEventListener('event', (e) => {
     case 'eff':
       showModulated(w[1], +w[2]);
       break;
+    case 'env':  // "@env <loudest dB since the last line> <output> <layer>"
+      scope.push(performance.now(), +w[1], +w[2]);
+      envLayer = +w[3];
+      envFeed('the pedal, a point per 50 ms');
+      break;
     case 'tempo':
       state.bpm = +w[1];
       state.changed('bpm');
@@ -335,14 +342,22 @@ function buildParams() {
   const groups = [...state.modules()];
   const lfos = groups.filter(([m]) => isLfo(m));
   const leds = groups.filter(([m]) => m === 'led');
-  for (const [module, params] of groups.filter(([m]) => !isLfo(m) && m !== 'led')) root.append(moduleBox(module, params));
+  modDots.clear();
+  for (const [module, params] of groups.filter(([m]) => !isLfo(m) && m !== 'led' && m !== 'env')) root.append(moduleBox(module, params));
   if (lfos.length) {
     root.append(h('h2', { className: 'section-title', textContent: 'LFOs' }),
       h('p', { className: 'hint', textContent: 'Press ~ on a parameter to sweep it with a free LFO, or add a route (mode range: from-to).' }));
     for (const [module, params] of lfos) root.append(moduleBox(module, params));
   }
+  if (state.byId.has('env.level1')) {
+    const go = h('button', { textContent: 'Envelope tab' });
+    go.addEventListener('click', () => document.querySelector('.tab[data-tab=env]').click());
+    root.append(h('h2', { className: 'section-title', textContent: 'Input envelope' }),
+      h('p', { className: 'hint' }, 'Sweeps parameters when you play (source env, via ~). Trigger levels and shapes: ', go));
+  }
   if (leds.length) root.append(h('h2', { className: 'section-title', textContent: 'LEDs' }));
   for (const [module, params] of leds) root.append(moduleBox(module, params));
+  buildEnvelope();
   for (const id of rows.keys()) rows.get(id).update();
   showLfos();
 }
@@ -392,24 +407,61 @@ function showLfos() {
 }
 
 // A swept parameter's current value: a dot on its slider, hidden when updates stop
-const modDots = new Map();  // id -> {dot, timer}
+const modDots = new Map();  // id -> [{dot, timer}]: a parameter can have a slider in Play and in Envelope
+function addModDot(id, dot) {
+  if (!modDots.has(id)) modDots.set(id, []);
+  modDots.get(id).push({ dot, timer: 0 });
+}
 function showModulated(id, value) {
   const p = state.byId.get(id);
-  const md = modDots.get(id);
-  if (!p || !md) return;
-  md.dot.style.display = 'block';
-  md.dot.style.left = `${toPos(p, value) * 100}%`;
-  clearTimeout(md.timer);
-  md.timer = setTimeout(() => { md.dot.style.display = 'none'; }, 600);
+  if (!p) return;
+  for (const md of modDots.get(id) ?? []) {
+    md.dot.style.display = 'block';
+    md.dot.style.left = `${toPos(p, value) * 100}%`;
+    clearTimeout(md.timer);
+    md.timer = setTimeout(() => { md.dot.style.display = 'none'; }, 600);
+  }
 }
 
-// Sweeps a parameter with the first LFO nothing uses yet, 15 % of its travel either side of where it is
-function addLfoTo(p) {
-  const free = ['lfoA', 'lfoB', 'lfoC', 'lfoD'].find((l) => !state.routesFrom(l).length);
-  if (!free) { log('all four LFOs are in use', 'err'); return; }
+const freeLfo = () => ['lfoA', 'lfoB', 'lfoC', 'lfoD'].find((l) => !state.routesFrom(l).length);
+
+// Sweeps a parameter with src (an LFO: 15 % of its travel either side of where it is; the envelope: from where it
+// is, 30 % of its travel towards the far end)
+function addSweep(p, src) {
+  if (!src) { log('all four LFOs are in use', 'err'); return; }
   const pos = toPos(p, p.value);
-  const lo = fromPos(p, Math.max(0, pos - 0.15)), hi = fromPos(p, Math.min(1, pos + 0.15));
-  setRoutes([...state.routes, { src: free, dest: p.id, amount: 1, mode: 'range', lo, hi }]);
+  let lo, hi;
+  if (src === 'env') {
+    lo = p.value;
+    hi = fromPos(p, pos <= 0.7 ? pos + 0.3 : pos - 0.3);
+  } else {
+    lo = fromPos(p, Math.max(0, pos - 0.15));
+    hi = fromPos(p, Math.min(1, pos + 0.15));
+  }
+  setRoutes([...state.routes, { src, dest: p.id, amount: 1, mode: 'range', lo, hi }]);
+}
+
+// The ~ button's menu: a free LFO or the input envelope
+let openMenu = null;
+function closeMenu() { openMenu?.remove(); openMenu = null; }
+document.addEventListener('pointerdown', (e) => { if (openMenu && !openMenu.contains(e.target)) closeMenu(); });
+function sweepMenu(btn, p) {
+  closeMenu();
+  const free = freeLfo();
+  const item = (text, fn, disabled = false) => {
+    const b = h('button', { textContent: text, disabled });
+    b.addEventListener('click', () => { closeMenu(); fn(); });
+    return b;
+  };
+  const hasEnv = state.byId.has('env.level1');
+  openMenu = h('div', { className: 'menu' },
+    item(free ? `LFO (${free})` : 'LFO: all four in use', () => addSweep(p, free), !free),
+    item(hasEnv ? 'Input envelope (env)' : 'Input envelope: not in this firmware', () => addSweep(p, 'env'), !hasEnv));
+  const b = btn.getBoundingClientRect();
+  openMenu.style.left = `${b.right + window.scrollX - 190}px`;
+  openMenu.style.top = `${b.bottom + window.scrollY + 2}px`;
+  openMenu.style.width = '190px';
+  document.body.append(openMenu);
 }
 
 // The speed a synced LFO runs at (Hz), or null when it isn't synced. "1/4" is a beat, "4/1" four bars,
@@ -473,18 +525,19 @@ function paramRow(p) {
       if (document.activeElement !== value) value.value = display(p, v);
     };
     const dot = h('span', { className: 'mod-dot' });
-    modDots.set(p.id, { dot, timer: 0 });
+    addModDot(p.id, dot);
     control = h('div', { className: 'slider-wrap' }, control, dot);
   }
   const lfoBtn = h('button', {
     className: 'lfo-btn' + (sweep >= 0 ? ' on' : ''), textContent: '~',
-    title: sweep >= 0 ? `Swept by ${state.routes[sweep].src}: click to stop` : 'Sweep with an LFO',
+    title: sweep >= 0 ? `Swept by ${state.routes[sweep].src}: click to stop` : 'Sweep with an LFO or the input envelope',
   });
   lfoBtn.addEventListener('click', () => {
     if (sweep >= 0) setRoutes(state.routes.filter((_, j) => j !== sweep));
-    else addLfoTo(p);
+    else sweepMenu(lfoBtn, p);
   });
-  const row = h('div', { className: 'param' }, name, control, value, p.module.startsWith('lfo') && p.key !== 'rate' ? h('span') : lfoBtn);
+  const noSweep = (p.module.startsWith('lfo') && p.key !== 'rate') || p.module === 'env';
+  const row = h('div', { className: 'param' }, name, control, value, noSweep ? h('span') : lfoBtn);
   rows.set(p.id, { update });
   return row;
 }
@@ -493,11 +546,12 @@ function paramRow(p) {
 // The parameter's own value doesn't count while it's swept, so this replaces its slider.
 function rangeRow(p, i, value) {
   const r = state.routes[i];
-  const lo = h('span', { className: 'h lo', title: `${r.src} at -1` });
-  const hi = h('span', { className: 'h hi', title: `${r.src} at +1` });
+  const bipolar = isLfo(r.src);
+  const lo = h('span', { className: 'h lo', title: `${r.src} at ${bipolar ? '-1' : '0'}` });
+  const hi = h('span', { className: 'h hi', title: `${r.src} at ${bipolar ? '+1' : '1'}` });
   const fill = h('div', { className: 'fill' });
   const dot = h('span', { className: 'mod-dot' });
-  modDots.set(p.id, { dot, timer: 0 });
+  addModDot(p.id, dot);
   const el = h('div', { className: 'range2', title: `${p.id} swept by ${r.src} (route ${i}): drag the ends` },
     h('div', { className: 'track' }), fill, lo, hi, dot);
   const update = () => {
@@ -547,6 +601,107 @@ function rangeRow(p, i, value) {
   el.addEventListener('pointercancel', end);
   return { control: el, update };
 }
+
+// ---- Envelope tab ----
+
+const envParam = (key) => state.byId.get('env.' + key);
+const envLayers = () => [1, 2, 3].map((n) => ({
+  level: envParam('level' + n).value,
+  rearm: envParam('rearm').value,
+  active: n <= Math.round(envParam('layers').value),
+}));
+const scope = new EnvScope($('env-scope'), {
+  layers: () => (envParam('level1') ? envLayers() : []),
+  onLevel: (i, db) => setParam(`env.level${i + 1}`, db),
+});
+let envLayer = 0;
+const envCurves = [];
+
+function envFeed(text) {
+  if ($('env-source').textContent !== text) $('env-source').textContent = text;
+}
+
+function drawEnvCurves() {
+  if (!envParam('level1') || !$('tab-env').classList.contains('active')) return;
+  const layers = Math.round(envParam('layers').value);
+  envCurves.forEach((canvas, i) => {
+    const v = (k) => envParam(k + (i + 1)).value;
+    drawCurve(canvas, { attack: v('attack'), hold: v('hold'), release: v('release'), peak: v('peak'),
+      aCurve: Math.round(v('acurve')), rCurve: Math.round(v('rcurve')) }, LAYER_COLORS[i], i < layers);
+  });
+}
+
+function buildEnvelope() {
+  for (const id of ['env-global', 'env-layers', 'env-routes']) $(id).innerHTML = '';
+  envCurves.length = 0;
+  if (!envParam('level1')) {
+    $('env-global').append(h('p', { className: 'hint', textContent: 'This chain\'s firmware has no input envelope: rebuild it.' }));
+    return;
+  }
+  for (const k of ['window', 'layers', 'mode', 'rearm']) $('env-global').append(paramRow(envParam(k)));
+  const layers = Math.round(envParam('layers').value);
+  for (let n = 1; n <= 3; n++) {
+    const canvas = h('canvas');
+    envCurves.push(canvas);
+    const role = n > layers ? `off: set Layers to ${n} to use it`
+      : layers === 1 ? 'fires on every note' : n === 1 ? 'softest notes' : `overrides layer${n > 2 ? 's 1-2' : ' 1'}`;
+    const card = h('div', { className: 'panel env-layer' + (n > layers ? ' off' : '') },
+      h('div', { className: 'panel-head' }, h('h3', { textContent: `Layer ${n}` }), h('span', { className: 'hint', textContent: role })),
+      canvas);
+    card.style.setProperty('--layer', LAYER_COLORS[n - 1]);
+    for (const k of ['level', 'attack', 'hold', 'release', 'acurve', 'rcurve', 'peak']) card.append(paramRow(envParam(k + n)));
+    $('env-layers').append(card);
+  }
+
+  // Routes from env: a two-handle slider each, ⇄ to invert, ✕ to remove
+  state.routes.forEach((r, i) => {
+    if (r.src !== 'env') return;
+    const p = state.byId.get(r.dest);
+    if (!p) return;
+    let control;
+    const value = h('input', { className: 'pval', spellcheck: false });
+    if (r.mode === 'range') {
+      const made = rangeRow(p, i, value);
+      control = made.control;
+      made.update();
+    } else {
+      control = h('span', { className: 'hint', textContent: `${r.mode} ${fmt(r.amount)}` });
+    }
+    const swap = h('button', { textContent: '⇄', title: 'Invert: swap the ends', disabled: r.mode !== 'range' });
+    swap.addEventListener('click', () => { [r.lo, r.hi] = [r.hi, r.lo]; setRange(i); state.changed('routes'); });
+    const del = h('button', { textContent: '✕', title: 'Remove this route' });
+    del.addEventListener('click', () => setRoutes(state.routes.filter((_, j) => j !== i)));
+    $('env-routes').append(h('div', { className: 'env-route' },
+      h('span', { className: 'pname', textContent: r.dest, title: p.name }), control, value, swap, del));
+  });
+  if (!state.routesFrom('env').length) $('env-routes').append(h('p', { className: 'hint', textContent: 'Nothing routed yet.' }));
+  const dest = $('env-dest');
+  dest.innerHTML = '';
+  for (const p of state.params) {
+    if (p.module === 'env' || p.labels || p.id.startsWith('led.') || state.sweepOf(p.id) >= 0) continue;
+    dest.append(h('option', { value: p.id, textContent: p.id }));
+  }
+  drawEnvCurves();
+}
+
+$('env-route-add').addEventListener('click', () => {
+  const p = state.byId.get($('env-dest').value);
+  if (p) addSweep(p, 'env');
+});
+$('env-freeze').addEventListener('change', (e) => { scope.frozen = e.target.checked; });
+$('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; });
+
+(function envLoop() {
+  if ($('tab-env').classList.contains('active')) {
+    scope.draw();
+    const { peak, last } = scope.stats();
+    const db = (v) => (v > -120 ? `${v.toFixed(1)} dB` : '–');
+    $('env-readout').textContent = last
+      ? `now ${db(last.lvl)} · loudest (3 s) ${db(peak)} · env ${last.env.toFixed(2)} · layer ${envLayer || '–'}`
+      : '';
+  }
+  requestAnimationFrame(envLoop);
+})();
 
 // ---- Routes panel ----
 
@@ -766,6 +921,8 @@ state.addEventListener('change', (e) => {
   } else if (what.startsWith('param:')) {
     const id = what.slice(6);
     rows.get(id)?.update();
+    if (id === 'env.layers') buildEnvelope();
+    else if (id.startsWith('env.')) drawEnvCurves();
     if (id.endsWith('.sync')) rows.get(id.replace(/sync$/, 'rate'))?.update();
   } else if (what === 'bpm') {
     for (const l of ['lfoA', 'lfoB', 'lfoC', 'lfoD']) rows.get(l + '.rate')?.update();
@@ -1102,7 +1259,14 @@ livePlayer.addEventListener('status', (e) => {
   showLfos();
   for (const kv of w.slice(5)) {
     const [id, v] = kv.split('=');
-    showModulated(id, +v);
+    if (id === 'env') state.sources.env = +v;
+    else if (id === 'layer') envLayer = +v;
+    else if (id === 'trace') {
+      const [step, l, e2] = v.split(':');
+      const lvls = l.split(',').map(Number), envs = e2.split(',').map(Number);
+      scope.pushTrace(performance.now(), (lvls.length * step * 1000) / livePlayer.rate, lvls, envs);
+      envFeed('live listening, a point per ms');
+    } else showModulated(id, +v);
   }
 });
 const listenAB = (which) => {

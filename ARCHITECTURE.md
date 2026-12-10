@@ -150,9 +150,9 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
 | `fs1` | `led.2` | 1.0 | `abs` |
 | `beat` | `led.1` | 1.0 | `abs` |
 
-- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**, step 7), later `beat`
-  (a short pulse on each beat of `TempoClock`) and `env` (envelope follower). Each produces 0..1 (toggles: 0 left, 0.5
-  middle, 1 right; LFOs -1..1).
+- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**, step 7), `env` (the
+  input envelope, below), later `beat` (a short pulse on each beat of `TempoClock`). Each produces 0..1 (toggles: 0
+  left, 0.5 middle, 1 right; LFOs -1..1).
 - **`exp` is calibrated per preset.** The raw ADC reading is mapped through the preset's heel/toe range
   (`exprange 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
   have its range adjusted without touching its routes.
@@ -209,6 +209,28 @@ copy of the table and swapped in with one index write, so the audio side never r
   triangle, square, saw-up, saw-down, random). A synced LFO counts beats from `TempoClock`, so it stays locked
   when you re-tap. Because the LFOs' settings are ordinary parameters, anything can modulate them, another LFO
   included: `route lfoB lfoA.rate range 0.2 4` makes lfoA speed up and slow down.
+
+## Input envelope
+
+**Envelope** (`lib/mod/Envelope`), one per chain as `env`, is a mod source driven by what you play. The engine
+hands it the input block before the chain runs.
+
+- **Level detector.** A sliding-window RMS of the input (1..50 ms, `env.window`), taken from an IIR Hilbert pair:
+  two allpass chains 90° apart, so i² + q² is a tone's amplitude at every sample. A plain x² window ripples when it
+  doesn't hold whole cycles, ±0.85 dB on low E with a 5 ms window. This one reads a sine within ±0.1 dB from 30 Hz
+  to 12 kHz, even with a 1 ms window. The running sum is a double, so it doesn't drift. Levels are dBFS RMS: a
+  full-scale sine reads -3 dB.
+- **Trigger layers.** Up to three (`env.layers`), each with a trigger level, attack, hold, release, attack and
+  release curves (linear, fast, slow, s-curve) and peak (0..1). A layer fires when the level rises through its
+  line, and re-arms once the level drops `env.rearm` dB below it. Triggers are checked every sample. A higher
+  layer overrides a lower one; a lower one can't interrupt a higher one until that one reaches its release. A
+  hard pick passes the lower lines first, so it starts on a lower layer and is taken over within about a
+  millisecond. Attacks start from wherever the output is, so a takeover doesn't click.
+- **Modes.** `shot`: attack, hold, release whatever the input does. `gate`: hold for as long as the input stays
+  above the layer's re-arm line, then `hold`, then release.
+- **Routing.** Output 0..1, routed like an LFO: `route env lpf.freq range 300 3000`, ends swapped to invert. With
+  `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <output> <layer>`. The render tool's live mode
+  adds a trace with a point per millisecond, for the web app's Envelope tab.
 
 ## Live vs reflash
 

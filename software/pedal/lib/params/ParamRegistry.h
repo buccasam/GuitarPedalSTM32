@@ -19,7 +19,7 @@
 class ParamRegistry {
 public:
     static constexpr size_t kMaxModules = 16;
-    static constexpr size_t kMaxParams  = 96;
+    static constexpr size_t kMaxParams  = 128;
 
     // Registers a module and sets its parameters to their defaults. False if the registry is full.
     bool Add(Module &module);

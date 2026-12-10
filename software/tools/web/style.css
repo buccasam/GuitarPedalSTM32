@@ -181,6 +181,22 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .lfo-meter { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: #101316; position: relative; vertical-align: middle; }
 .lfo-meter span { position: absolute; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); margin-left: -4px; left: 50%; }
 .section-title { margin: 14px 0 6px; }
+
+/* ---- Envelope tab ---- */
+.env-scope-col { flex: 1 1 600px; display: flex; flex-direction: column; min-width: 0; }
+.env-scope-panel { flex: 1; display: flex; flex-direction: column; }
+#env-scope { width: 100%; flex: 1; min-height: 300px; display: block; }
+.env-edit-col { flex: 0 1 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.env-readout { font-variant-numeric: tabular-nums; color: var(--text); }
+.env-layer { border-left: 4px solid var(--layer); }
+.env-layer.off { opacity: .55; }
+.env-layer h3 { margin: 0; color: var(--layer); }
+.env-layer canvas { width: 100%; height: 70px; display: block; margin: 4px 0; }
+#env-routes .env-route { display: grid; grid-template-columns: 1fr 140px 28px 28px; gap: 6px; align-items: center; margin: 4px 0; }
+#env-routes .range2 { margin: 0 7px; }
+.menu { position: absolute; z-index: 20; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
+.menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 10px; }
+.menu button:hover:not(:disabled) { background: #33404d; }
 .beat { width: 12px; height: 12px; border-radius: 50%; background: #101316; border: 1px solid var(--line); }
 .beat.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
 #tap { min-width: 64px; }

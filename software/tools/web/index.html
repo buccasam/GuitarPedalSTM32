@@ -12,6 +12,7 @@
   <nav>
     <button class="tab" data-tab="chain">Chain editor</button>
     <button class="tab active" data-tab="play">Play</button>
+    <button class="tab" data-tab="env">Envelope</button>
     <button class="tab" data-tab="render">Render</button>
   </nav>
   <div class="status">
@@ -115,6 +116,43 @@
           <code>route knob1 lpf.freq</code>). FS2 → tempo.tap and FS1 → led.1 are always added.</p>
         <textarea id="chain-setup" rows="10" spellcheck="false"></textarea>
         <pre id="chain-log"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Envelope: input trigger calibration and the envelope's shape ===== -->
+  <section id="tab-env" class="tab-page">
+    <div class="col env-scope-col">
+      <div class="panel env-scope-panel">
+        <div class="panel-head">
+          <h2>Input level</h2>
+          <span id="env-readout" class="env-readout"></span>
+          <span>
+            <label title="Seconds shown">Span <select id="env-span"><option value="2000">2 s</option><option value="4000" selected>4 s</option><option value="10000">10 s</option></select></label>
+            <label><input id="env-freeze" type="checkbox"> Freeze</label>
+          </span>
+        </div>
+        <canvas id="env-scope"></canvas>
+        <p class="hint">Blue: the input's level (RMS over the window). Teal: the envelope. Drag a coloured line to set
+          that layer's trigger level; the dashed line under it is where it re-arms. Play soft, medium and hard notes
+          and put each layer's line just under that kind of note's peak (the readout shows the loudest level of the
+          last 3 s). Source: <span id="env-source">none yet</span>.</p>
+      </div>
+    </div>
+    <div class="col env-edit-col">
+      <div class="panel">
+        <div class="panel-head"><h2>Detector</h2></div>
+        <div id="env-global"></div>
+      </div>
+      <div id="env-layers"></div>
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Routes from env</h2>
+          <span><select id="env-dest"></select> <button id="env-route-add">+ Route</button></span>
+        </div>
+        <div id="env-routes"></div>
+        <p class="hint">The envelope at 0 puts a parameter at its first value, at its peak towards the second. ⇄
+          swaps them (inverts the sweep); dragging a slider's handles past each other does the same.</p>
       </div>
     </div>
   </section>

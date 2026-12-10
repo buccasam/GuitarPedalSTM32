@@ -5,7 +5,7 @@
 // model instead, so presets and renders still work offline.
 
 export const SOURCES = ['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'exp', 'fs1', 'fs2', 'tog1', 'tog2',
-  'lfoA', 'lfoB', 'lfoC', 'lfoD'];
+  'lfoA', 'lfoB', 'lfoC', 'lfoD', 'env'];
 export const MODES = ['abs', 'offset', 'trigger', 'range'];
 
 // ---- Parameter curves, as in lib/params/ParamRegistry.cpp ----
