@@ -4,10 +4,10 @@
 // Level data comes from live listening (a point per ms, from the render tool's trace) or from the pedal's
 // `@env` watch line (the loudest level per 50 ms). Both use the firmware's own detector (lib/mod/Envelope).
 
-// Env 1 in yellows, env 2 in greens: trigger line, envelope outline, envelope fill
+// Env 1 in yellows, env 2 in reds: trigger line, envelope outline, envelope fill
 export const ENV_COLORS = [
   { line: '#f0d24a', fill: 'rgba(240, 210, 74, 0.16)', name: 'env1' },
-  { line: '#4cd07a', fill: 'rgba(76, 208, 122, 0.16)', name: 'env2' },
+  { line: '#ff5a5a', fill: 'rgba(255, 90, 90, 0.16)', name: 'env2' },
 ];
 const DB_MIN = -80, DB_MAX = 0;
 

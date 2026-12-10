@@ -5,14 +5,16 @@
 namespace {
 
 const char *const kModeLabels[] = {"shot", "gate"};
+const char *const kRetrigLabels[] = {"always", "when-idle"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
 enum { kLinear, kFast, kSlow, kSCurve };
 
-enum { kLevel, kRearm, kMode, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
+enum { kLevel, kRearm, kMode, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
 const ParamDesc kParams[] = {
     {"level",   "Trigger level", -80.0f, 0.0f,    -40.0f, "dB", Curve::Linear},
     {"rearm",   "Re-arm",        1.0f,   24.0f,   6.0f,   "dB", Curve::Linear},
     {"mode",    "Mode",          0.0f,   1.0f,    0.0f,   "",   Curve::Stepped, kModeLabels},
+    {"retrig",  "Retrigger",     0.0f,   1.0f,    0.0f,   "",   Curve::Stepped, kRetrigLabels},
     {"attack",  "Attack",        0.1f,   2000.0f, 5.0f,   "ms", Curve::Log},
     {"acurve",  "Attack curve",  0.0f,   3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},
     {"peak",    "Peak",          0.0f,   1.0f,    1.0f,   "",   Curve::Linear},
@@ -60,6 +62,7 @@ void Envelope::Update(const float *p, const Context &)
     levelPow_ = ToPow(p[kLevel]);
     rearmPow_ = ToPow(p[kLevel] - p[kRearm]);
     gate_ = lroundf(p[kMode]) == 1;
+    whenIdle_ = lroundf(p[kRetrig]) == 1;
     attack_ = p[kAttack] * ms;
     hold_ = p[kHold] * ms;
     release_ = p[kRelease] * ms;
@@ -75,7 +78,9 @@ void Envelope::Process(const float *power, size_t frames)
         float pow = power[i];
         // Fire rising through the level; re-arm below the re-arm line
         if (pow >= levelPow_) {
-            if (armed_) {
+            if (armed_ && whenIdle_ && stage_ != StageId::Idle) {
+                armed_ = false;  // Busy: this trigger is ignored, not saved for when the envelope ends
+            } else if (armed_) {
                 armed_ = false;
                 from_ = Current();  // Attack from wherever the output is, so a retrigger doesn't click
                 stage_ = StageId::Attack;

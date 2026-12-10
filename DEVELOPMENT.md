@@ -204,13 +204,14 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   where it is now. Set the LFO's rate, sync and shape under LFOs. One LFO per parameter. An LFO's rate can
   itself be routed from another LFO.
 - Parameter sections fold (click the header; remembered per chain). LEDs are at the bottom, folded.
-- **Envelope** tab: calibrate the two input envelopes (`env1` in yellow, `env2` in green).
+- **Envelope** tab: calibrate the two input envelopes (`env1` in yellow, `env2` in red).
   - **Input:** the graph shows the input level, from 🎧 Listen with a sample (the Render tab's input; the IDMT
     dataset has real playing) or from the connected pedal.
   - **Lines:** each envelope has a trigger line (drag it) and a dashed re-arm line under it. The level must fall
     below the re-arm line between notes.
   - **Settings:** on the right are the shared RMS window, each envelope's trigger, re-arm, mode and shape (attack
-    to peak, hold sliding to hold end, release) with a preview, and the routes from the envelopes (⇄ inverts
+    to peak, hold sliding to hold end, release) with a preview, and Retrigger: `when-idle` stops an envelope
+    interrupting itself, and the routes from the envelopes (⇄ inverts
     one).
   - In Play, `~` offers both envelopes next to a free LFO.
 - **Tap tempo** (above Routes): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
@@ -268,7 +269,7 @@ The state of the work, for whoever picks it up next. Branch `arch/split-main`; s
   - Renders with no modulation are bit-identical to the effects alone.
 - **Not yet checked on the hardware:**
   - The knobs aren't fitted, so their ADC inputs float. Use "Unroute knobs" in Play.
-  - The latest firmware (envelopes, one-sweep rule, `range` command, saw-up/saw-down labels) hasn't been
+  - The latest firmware (envelopes with retrigger, one-sweep rule, `range` command, saw-up/saw-down labels) hasn't been
     flashed and played. Run `cpu` with it: the detector and two envelopes should add about 1–1.5 % of the
     budget.
   - The guitar's real input level (in dBFS) is unknown, so the envelopes' default trigger levels (-40 dB) may

@@ -232,6 +232,9 @@ per-sample levels.
   Per sample an envelope only compares and counts (about 10 cycles); its curve is worked out once per block.
 - **Modes** (`mode`). `shot`: the whole shape runs whatever the input does. `gate`: the output stays at `peak`
   while the input stays above the re-arm line, then slides to `holdend` and releases.
+- **Retrigger** (`retrig`). `always`: a new trigger restarts the envelope from where it is. `when-idle`: the
+  envelope can't interrupt itself; triggers before it has released to 0 are ignored. They're used up, not saved,
+  so a note still sounding when it ends doesn't fire it.
 - **Routing.** Output 0..1, routed like an LFO: `route env1 lpf.freq range 300 3000`, with the ends swapped to
   invert it.
 - **Watch.** With `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <env1> <stage1> <env2>
@@ -379,7 +382,7 @@ files, run `make`/`make flash`, and run the render tool.
   in the page goes along with the next request, so it's heard within ~0.3 s. LFO meters and swept parameters
   move with it, each position shown when its audio is heard (not when it's rendered, ~0.25 s earlier). Before/After switches instantly.
 - **Envelope**: calibrate the input envelopes. A scrolling graph of the input level (blue) with env1 (yellow)
-  and env2 (green): their outputs, draggable trigger lines and dashed re-arm lines. It's fed by Listen (a point
+  and env2 (red): their outputs, draggable trigger lines and dashed re-arm lines. It's fed by Listen (a point
   per ms) or by the pedal's `@env` (a point per 50 ms). Alongside: the detector window, each envelope's settings
   with a shape preview, and the routes from the envelopes (⇄ inverts one). `js/envelope.js` draws it.
 - **Render**: the Play tab's chain and settings over a generator or a sample WAV (e.g. the IDMT-SMT-GUITAR

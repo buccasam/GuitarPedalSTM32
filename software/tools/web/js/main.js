@@ -650,7 +650,7 @@ function buildEnvelope() {
       canvas);
     card.style.setProperty('--layer', ENV_COLORS[i].line);
     // Trigger, then the shape in the order it runs
-    for (const k of ['level', 'rearm', 'mode', 'attack', 'acurve', 'peak', 'hold', 'holdend', 'release', 'rcurve']) {
+    for (const k of ['level', 'rearm', 'mode', 'retrig', 'attack', 'acurve', 'peak', 'hold', 'holdend', 'release', 'rcurve']) {
       card.append(paramRow(envParam(env, k)));
     }
     $('env-layers').append(card);

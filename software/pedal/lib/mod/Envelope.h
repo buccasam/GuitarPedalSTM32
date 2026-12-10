@@ -11,6 +11,8 @@
 //   level   -80..0 dB  trigger level
 //   rearm   1..24 dB   hysteresis
 //   mode    shot, gate
+//   retrig  always: a new trigger restarts the envelope from where it is; when-idle: triggers that come before
+//           it has finished its release are ignored (and used up: a note still sounding when it ends doesn't fire it)
 //   attack, hold, release (ms); acurve, rcurve; peak, holdend (0..1)
 //
 // Output 0..1. Route it like an LFO: "route env1 lpf.freq range 300 3000" (swap the ends to invert it).
@@ -50,6 +52,7 @@ private:
     float attack_ = 0.0f, hold_ = 0.0f, release_ = 0.0f, peak_ = 1.0f, holdEnd_ = 1.0f;
     int   aCurve_ = 0, rCurve_ = 0;
     bool  gate_ = false;
+    bool  whenIdle_ = false;  // retrig = when-idle
 
     StageId stage_ = StageId::Idle;
     float   t_ = 0.0f;     // Samples into the stage
