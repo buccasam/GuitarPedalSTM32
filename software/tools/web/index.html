@@ -45,6 +45,18 @@
     <div class="col side-col">
       <div class="panel">
         <div class="panel-head">
+          <h2>Tap tempo</h2>
+          <span class="beat" id="beat" title="The beat"></span>
+        </div>
+        <div class="row-controls">
+          <label>BPM <input id="bpm" type="number" step="0.1" min="20" max="300"></label>
+          <button id="tap" title="Click in time (or press T) to set the tempo">Tap</button>
+          <label title="The switch that taps the tempo on the pedal">Tapped by <select id="tap-src"></select></label>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="panel-head">
           <h2>Routes</h2>
           <span>
             <button id="route-add" title="Add a route">+ Route</button>
@@ -58,7 +70,6 @@
           <label title="Expression pedal calibration: raw readings at heel and toe">EXP
             <input id="exp-heel" type="number" step="0.01" min="0" max="1"> ..
             <input id="exp-toe" type="number" step="0.01" min="0" max="1"></label>
-          <label>BPM <input id="bpm" type="number" step="0.1" min="20" max="300"></label>
         </div>
       </div>
 

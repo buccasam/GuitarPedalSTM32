@@ -206,7 +206,7 @@ copy of the table and swapped in with one index write, so the audio side never r
 - **TempoClock**: owns the BPM and a running beat phase. Anything tempo-synced reads from it.
 - **Lfo** (`lib/mod/Lfo`): four of them in every chain, `lfoA`..`lfoD`, each a module with parameters `rate`
   (0.02..20 Hz), `sync` (off, or one cycle per 4/1 .. 1/16 at the tap tempo, triplets too) and `shape` (sine,
-  triangle, square, saw up, saw down, random). A synced LFO counts beats from `TempoClock`, so it stays locked
+  triangle, square, saw-up, saw-down, random). A synced LFO counts beats from `TempoClock`, so it stays locked
   when you re-tap. Because the LFOs' settings are ordinary parameters, anything can modulate them, another LFO
   included: `route lfoB lfoA.rate range 0.2 4` makes lfoA speed up and slow down.
 

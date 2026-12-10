@@ -4,7 +4,7 @@
 //   rate   0.02..20 Hz   used when sync is off
 //   sync   off, or one cycle per note length at the tap tempo (4/1 = four bars of 4/4 ... 1/16). Synced
 //          LFOs are locked to the beat: tapping the tempo realigns them
-//   shape  sine, triangle, square, saw up, saw down, random (a new level each cycle)
+//   shape  sine, triangle, square, saw-up, saw-down, random (a new level each cycle)
 //
 // Output -1..1, read with Value() once per block. Route it with `range` to sweep a parameter between two
 // values ("route lfoA lpf.freq range 300 3000"), or with `offset` to wobble around the parameter's value.

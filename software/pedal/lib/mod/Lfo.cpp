@@ -8,7 +8,7 @@ const char *const kSyncLabels[] = {"off", "4/1", "2/1", "1/1", "1/2", "1/4", "1/
 // Beats (quarter notes) per cycle for each sync setting; 0 = off
 const float kSyncBeats[] = {0.0f, 16.0f, 8.0f, 4.0f, 2.0f, 1.0f, 2.0f / 3.0f, 0.5f, 1.0f / 3.0f, 0.25f};
 
-const char *const kShapeLabels[] = {"sine", "triangle", "square", "saw up", "saw down", "random"};
+const char *const kShapeLabels[] = {"sine", "triangle", "square", "saw-up", "saw-down", "random"};
 enum { kSine, kTriangle, kSquare, kSawUp, kSawDown, kRandom };
 
 enum { kRate, kSync, kShape };

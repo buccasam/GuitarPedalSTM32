@@ -181,6 +181,9 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .lfo-meter { display: inline-block; width: 90px; height: 8px; border-radius: 4px; background: #101316; position: relative; vertical-align: middle; }
 .lfo-meter span { position: absolute; top: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--accent2); margin-left: -4px; left: 50%; }
 .section-title { margin: 14px 0 6px; }
+.beat { width: 12px; height: 12px; border-radius: 50%; background: #101316; border: 1px solid var(--line); }
+.beat.on { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+#tap { min-width: 64px; }
 /* A swept parameter: drag the two handles to set where the LFO goes (lo: LFO at -1, hi: at +1) */
 .range2 { position: relative; height: 18px; margin: 0 7px; touch-action: none; cursor: pointer; }
 .range2 .track { position: absolute; left: 0; right: 0; top: 7px; height: 4px; border-radius: 2px; background: #101316; }

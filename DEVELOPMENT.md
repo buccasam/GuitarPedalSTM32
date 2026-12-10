@@ -204,6 +204,9 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   where it is now. Set the LFO's rate, sync and shape under LFOs. One LFO per parameter. An LFO's rate can
   itself be routed from another LFO.
 - Parameter sections fold (click the header; remembered per chain). LEDs are at the bottom, folded.
+- **Tap tempo** (above Routes): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
+  light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate
+  turns sync off again.
 - **Render**: renders the Play tab's chain and settings over the chosen input, with optional timed events
   (`1.5 set flinch.hold 1`), then shows before/after waveforms and spectra. Before/After switches instantly while
   playing (or press `a`); space plays.

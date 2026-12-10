@@ -412,15 +412,41 @@ function addLfoTo(p) {
   setRoutes([...state.routes, { src: free, dest: p.id, amount: 1, mode: 'range', lo, hi }]);
 }
 
+// The speed a synced LFO runs at (Hz), or null when it isn't synced. "1/4" is a beat, "4/1" four bars,
+// "T" a triplet.
+function syncedHz(module) {
+  const s = state.byId.get(module + '.sync');
+  if (!s || Math.round(s.value) === s.min) return null;
+  const m = s.labels?.[Math.round(s.value - s.min)]?.match(/^(\d+)\/(\d+)(T?)$/);
+  if (!m) return null;
+  const beats = (4 * m[1]) / m[2] * (m[3] ? 2 / 3 : 1);
+  return state.bpm / 60 / beats;
+}
+
+// A change made in the parameters panel. LFOs: picking a sync moves the rate to the speed it gives (and turning
+// sync off keeps that speed); moving the rate turns sync off.
+function setFromPanel(p, v) {
+  if (isLfo(p.module) && p.key === 'sync') {
+    const before = syncedHz(p.module);
+    setParam(p.id, v);
+    const hz = syncedHz(p.module) ?? before;
+    if (hz !== null) setParam(`${p.module}.rate`, hz);
+    return;
+  }
+  if (isLfo(p.module) && p.key === 'rate' && syncedHz(p.module) !== null) setParam(`${p.module}.sync`, 0);
+  setParam(p.id, v);
+}
+
 function paramRow(p) {
   const routes = state.routesTo(p.id);
   const name = h('span', { className: 'pname', textContent: p.name, title: p.id });
   for (const r of routes) name.append(h('span', { className: 'badge', textContent: r.src + (r.mode === 'offset' || r.mode === 'range' ? '~' : '') }));
   let control, update;
   const value = h('input', { className: 'pval', spellcheck: false });
+  const set = (v) => setFromPanel(p, v);
   value.addEventListener('change', () => {
     const v = state.parseValue(p, value.value.trim().split(' ')[0]);
-    if (v !== null) setParam(p.id, v);
+    if (v !== null) set(v);
     else update();
   });
   value.addEventListener('focus', () => value.select());
@@ -431,17 +457,20 @@ function paramRow(p) {
   } else if (p.labels) {
     control = h('select');
     p.labels.forEach((l, i) => control.append(h('option', { value: p.min + i, textContent: l })));
-    control.addEventListener('change', () => setParam(p.id, +control.value));
+    control.addEventListener('change', () => set(+control.value));
     update = () => { control.value = Math.round(p.value); value.value = fmt(p.value); };
   } else {
     control = h('input', { type: 'range', min: 0, max: 1000, step: 1 });
     const slider = control;
-    control.addEventListener('input', (e) => setParam(p.id, fromPos(p, e.target.value / 1000)));
-    control.addEventListener('dblclick', () => setParam(p.id, p.def));
+    control.addEventListener('input', (e) => set(fromPos(p, e.target.value / 1000)));
+    control.addEventListener('dblclick', () => set(p.def));
     control.title = `${p.id}: ${fmt(p.min)}..${fmt(p.max)} ${p.unit}, default ${fmt(p.def)} (double-click)`;
     update = () => {
-      slider.value = Math.round(toPos(p, p.value) * 1000);
-      if (document.activeElement !== value) value.value = display(p, p.value);
+      // A synced LFO's rate shows the speed the tempo gives it
+      const synced = p.key === 'rate' && isLfo(p.module) ? syncedHz(p.module) : null;
+      const v = synced === null ? p.value : Math.min(p.max, Math.max(p.min, synced));
+      slider.value = Math.round(toPos(p, v) * 1000);
+      if (document.activeElement !== value) value.value = display(p, v);
     };
     const dot = h('span', { className: 'mod-dot' });
     modDots.set(p.id, { dot, timer: 0 });
@@ -524,8 +553,9 @@ function rangeRow(p, i, value) {
 function buildRoutes() {
   const table = $('routes');
   table.innerHTML = '';
-  const dests = ['tempo.tap', ...state.params.map((p) => p.id)];
+  const dests = state.params.map((p) => p.id);
   state.routes.forEach((r, i) => {
+    if (r.dest === 'tempo.tap') return;  // In the Tap tempo panel
     const src = h('select');
     SOURCES.forEach((s) => src.append(h('option', { value: s, textContent: s })));
     src.value = r.src;
@@ -566,6 +596,10 @@ function buildRoutes() {
       h('td', { className: 'idx', textContent: i }), h('td', {}, src), h('td', {}, dest),
       amountCell, h('td', {}, mode), h('td', { className: 'del' }, del)));
   });
+  const tapSrc = $('tap-src');
+  tapSrc.innerHTML = '';
+  for (const s of ['none', 'fs1', 'fs2', 'tog1', 'tog2']) tapSrc.append(h('option', { value: s, textContent: s }));
+  tapSrc.value = state.routes.find((r) => r.dest === 'tempo.tap')?.src ?? 'none';
   $('mode-fs1').value = state.modes.fs1;
   $('mode-fs2').value = state.modes.fs2;
   $('exp-heel').value = state.exprange[0];
@@ -594,8 +628,9 @@ $('route-add').addEventListener('click', () => {
   if (state.routes.length >= 16) { log('the route table is full (16)', 'err'); return; }
   const used = new Set(state.routes.map((r) => r.src));
   const src = SOURCES.find((s) => s.startsWith('knob') && !used.has(s)) ?? 'knob1';
-  const dest = state.params.find((p) => !p.id.startsWith('led.') && p.key !== 'on')?.id ?? 'tempo.tap';
-  setRoutes([...state.routes, { src, dest, amount: 1, mode: dest === 'tempo.tap' ? 'trigger' : 'abs' }]);
+  const dest = state.params.find((p) => !p.id.startsWith('led.') && p.key !== 'on')?.id;
+  if (!dest) return;
+  setRoutes([...state.routes, { src, dest, amount: 1, mode: 'abs' }]);
 });
 $('route-unknobs').addEventListener('click', () => setRoutes(state.routes.filter((r) => !r.src.startsWith('knob'))));
 $('mode-fs1').addEventListener('change', (e) => send(`mode fs1 ${e.target.value}`));
@@ -604,6 +639,37 @@ const expChanged = () => send(`exprange ${$('exp-heel').value} ${$('exp-toe').va
 $('exp-heel').addEventListener('change', expChanged);
 $('exp-toe').addEventListener('change', expChanged);
 $('bpm').addEventListener('change', (e) => send(`bpm ${e.target.value}`));
+
+// ---- Tap tempo ----
+
+$('tap-src').addEventListener('change', (e) => {
+  const others = state.routes.filter((r) => r.dest !== 'tempo.tap');
+  setRoutes(e.target.value === 'none' ? others : [...others, { src: e.target.value, dest: 'tempo.tap', amount: 1, mode: 'trigger' }]);
+});
+
+// Taps in the page: the average of the last few intervals; a pause of 2 s starts again
+let taps = [];
+let beatOrigin = performance.now();
+function tap() {
+  const now = performance.now();
+  if (taps.length && now - taps[taps.length - 1] > 2000) taps = [];
+  taps = [...taps, now].slice(-5);
+  beatOrigin = now;
+  if (taps.length < 2) return;
+  const ms = (taps[taps.length - 1] - taps[0]) / (taps.length - 1);
+  send(`bpm ${Math.round(Math.min(300, Math.max(20, 60000 / ms)) * 10) / 10}`);
+}
+$('tap').addEventListener('pointerdown', tap);
+document.addEventListener('keydown', (e) => {
+  if ((e.key === 't' || e.key === 'T') && !e.repeat && !['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)
+      && $('tab-play').classList.contains('active')) tap();
+});
+// The beat light: the page's own clock at the current BPM, restarted by a tap
+(function beat() {
+  const phase = (((performance.now() - beatOrigin) * state.bpm) / 60000) % 1;
+  $('beat').classList.toggle('on', phase < 0.15);
+  requestAnimationFrame(beat);
+})();
 
 // ---- Presets (kept in the browser; on the pedal itself in roadmap step 8) ----
 
@@ -698,7 +764,11 @@ state.addEventListener('change', (e) => {
       queueMicrotask(() => { rebuildQueued = false; buildRoutes(); buildParams(); loadModuleClasses(state.chain); });
     }
   } else if (what.startsWith('param:')) {
-    rows.get(what.slice(6))?.update();
+    const id = what.slice(6);
+    rows.get(id)?.update();
+    if (id.endsWith('.sync')) rows.get(id.replace(/sync$/, 'rate'))?.update();
+  } else if (what === 'bpm') {
+    for (const l of ['lfoA', 'lfoB', 'lfoC', 'lfoD']) rows.get(l + '.rate')?.update();
   }
   $('status-chain').textContent = state.chain ? `chain: ${state.chain}${state.live ? '' : ' (offline)'}` : '';
   showRenderWhat();
