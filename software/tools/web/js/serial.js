@@ -127,7 +127,7 @@ export class PedalLink extends EventTarget {
       return;
     }
     const p = this.pending;
-    if (!p || !p.quiet) this.dispatchEvent(new CustomEvent('log', { detail: { dir: 'rx', text } }));
+    this.dispatchEvent(new CustomEvent('log', { detail: { dir: 'rx', text, quiet: !!p?.quiet } }));
     if (!p) return;  // Start-up banner and the like
     if (text === 'ok' || text.startsWith('err')) {
       clearTimeout(p.timer);
@@ -147,7 +147,7 @@ export class PedalLink extends EventTarget {
         resolve({ ok: false, lines: [], error: 'no reply' });
       }, timeout);
       this.pending = { lines: [], resolve, timer, quiet };
-      if (!quiet) this.dispatchEvent(new CustomEvent('log', { detail: { dir: 'tx', text } }));
+      this.dispatchEvent(new CustomEvent('log', { detail: { dir: 'tx', text, quiet } }));
       this.writer.write(text + '\n').catch(() => {});
     });
     const result = this.queue.then(run);

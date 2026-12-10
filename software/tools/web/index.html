@@ -48,7 +48,10 @@
 <main>
   <!-- ===== Play: the pedal, presets, tap tempo and the parameters ===== -->
   <section id="tab-play" class="tab-page active">
-    <div class="pedal-col">
+    <div class="pedal-col" id="pedal-col">
+      <div class="seg" id="left-view" title="The pedal, or a console to type commands to it and read what it says">
+        <button data-view="pedal" class="on">Pedal</button><button data-view="console">Console</button>
+      </div>
       <div class="pedal-row">
         <label class="exp-slider" title="Expression pedal: heel at the bottom, toe at the top">
           <input id="exp" type="range" min="0" max="1" step="0.001" value="0">
@@ -67,6 +70,19 @@
       </div>
       <p class="hint" id="pedal-hint">Drag a knob up/down (shift = fine, double-click = default). Click a toggle to move it,
         hold a footswitch to press it.</p>
+      <div id="console-pane" class="panel">
+        <div class="row-controls small">
+          <button id="con-status" class="primary" title="cpu, then status: the processing load since the last 'cpu', then every setting and route">CPU + status</button>
+          <button id="con-routes">Routes</button>
+          <button id="con-sources" title="The pedal's controls, LFOs and envelopes now">Sources</button>
+          <button id="con-help">Help</button>
+          <label title="Also show the pedal's @ stream (controls, LEDs, envelopes, tempo): many lines a second"><input type="checkbox" id="con-events"> @ stream</label>
+          <label title="Also show the commands the page sends itself (sliders, presets, syncing)"><input type="checkbox" id="con-app"> Page's commands</label>
+          <button id="con-clear">Clear</button>
+        </div>
+        <pre id="con-log"></pre>
+        <form id="con-form"><input id="con-input" placeholder="Command, e.g. get lpf.freq  (↑↓ history)" spellcheck="false" autocomplete="off"><button class="primary">Send</button></form>
+      </div>
     </div>
 
     <div class="play-main">
@@ -103,7 +119,7 @@
       <div class="panel params-panel">
         <div class="panel-head">
           <h2>Parameters</h2>
-          <span class="hint">⇢ on a parameter: drive it from an LFO, an envelope or a pedal control</span>
+          <span class="hint"><span id="live-hint"></span>⇢ on a parameter: drive it from an LFO, an envelope or a pedal control</span>
         </div>
         <div id="params"></div>
       </div>

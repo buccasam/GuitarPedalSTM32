@@ -55,6 +55,7 @@ for (const b of document.querySelectorAll('.tab')) {
 // ---- Messages: errors and news pop up in the corner; everything goes to the browser's console too ----
 
 function log(text, cls = '') {
+  conAppend(text, cls);
   if (cls === 'ev') return;
   (cls === 'err' ? console.warn : console.log)(text);
   if (cls !== 'err' && cls !== 'info') return;
@@ -66,9 +67,74 @@ function log(text, cls = '') {
 }
 
 link.addEventListener('log', (e) => {
-  const { dir, text } = e.detail;
+  const { dir, text, quiet } = e.detail;
   if (dir !== 'tx') console.debug(text);
+  if (quiet && !$('con-app').checked) return;
+  conAppend(dir === 'tx' ? '> ' + text : text, (dir === 'tx' ? 'tx' : text.startsWith('err') ? 'err' : 'rx') + (quiet ? ' app' : ''));
 });
+
+// ---- Console: the left pane's other view. Type commands to the pedal (or the offline model), read its replies ----
+
+const CON_MAX = 3000;  // Lines kept
+function conAppend(text, cls = '') {
+  const out = $('con-log');
+  if (!out || (cls === 'ev' && !$('con-events').checked)) return;
+  const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
+  out.append(h('div', { className: cls, textContent: text }));
+  while (out.childNodes.length > CON_MAX) out.firstChild.remove();
+  if (atEnd) out.scrollTop = out.scrollHeight;
+}
+
+function showLeftView(which) {
+  $('pedal-col').classList.toggle('console', which === 'console');
+  for (const b of $('left-view').children) b.classList.toggle('on', b.dataset.view === which);
+  localStorage.setItem('pedal.leftView', which);
+  if (which === 'console') { $('con-log').scrollTop = $('con-log').scrollHeight; $('con-input').focus(); }
+}
+for (const b of $('left-view').children) b.addEventListener('click', () => showLeftView(b.dataset.view));
+showLeftView(localStorage.getItem('pedal.leftView') || 'pedal');
+
+// Offline there's no pedal to ask: the model answers what it can
+async function conRun(cmd) {
+  cmd = cmd.trim();
+  if (!cmd) return;
+  if (link.connected) { await send(cmd, { log: true }); return; }
+  const w = cmd.toLowerCase().split(/\s+/);
+  conAppend('> ' + cmd, 'tx');
+  if (['status', 'dump'].includes(w[0])) { for (const l of state.dump()) conAppend(l, 'rx'); conAppend('ok (offline model)', 'info'); return; }
+  if (w[0] === 'routes') { for (const l of state.dump().filter((l) => l.startsWith('route '))) conAppend(l, 'rx'); conAppend('ok (offline model)', 'info'); return; }
+  if (['cpu', 'help', 'list', 'sources', 'watch', 'get'].includes(w[0])) { conAppend(`'${w[0]}' needs the pedal: connect it first`, 'info'); return; }
+  const known = ['set', 'route', 'unroute', 'range', 'bpm', 'duty', 'mode', 'exprange', 'source', 'chain'];
+  if (!known.includes(w[0]) && !w[0].includes('.')) { conAppend(`err unknown command '${w[0]}'`, 'err'); return; }
+  const error = state.apply(cmd);
+  if (!error) mirror(cmd);
+  conAppend(error ? 'err ' + error : 'ok (offline model)', error ? 'err' : 'info');
+}
+
+const conHistory = JSON.parse(localStorage.getItem('pedal.conHistory') || '[]');
+let conAt = conHistory.length;
+$('con-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const cmd = $('con-input').value.trim();
+  $('con-input').value = '';
+  if (!cmd) return;
+  if (conHistory[conHistory.length - 1] !== cmd) conHistory.push(cmd);
+  conHistory.splice(0, Math.max(0, conHistory.length - 100));
+  localStorage.setItem('pedal.conHistory', JSON.stringify(conHistory));
+  conAt = conHistory.length;
+  await conRun(cmd);
+});
+$('con-input').addEventListener('keydown', (e) => {
+  if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+  e.preventDefault();
+  conAt = Math.max(0, Math.min(conHistory.length, conAt + (e.key === 'ArrowUp' ? -1 : 1)));
+  $('con-input').value = conHistory[conAt] ?? '';
+});
+$('con-status').addEventListener('click', async () => { await conRun('cpu'); await conRun('status'); });
+$('con-routes').addEventListener('click', () => conRun('routes'));
+$('con-sources').addEventListener('click', () => conRun('sources'));
+$('con-help').addEventListener('click', () => conRun('help'));
+$('con-clear').addEventListener('click', () => { $('con-log').innerHTML = ''; });
 
 // ---- Sending changes ----
 
@@ -156,6 +222,11 @@ function setOnline(online) {
   if (!virtual) $('status-audio').textContent = '';
   // A connected pedal runs the chain flashed on it: pick another with Build + flash
   $('chain').disabled = online && !virtual;
+  // Connected, the Play tab works on the pedal itself: every change goes to it as it's made
+  const real = online && !virtual;
+  $('preset-load').textContent = real ? 'Send to pedal' : 'Load';
+  $('preset-load').title = real ? "Send the preset's settings and routes to the pedal now (it keeps them until it's switched off)" : '';
+  $('live-hint').textContent = real ? '● Live on the pedal: every change is sent as you make it.' : '';
 }
 
 $('connect').addEventListener('click', async () => {
@@ -168,6 +239,7 @@ $('connect').addEventListener('click', async () => {
     return;
   }
   setOnline(true);
+  conAppend('connected to the pedal', 'info');
   await sync();
 });
 

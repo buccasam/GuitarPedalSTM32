@@ -63,6 +63,28 @@ main { flex: 1; min-height: 0; }
 .exp-slider { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; font-size: 12px; color: var(--dim); }
 .exp-slider input { flex: 1; writing-mode: vertical-lr; direction: rtl; width: 22px; }
 .exp-slider #exp-value { margin: 0; font-variant-numeric: tabular-nums; }
+/* The left pane: the pedal, or the console */
+.seg { display: flex; }
+.seg button { border-radius: 0; padding: 2px 14px; font-size: 12px; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-radius: 0 6px 6px 0; border-left: 0; }
+.seg button.on { background: #1d5f58; border-color: var(--accent); color: #fff; }
+.pedal-col.console > .pedal-row, .pedal-col.console > .pedal-setup, .pedal-col.console > #pedal-hint { display: none; }
+.pedal-col:not(.console) > #console-pane { display: none; }
+#console-pane { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 150px);
+  width: calc((100vh - 220px) * 560 / 782 + 40px); min-width: 380px; }
+#console-pane .row-controls { margin-top: 0; align-items: center; gap: 6px; }
+#console-pane label { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--dim); }
+#con-log { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; font: 12px/1.4 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-word; }
+#con-log .tx { color: var(--accent); }
+#con-log .tx.app { color: #1f8a7e; }
+#con-log .err { color: var(--err); }
+#con-log .ev { color: #6d7680; }
+#con-log .info { color: var(--dim); font-style: italic; }
+#con-form { display: flex; gap: 6px; }
+#con-input { flex: 1; font: 13px ui-monospace, Consolas, monospace; }
+#live-hint { color: var(--accent); margin-right: 10px; }
 .pedal-setup { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--dim); justify-content: center; }
 .pedal-setup input[type=number] { width: 52px; }
 .pedal-setup button { padding: 1px 8px; font-size: 12px; }

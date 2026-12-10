@@ -36,7 +36,9 @@ void Console_Init()
     uint32_t pclk = HAL_RCC_GetPCLK1Freq();
     USART3->CR1 = 0;
     USART3->BRR = (pclk + kBaud / 2) / kBaud;
-    USART3->CR1 = USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE | USART_CR1_UE;
+    // FIFO mode: the 16-character receive FIFO holds what arrives while the audio interrupt runs (about
+    // two characters' time per 250 us block at 64% load). Without it every other character of a line was lost
+    USART3->CR1 = USART_CR1_FIFOEN | USART_CR1_TE | USART_CR1_RE | USART_CR1_RXNEIE_RXFNEIE | USART_CR1_UE;
 
     // Lower priority than the audio DMA interrupts (priority 0)
     HAL_NVIC_SetPriority(USART3_IRQn, 5, 0);
@@ -100,10 +102,11 @@ extern "C" void USART3_IRQHandler(void)
     if (isr & (USART_ISR_ORE | USART_ISR_FE | USART_ISR_NE)) {
         USART3->ICR = USART_ICR_ORECF | USART_ICR_FECF | USART_ICR_NECF;
     }
-    if (isr & USART_ISR_RXNE_RXFNE) {
+    // Empty the FIFO: everything that arrived while a higher-priority interrupt ran
+    for (; isr & USART_ISR_RXNE_RXFNE; isr = USART3->ISR) {
         char c = (char) USART3->RDR;
         if (rxReady) {
-            return;  // Previous line not collected yet, drop input
+            continue;  // Previous line not collected yet, drop input
         }
         if (c == '\r' || c == '\n') {
             if (rxLen > 0) {

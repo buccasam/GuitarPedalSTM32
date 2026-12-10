@@ -2,7 +2,8 @@
 // (/dev/ttyACM0 on Linux, COMx on Windows).
 //
 // Register-level, because the HAL UART driver isn't part of this project. Sending blocks until each
-// character is out. Receiving collects one line at a time in the USART3 interrupt; the main loop picks it
+// character is out. Receiving collects one line at a time in the USART3 interrupt, through the
+// 16-character hardware FIFO (so characters survive the audio interrupt); the main loop picks it
 // up with Console_ReadLine.
 //
 // Doesn't: parse commands (that's the app's job), or buffer more than one line: characters arriving before
