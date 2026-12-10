@@ -188,6 +188,11 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 #env-scope { width: 100%; flex: 1; min-height: 300px; display: block; }
 .env-edit-col { flex: 0 1 460px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .env-readout { font-variant-numeric: tabular-nums; color: var(--text); }
+.env-show { font-weight: 600; margin-left: 6px; }
+.env-show.env1 { color: #f0d24a; }
+.env-show.env1 input { accent-color: #f0d24a; }
+.env-show.env2 { color: #ff5a5a; }
+.env-show.env2 input { accent-color: #ff5a5a; }
 .env-layer { border-left: 4px solid var(--layer); }
 .env-layer.off { opacity: .55; }
 .env-layer h3 { margin: 0; color: var(--layer); }

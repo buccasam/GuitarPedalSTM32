@@ -695,6 +695,17 @@ $('env-route-add').addEventListener('click', () => {
   if (p) addSweep(p, $('env-src').value);
 });
 $('env-freeze').addEventListener('change', (e) => { scope.frozen = e.target.checked; });
+// Show or hide each envelope on the graph (remembered)
+const ENV_SHOWN_KEY = 'pedal.envShown';
+scope.shown = JSON.parse(localStorage.getItem(ENV_SHOWN_KEY) || '[true,true]');
+[1, 2].forEach((n) => {
+  const box = $(`env-show-${n}`);
+  box.checked = scope.shown[n - 1];
+  box.addEventListener('change', () => {
+    scope.shown[n - 1] = box.checked;
+    localStorage.setItem(ENV_SHOWN_KEY, JSON.stringify(scope.shown));
+  });
+});
 $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; });
 
 (function envLoop() {

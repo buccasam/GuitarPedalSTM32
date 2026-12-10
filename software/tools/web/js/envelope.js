@@ -43,6 +43,7 @@ export class EnvScope {
     this.points = [];  // {t (ms, performance.now), lvl (dB), env: [env1, env2] (0..1)}
     this.span = 4000;  // ms shown
     this.frozen = false;
+    this.shown = [true, true];  // Which envelopes are drawn
     this.dragging = -1;
     canvas.addEventListener('pointerdown', (e) => this.down(e));
     canvas.addEventListener('pointermove', (e) => this.move(e));
@@ -90,7 +91,7 @@ export class EnvScope {
     const y = e.clientY - b.top;
     let best = -1, dist = 7;
     this.layers().forEach((l, i) => {
-      if (!l.active) return;
+      if (!l.active || !this.shown[i]) return;
       const d = Math.abs(this.y(l.level, b.height) - y);
       if (d < dist) { dist = d; best = i; }
     });
@@ -144,6 +145,7 @@ export class EnvScope {
     if (visible.length) {
       const ey = (v) => this.y(DB_MIN + v * (DB_MAX - DB_MIN), h);
       ENV_COLORS.forEach((c, e) => {
+        if (!this.shown[e]) return;
         g.beginPath();
         g.moveTo(x(visible[0].t), ey(0));
         for (const p of visible) g.lineTo(x(p.t), ey(p.env[e]));
@@ -168,7 +170,7 @@ export class EnvScope {
 
     // Layers: trigger level (solid, drag it) and re-arm level (dashed)
     this.layers().forEach((l, i) => {
-      if (!l.active) return;
+      if (!l.active || !this.shown[i]) return;
       g.strokeStyle = ENV_COLORS[i].line;
       g.fillStyle = ENV_COLORS[i].line;
       g.lineWidth = this.dragging === i ? 2.5 : 1.5;

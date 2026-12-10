@@ -209,6 +209,7 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     dataset has real playing) or from the connected pedal.
   - **Lines:** each envelope has a trigger line (drag it) and a dashed re-arm line under it. The level must fall
     below the re-arm line between notes.
+  - **Env 1 / Env 2** (graph header): show or hide each envelope and its lines (remembered).
   - **Settings:** on the right are the shared RMS window, each envelope's trigger, re-arm, mode and shape (attack
     to peak, hold sliding to hold end, release) with a preview, and Retrigger: `when-idle` stops an envelope
     interrupting itself, and the routes from the envelopes (⇄ inverts
