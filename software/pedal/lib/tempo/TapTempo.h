@@ -7,7 +7,8 @@
 // Each tap comes with two times: CPU cycles for precision, and milliseconds for the 2 s timeout
 // (the cycle counter wraps every ~15 s).
 //
-// No hardware access. Moves to lib/tempo in roadmap step 2.
+// It only measures taps: the tempo the pedal plays at lives in TempoClock, which the app sets from Bpm().
+// No hardware access.
 #pragma once
 
 #include <cstdint>
@@ -21,6 +22,7 @@ public:
 
     // BPM * 100 (12000 = 120.00 BPM), or 0 until two taps have been made.
     uint32_t BpmX100() const { return bpmX100_; }
+    float    Bpm() const { return (float) bpmX100_ / 100.0f; }
 
 private:
     static constexpr uint32_t kMaxIntervalMs = 2000;  // 30 BPM; a longer gap starts a new sequence

@@ -40,24 +40,24 @@ float SCurve(float t)
 
 }  // namespace
 
-uint32_t Flinch_SemiquaverSamples(uint32_t bpmX100)
+void Flinch_SetBpm(float bpm)
 {
-    // A semiquaver is a quarter beat: 48000 * 60 / 4 * 100 / bpmX100, rounded
+    // Work in hundredths of a BPM, as tap tempo measures it, so the rounding is exact:
+    // a semiquaver is a quarter beat, 48000 * 60 / 4 * 100 / bpmX100 samples, rounded.
+    uint32_t bpmX100 = (uint32_t) lroundf(bpm * 100.0f);
+    if (bpmX100 == 0) {
+        return;
+    }
     uint32_t samples = (72000000u + bpmX100 / 2) / bpmX100;
     if (samples > kSliceMax) {
         samples = kSliceMax;
     }
-    return samples;
+    sliceLenSetting = samples;
 }
 
 void Flinch_SetHeld(bool h)
 {
     held = h;
-}
-
-void Flinch_SetSliceLen(uint32_t samples)
-{
-    sliceLenSetting = samples;
 }
 
 void Flinch_SetDuty(uint32_t duty)

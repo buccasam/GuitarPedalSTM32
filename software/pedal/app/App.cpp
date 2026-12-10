@@ -6,7 +6,8 @@
 #include <strings.h>
 
 #include "app/Flinch.h"
-#include "app/TapTempo.h"
+#include "lib/tempo/TapTempo.h"
+#include "lib/tempo/TempoClock.h"
 #include "platform/AudioIO.h"
 #include "platform/Console.h"
 #include "platform/Controls.h"
@@ -17,15 +18,17 @@
 
 namespace {
 
-constexpr uint32_t kDefaultBpmX100 = 10000;  // 100 BPM, used until FS2 has been tapped twice
+constexpr float kDefaultBpm = 100.0f;  // Used until FS2 has been tapped twice
 
 Footswitch fs1;  // Momentary: held = stutter
 Footswitch fs2;  // Tap tempo
-TapTempo   tapTempo;
+TapTempo   tapTempo;    // Measures FS2 taps
+TempoClock tempoClock;  // The tempo everything plays at, set from tapTempo
 
 // Audio interrupt: every 12 frames
 void ProcessAudio(const float *in, float *out, size_t frames)
 {
+    tempoClock.Advance(frames);
     for (size_t i = 0; i < frames; i++) {
         out[i] = Flinch_Process(in[i]);
     }
@@ -44,7 +47,7 @@ void PrintDuty()
 
 void PrintTapTempo()
 {
-    uint32_t bpmX100 = tapTempo.BpmX100() ? tapTempo.BpmX100() : kDefaultBpmX100;
+    uint32_t bpmX100 = (uint32_t) lroundf(tempoClock.Bpm() * 100.0f);
     uint32_t sliceMs = (Flinch_SliceLen() + 24) / 48;
     Console_Printf("Tempo = %lu.%02lu BPM%s, semiquaver = %lu ms\n", (unsigned long) (bpmX100 / 100),
                    (unsigned long) (bpmX100 % 100), tapTempo.BpmX100() ? "" : " (default, tap FS2 twice)",
@@ -110,12 +113,13 @@ void App_Init()
 {
     Controls_Start();
     Relay_Init();  // Off until the codec is running; switched on below and left on
+    tempoClock.Init(kSampleRate, kDefaultBpm);  // Before audio starts: ProcessAudio advances it
     AudioIO_Start(ProcessAudio);
 
     Console_Init();
     Timing_Init();
     tapTempo.Init(Timing_CpuHz());
-    Flinch_SetSliceLen(Flinch_SemiquaverSamples(kDefaultBpmX100));
+    Flinch_SetBpm(tempoClock.Bpm());
     Flinch_SetDuty(kFlinchDutyDefault);
     Relay_Set(true, Timing_Millis());  // Audio always goes through the codec; FS1 up passes it straight through
 
@@ -138,8 +142,10 @@ void App_Loop()
     }
     Relay_Update(now);
     if (fs2.Update(now) && fs2.Down()) {
+        tempoClock.ResetPhase();  // Each tap is on the beat
         if (tapTempo.Tap(now, fs2.EdgeCycles())) {
-            Flinch_SetSliceLen(Flinch_SemiquaverSamples(tapTempo.BpmX100()));  // Takes effect on the next FS1 press
+            tempoClock.SetBpm(tapTempo.Bpm());
+            Flinch_SetBpm(tempoClock.Bpm());  // Takes effect on the next FS1 press
             PrintTapTempo();
         }
     }

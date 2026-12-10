@@ -1,4 +1,4 @@
-#include "app/TapTempo.h"
+#include "lib/tempo/TapTempo.h"
 
 void TapTempo::Init(uint32_t cyclesPerSecond)
 {
