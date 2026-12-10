@@ -209,9 +209,9 @@ link.addEventListener('event', (e) => {
     case 'eff':
       showModulated(w[1], +w[2]);
       break;
-    case 'env':  // "@env <loudest dB since the last line> <output> <layer>"
+    case 'env':  // "@env <loudest dB since the last line> <output> <stage>"
       scope.push(performance.now(), +w[1], +w[2]);
-      envLayer = +w[3];
+      envStage = +w[3];
       envFeed('the pedal, a point per 50 ms');
       break;
     case 'tempo':
@@ -349,7 +349,7 @@ function buildParams() {
       h('p', { className: 'hint', textContent: 'Press ~ on a parameter to sweep it with a free LFO, or add a route (mode range: from-to).' }));
     for (const [module, params] of lfos) root.append(moduleBox(module, params));
   }
-  if (state.byId.has('env.level1')) {
+  if (state.byId.has('env.level')) {
     const go = h('button', { textContent: 'Envelope tab' });
     go.addEventListener('click', () => document.querySelector('.tab[data-tab=env]').click());
     root.append(h('h2', { className: 'section-title', textContent: 'Input envelope' }),
@@ -453,7 +453,7 @@ function sweepMenu(btn, p) {
     b.addEventListener('click', () => { closeMenu(); fn(); });
     return b;
   };
-  const hasEnv = state.byId.has('env.level1');
+  const hasEnv = state.byId.has('env.level');
   openMenu = h('div', { className: 'menu' },
     item(free ? `LFO (${free})` : 'LFO: all four in use', () => addSweep(p, free), !free),
     item(hasEnv ? 'Input envelope (env)' : 'Input envelope: not in this firmware', () => addSweep(p, 'env'), !hasEnv));
@@ -605,53 +605,42 @@ function rangeRow(p, i, value) {
 // ---- Envelope tab ----
 
 const envParam = (key) => state.byId.get('env.' + key);
-const envLayers = () => [1, 2, 3].map((n) => ({
-  level: envParam('level' + n).value,
-  rearm: envParam('rearm').value,
-  active: n <= Math.round(envParam('layers').value),
-}));
+const STAGES = ['idle', 'attack', 'hold', 'release'];
 const scope = new EnvScope($('env-scope'), {
-  layers: () => (envParam('level1') ? envLayers() : []),
-  onLevel: (i, db) => setParam(`env.level${i + 1}`, db),
+  layers: () => (envParam('level') ? [{ level: envParam('level').value, rearm: envParam('rearm').value, active: true }] : []),
+  onLevel: (i, db) => setParam('env.level', db),
 });
-let envLayer = 0;
-const envCurves = [];
+let envStage = 0;
+let envCurve = null;
 
 function envFeed(text) {
   if ($('env-source').textContent !== text) $('env-source').textContent = text;
 }
 
 function drawEnvCurves() {
-  if (!envParam('level1') || !$('tab-env').classList.contains('active')) return;
-  const layers = Math.round(envParam('layers').value);
-  envCurves.forEach((canvas, i) => {
-    const v = (k) => envParam(k + (i + 1)).value;
-    drawCurve(canvas, { attack: v('attack'), hold: v('hold'), release: v('release'), peak: v('peak'),
-      aCurve: Math.round(v('acurve')), rCurve: Math.round(v('rcurve')) }, LAYER_COLORS[i], i < layers);
-  });
+  if (!envParam('level') || !envCurve || !$('tab-env').classList.contains('active')) return;
+  const v = (k) => envParam(k).value;
+  drawCurve(envCurve, { attack: v('attack'), hold: v('hold'), release: v('release'), peak: v('peak'), holdEnd: v('holdend'),
+    aCurve: Math.round(v('acurve')), rCurve: Math.round(v('rcurve')) }, LAYER_COLORS[0], true);
 }
 
 function buildEnvelope() {
   for (const id of ['env-global', 'env-layers', 'env-routes']) $(id).innerHTML = '';
-  envCurves.length = 0;
-  if (!envParam('level1')) {
+  envCurve = null;
+  if (!envParam('level')) {
     $('env-global').append(h('p', { className: 'hint', textContent: 'This chain\'s firmware has no input envelope: rebuild it.' }));
     return;
   }
-  for (const k of ['window', 'layers', 'mode', 'rearm']) $('env-global').append(paramRow(envParam(k)));
-  const layers = Math.round(envParam('layers').value);
-  for (let n = 1; n <= 3; n++) {
-    const canvas = h('canvas');
-    envCurves.push(canvas);
-    const role = n > layers ? `off: set Layers to ${n} to use it`
-      : layers === 1 ? 'fires on every note' : n === 1 ? 'softest notes' : `overrides layer${n > 2 ? 's 1-2' : ' 1'}`;
-    const card = h('div', { className: 'panel env-layer' + (n > layers ? ' off' : '') },
-      h('div', { className: 'panel-head' }, h('h3', { textContent: `Layer ${n}` }), h('span', { className: 'hint', textContent: role })),
-      canvas);
-    card.style.setProperty('--layer', LAYER_COLORS[n - 1]);
-    for (const k of ['level', 'attack', 'hold', 'release', 'acurve', 'rcurve', 'peak']) card.append(paramRow(envParam(k + n)));
-    $('env-layers').append(card);
-  }
+  for (const k of ['window', 'level', 'rearm', 'mode']) $('env-global').append(paramRow(envParam(k)));
+  envCurve = h('canvas');
+  const card = h('div', { className: 'panel env-layer' },
+    h('div', { className: 'panel-head' }, h('h3', { textContent: 'Shape' }),
+      h('span', { className: 'hint', textContent: 'attack to peak, hold sliding to hold end, release' })),
+    envCurve);
+  card.style.setProperty('--layer', LAYER_COLORS[0]);
+  // In the order the envelope runs
+  for (const k of ['attack', 'acurve', 'peak', 'hold', 'holdend', 'release', 'rcurve']) card.append(paramRow(envParam(k)));
+  $('env-layers').append(card);
 
   // Routes from env: a two-handle slider each, ⇄ to invert, ✕ to remove
   state.routes.forEach((r, i) => {
@@ -697,7 +686,7 @@ $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; 
     const { peak, last } = scope.stats();
     const db = (v) => (v > -120 ? `${v.toFixed(1)} dB` : '–');
     $('env-readout').textContent = last
-      ? `now ${db(last.lvl)} · loudest (3 s) ${db(peak)} · env ${last.env.toFixed(2)} · layer ${envLayer || '–'}`
+      ? `now ${db(last.lvl)} · loudest (3 s) ${db(peak)} · env ${last.env.toFixed(2)} · ${STAGES[envStage] ?? ''}`
       : '';
   }
   requestAnimationFrame(envLoop);
@@ -921,8 +910,7 @@ state.addEventListener('change', (e) => {
   } else if (what.startsWith('param:')) {
     const id = what.slice(6);
     rows.get(id)?.update();
-    if (id === 'env.layers') buildEnvelope();
-    else if (id.startsWith('env.')) drawEnvCurves();
+    if (id.startsWith('env.')) drawEnvCurves();
     if (id.endsWith('.sync')) rows.get(id.replace(/sync$/, 'rate'))?.update();
   } else if (what === 'bpm') {
     for (const l of ['lfoA', 'lfoB', 'lfoC', 'lfoD']) rows.get(l + '.rate')?.update();
@@ -1260,7 +1248,7 @@ livePlayer.addEventListener('status', (e) => {
   for (const kv of w.slice(5)) {
     const [id, v] = kv.split('=');
     if (id === 'env') state.sources.env = +v;
-    else if (id === 'layer') envLayer = +v;
+    else if (id === 'stage') envStage = +v;
     else if (id === 'trace') {
       const [step, l, e2] = v.split(':');
       const lvls = l.split(',').map(Number), envs = e2.split(',').map(Number);

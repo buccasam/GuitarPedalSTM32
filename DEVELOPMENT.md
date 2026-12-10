@@ -205,9 +205,10 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   itself be routed from another LFO.
 - Parameter sections fold (click the header; remembered per chain). LEDs are at the bottom, folded.
 - **Envelope** tab: calibrate the input envelope (`env`). The graph shows the input level, from 🎧 Listen with a
-  sample (the Render tab's input; the IDMT dataset has real playing) or from the connected pedal, with each
-  layer's trigger line: drag them. On the right are the detector settings and, per layer, the attack/hold/release
-  shape with its curve preview, plus the routes from `env` (⇄ inverts one). In Play, `~` offers the envelope
+  sample (the Render tab's input; the IDMT dataset has real playing) or from the connected pedal, with the trigger
+  line (drag it) and the re-arm line under it, which the level must fall below between notes. On the right are the
+  detector settings, the shape (attack to peak, hold sliding to hold end, release) with a preview, and the routes
+  from `env` (⇄ inverts one). In Play, `~` offers the envelope
   next to a free LFO.
 - **Tap tempo** (above Routes): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
   light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate

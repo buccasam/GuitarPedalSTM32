@@ -215,7 +215,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             reg.FullId(route.dest, id, sizeof(id));
             printf(" %s=%g", id, (double) reg.Effective(route.dest));
         }
-        printf(" env=%.3f layer=%d trace=%zu:%s:%s\n", (double) env.Value(), env.Layer(), (size_t) (4 * kBlock),
+        printf(" env=%.3f stage=%d trace=%zu:%s:%s\n", (double) env.Value(), env.Stage(), (size_t) (4 * kBlock),
                lvl.c_str(), envTrace.c_str());
         fflush(stdout);
     }

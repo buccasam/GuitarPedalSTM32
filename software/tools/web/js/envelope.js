@@ -1,5 +1,5 @@
-// The Envelope tab's drawings: the input level over time with the layers' trigger levels (drag one to move it),
-// and each layer's attack/hold/release shape.
+// The Envelope tab's drawings: the input level over time with the trigger level (drag it to move it), and the
+// envelope's attack/hold/release shape.
 //
 // Level data comes from live listening (a point per ms, from the render tool's trace) or from the pedal's
 // `@env` watch line (the loudest level per 50 ms). Both use the firmware's own detector (lib/mod/Envelope).
@@ -173,7 +173,7 @@ export class EnvScope {
       g.globalAlpha = 1;
       g.setLineDash([]);
       g.textAlign = 'left';
-      g.fillText(`${i + 1}: ${l.level.toFixed(1)} dB`, left + 6, y - 4);
+      g.fillText(`trigger ${l.level.toFixed(1)} dB`, left + 6, y - 4);
     });
 
     if (!visible.length) {
@@ -184,7 +184,7 @@ export class EnvScope {
   }
 }
 
-// One layer's shape: attack from 0 to peak, hold, release to 0, over its own time
+// One layer's shape: attack from 0 to peak, hold moving to holdEnd, release from there to 0, over its own time
 export function drawCurve(canvas, l, color, active) {
   const { g, w, h } = fitCanvas(canvas);
   g.clearRect(0, 0, w, h);
@@ -200,8 +200,8 @@ export function drawCurve(canvas, l, color, active) {
   g.beginPath();
   const steps = 60;
   for (let i = 0; i <= steps; i++) g[i ? 'lineTo' : 'moveTo'](x((l.attack * i) / steps), y(l.peak * shape(l.aCurve, i / steps)));
-  g.lineTo(x(l.attack + l.hold), y(l.peak));
-  for (let i = 1; i <= steps; i++) g.lineTo(x(l.attack + l.hold + (l.release * i) / steps), y(l.peak * (1 - shape(l.rCurve, i / steps))));
+  g.lineTo(x(l.attack + l.hold), y(l.holdEnd));
+  for (let i = 1; i <= steps; i++) g.lineTo(x(l.attack + l.hold + (l.release * i) / steps), y(l.holdEnd * (1 - shape(l.rCurve, i / steps))));
   g.stroke();
   g.globalAlpha = 1;
   g.fillStyle = '#8c96a1';

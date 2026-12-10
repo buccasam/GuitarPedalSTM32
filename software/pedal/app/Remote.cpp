@@ -36,12 +36,12 @@ void SendWatch()
         Fmt(m.SourceValue((ModSource) s), v);
         len += (size_t) snprintf(line + len, sizeof(line) - len, " %s", v);
     }
-    // The input envelope: the loudest RMS since the last line (so short picks aren't missed), output, layer
+    // The input envelope: the loudest RMS since the last line (so short picks aren't missed), output, stage
     Envelope &env = Engine::Env();
     char db[16], ev[16];
     Fmt(env.PeakLevelDb(), db);
     Fmt(env.Value(), ev);
-    Console_Printf("@env %s %s %d\n", db, ev, env.Layer());
+    Console_Printf("@env %s %s %d\n", db, ev, env.Stage());
     Console_Printf("%s\n@led %d %d\n", line, reg.Effective(reg.Find("led.1")) > 0.5f ? 1 : 0,
                    reg.Effective(reg.Find("led.2")) > 0.5f ? 1 : 0);
     // Parameters an LFO or a range sweeps: where they are now

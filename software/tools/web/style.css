@@ -192,7 +192,7 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .env-layer.off { opacity: .55; }
 .env-layer h3 { margin: 0; color: var(--layer); }
 .env-layer canvas { width: 100%; height: 70px; display: block; margin: 4px 0; }
-#env-routes .env-route { display: grid; grid-template-columns: 1fr 140px 28px 28px; gap: 6px; align-items: center; margin: 4px 0; }
+#env-routes .env-route { display: grid; grid-template-columns: 90px 1fr 110px 30px 30px; gap: 6px; align-items: center; margin: 4px 0; }
 #env-routes .range2 { margin: 0 7px; }
 .menu { position: absolute; z-index: 20; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 10px; }

@@ -220,16 +220,16 @@ hands it the input block before the chain runs.
   doesn't hold whole cycles, ±0.85 dB on low E with a 5 ms window. This one reads a sine within ±0.1 dB from 30 Hz
   to 12 kHz, even with a 1 ms window. The running sum is a double, so it doesn't drift. Levels are dBFS RMS: a
   full-scale sine reads -3 dB.
-- **Trigger layers.** Up to three (`env.layers`), each with a trigger level, attack, hold, release, attack and
-  release curves (linear, fast, slow, s-curve) and peak (0..1). A layer fires when the level rises through its
-  line, and re-arms once the level drops `env.rearm` dB below it. Triggers are checked every sample. A higher
-  layer overrides a lower one; a lower one can't interrupt a higher one until that one reaches its release. A
-  hard pick passes the lower lines first, so it starts on a lower layer and is taken over within about a
-  millisecond. Attacks start from wherever the output is, so a takeover doesn't click.
-- **Modes.** `shot`: attack, hold, release whatever the input does. `gate`: hold for as long as the input stays
-  above the layer's re-arm line, then `hold`, then release.
+- **Trigger.** The envelope fires when the level rises through `env.level`, and re-arms once the level drops
+  `env.rearm` dB below it, so a note's own decay can't fire it again. Checked every sample. The re-arm line has to
+  be one the level actually falls under between notes, or the envelope fires once and never again.
+- **Shape.** From wherever the output is (so a retrigger doesn't click): rise to `peak` in `attack`, slide in a
+  straight line to `holdend` over `hold`, then fall from `holdend` to 0 in `release`. Attack and release each have
+  a curve: linear, fast, slow, s-curve.
+- **Modes.** `shot`: the whole shape runs whatever the input does. `gate`: the output stays at `peak` while the
+  input stays above the re-arm line, then slides to `holdend` and releases.
 - **Routing.** Output 0..1, routed like an LFO: `route env lpf.freq range 300 3000`, ends swapped to invert. With
-  `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <output> <layer>`. The render tool's live mode
+  `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <output> <stage>`. The render tool's live mode
   adds a trace with a point per millisecond, for the web app's Envelope tab.
 
 ## Live vs reflash

@@ -8,28 +8,20 @@ const char *const kModeLabels[] = {"shot", "gate"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
 enum { kLinear, kFast, kSlow, kSCurve };
 
-enum { kWindow, kLayersParam, kMode, kRearm, kCommonCount };
-enum { kLevel, kAttack, kHold, kRelease, kACurve, kRCurve, kPeak, kPerLayer };
-
-#define ENV_LAYER(n, level, peak)                                                         \
-    {"level" #n,   "Level " #n,   -80.0f, 0.0f,    level, "dB", Curve::Linear},           \
-    {"attack" #n,  "Attack " #n,  0.1f,   2000.0f, 5.0f,  "ms", Curve::Log},              \
-    {"hold" #n,    "Hold " #n,    0.0f,   1000.0f, 30.0f, "ms", Curve::Linear},           \
-    {"release" #n, "Release " #n, 1.0f,   5000.0f, 300.0f, "ms", Curve::Log},             \
-    {"acurve" #n,  "Attack curve " #n, 0.0f, 3.0f, 0.0f,  "",   Curve::Stepped, kCurveLabels}, \
-    {"rcurve" #n,  "Release curve " #n, 0.0f, 3.0f, 1.0f, "",   Curve::Stepped, kCurveLabels}, \
-    {"peak" #n,    "Peak " #n,    0.0f,   1.0f,    peak,  "",   Curve::Linear}
-
+enum { kWindow, kLevel, kRearm, kMode, kAttack, kACurve, kPeak, kHold, kHoldEnd, kRelease, kRCurve };
 const ParamDesc kParams[] = {
-    {"window", "RMS window", 1.0f, 50.0f, 5.0f, "ms", Curve::Log},
-    {"layers", "Layers", 1.0f, 3.0f, 1.0f, "", Curve::Stepped},
-    {"mode", "Mode", 0.0f, 1.0f, 0.0f, "", Curve::Stepped, kModeLabels},
-    {"rearm", "Re-arm", 1.0f, 24.0f, 6.0f, "dB", Curve::Linear},
-    ENV_LAYER(1, -40.0f, 0.4f),
-    ENV_LAYER(2, -25.0f, 0.7f),
-    ENV_LAYER(3, -12.0f, 1.0f),
+    {"window",  "RMS window",    1.0f,   50.0f,   5.0f,   "ms", Curve::Log},
+    {"level",   "Trigger level", -80.0f, 0.0f,    -40.0f, "dB", Curve::Linear},
+    {"rearm",   "Re-arm",        1.0f,   24.0f,   6.0f,   "dB", Curve::Linear},
+    {"mode",    "Mode",          0.0f,   1.0f,    0.0f,   "",   Curve::Stepped, kModeLabels},
+    {"attack",  "Attack",        0.1f,   2000.0f, 5.0f,   "ms", Curve::Log},
+    {"acurve",  "Attack curve",  0.0f,   3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},
+    {"peak",    "Peak",          0.0f,   1.0f,    1.0f,   "",   Curve::Linear},
+    {"hold",    "Hold",          0.0f,   1000.0f, 30.0f,  "ms", Curve::Linear},
+    {"holdend", "Hold end",      0.0f,   1.0f,    1.0f,   "",   Curve::Linear},
+    {"release", "Release",       1.0f,   5000.0f, 300.0f, "ms", Curve::Log},
+    {"rcurve",  "Release curve", 0.0f,   3.0f,    1.0f,   "",   Curve::Stepped, kCurveLabels},
 };
-static_assert(sizeof(kParams) / sizeof(kParams[0]) == kCommonCount + Envelope::kLayers * kPerLayer, "params");
 
 float Shape(int curve, float t)
 {
@@ -62,7 +54,6 @@ void Envelope::Init(float sampleRate)
     sum_ = 0.0;
     at_ = 0;
     stage_ = StageId::Idle;
-    layer_ = 0;
     value_ = 0.0f;
 }
 
@@ -76,21 +67,17 @@ void Envelope::Update(const float *p, const Context &)
         sum_ = 0.0;
         for (size_t i = 1; i <= window_; i++) sum_ += squares_[(at_ + kMaxWindow - i) % kMaxWindow];
     }
-    layers_ = (int) lroundf(p[kLayersParam]);
-    gate_ = lroundf(p[kMode]) == 1;
     float ms = sampleRate_ / 1000.0f;
-    for (int n = 0; n < kLayers; n++) {
-        const float *l = p + kCommonCount + n * kPerLayer;
-        LayerSettings &s = set_[n];
-        s.levelPow = ToPow(l[kLevel]);
-        s.rearmPow = ToPow(l[kLevel] - p[kRearm]);
-        s.attack = l[kAttack] * ms;
-        s.hold = l[kHold] * ms;
-        s.release = l[kRelease] * ms;
-        s.peak = l[kPeak];
-        s.aCurve = (int) lroundf(l[kACurve]);
-        s.rCurve = (int) lroundf(l[kRCurve]);
-    }
+    levelPow_ = ToPow(p[kLevel]);
+    rearmPow_ = ToPow(p[kLevel] - p[kRearm]);
+    gate_ = lroundf(p[kMode]) == 1;
+    attack_ = p[kAttack] * ms;
+    hold_ = p[kHold] * ms;
+    release_ = p[kRelease] * ms;
+    peak_ = p[kPeak];
+    holdEnd_ = p[kHoldEnd];
+    aCurve_ = (int) lroundf(p[kACurve]);
+    rCurve_ = (int) lroundf(p[kRCurve]);
 }
 
 void Envelope::Process(const float *in, size_t frames)
@@ -107,22 +94,23 @@ void Envelope::Process(const float *in, size_t frames)
         float pow = (float) sum_ * inv;
         if (pow > maxPow_) maxPow_ = pow;
 
-        // Layers fire rising through their level; the highest that fires wins
-        int fire = 0;
-        for (int n = 0; n < layers_; n++) {
-            if (pow >= set_[n].levelPow) {
-                if (armed_[n]) { armed_[n] = false; fire = n + 1; }
-            } else if (pow < set_[n].rearmPow) {
-                armed_[n] = true;
+        // Fire rising through the level; re-arm below the re-arm line
+        if (pow >= levelPow_) {
+            if (armed_) {
+                armed_ = false;
+                from_ = Current();  // Attack from wherever the output is, so a retrigger doesn't click
+                stage_ = StageId::Attack;
+                t_ = 0.0f;
             }
+        } else if (pow < rearmPow_) {
+            armed_ = true;
         }
-        if (fire) Fire(fire);
 
-        // Gate mode: the hold doesn't start counting while the input stays above the layer's re-arm level
-        if (gate_ && stage_ == StageId::Hold && pow >= set_[layer_ - 1].rearmPow) t_ = 0.0f;
-        Advance(1);
+        // Gate mode: the hold doesn't start moving while the input stays above the re-arm line
+        if (gate_ && stage_ == StageId::Hold && pow >= rearmPow_) t_ = 0.0f;
+        Tick(1);
     }
-    value_ = Advance(0);
+    value_ = Current();
 }
 
 float Envelope::Quadrature(float x)
@@ -134,28 +122,21 @@ float Envelope::Quadrature(float x)
     return i * i + q * q;
 }
 
-void Envelope::Fire(int layer)
+void Envelope::Tick(size_t frames)
 {
-    bool rising = stage_ == StageId::Attack || stage_ == StageId::Hold;
-    if (rising && layer < layer_) return;  // A higher layer is playing
-    from_ = Advance(0);
-    layer_ = layer;
-    stage_ = StageId::Attack;
-    t_ = 0.0f;
+    if (stage_ == StageId::Idle) return;
+    t_ += (float) frames;
+    if (stage_ == StageId::Attack && t_ >= attack_) { stage_ = StageId::Hold; t_ = 0.0f; }
+    if (stage_ == StageId::Hold && t_ >= hold_) { stage_ = StageId::Release; t_ = 0.0f; from_ = holdEnd_; }
+    if (stage_ == StageId::Release && t_ >= release_) stage_ = StageId::Idle;
 }
 
-float Envelope::Advance(size_t frames)
+float Envelope::Current() const
 {
-    if (stage_ == StageId::Idle) return 0.0f;
-    const LayerSettings &s = set_[layer_ - 1];
-    t_ += (float) frames;
-    if (stage_ == StageId::Attack && t_ >= s.attack) { stage_ = StageId::Hold; t_ = 0.0f; }
-    if (stage_ == StageId::Hold && t_ >= s.hold) { stage_ = StageId::Release; t_ = 0.0f; from_ = s.peak; }
-    if (stage_ == StageId::Release && t_ >= s.release) { stage_ = StageId::Idle; layer_ = 0; return 0.0f; }
     switch (stage_) {
-    case StageId::Attack:  return from_ + (s.peak - from_) * Shape(s.aCurve, t_ / s.attack);
-    case StageId::Hold:    return s.peak;
-    case StageId::Release: return from_ * (1.0f - Shape(s.rCurve, t_ / s.release));
+    case StageId::Attack:  return from_ + (peak_ - from_) * Shape(aCurve_, t_ / attack_);
+    case StageId::Hold:    return hold_ > 0.0f ? peak_ + (holdEnd_ - peak_) * (t_ / hold_) : holdEnd_;
+    case StageId::Release: return from_ * (1.0f - Shape(rCurve_, t_ / release_));
     default:               return 0.0f;
     }
 }
