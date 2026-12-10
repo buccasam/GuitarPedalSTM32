@@ -250,7 +250,10 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     swaps them). A route with ends shows as two handles on the parameter's slider, with a dot where it is now.
     Under **Input envelope**, live as you play whether or not anything is routed: the input level (with each
     envelope's trigger level marked), then each envelope's on/off, a bar that fills as it rises, its stage and
-    what it drives.
+    what it drives (`lpf.Q`). Below, **Detector / Envelope 1 / Envelope 2 settings** fold out, each setting with
+    its own ⇢: an LFO or a pedal control can sweep it (a knob on the trigger level, an LFO on the release). These
+    routes are range routes, kept in presets; the settings' own values stay in the envelope file, edited in the
+    Envelope tab. An envelope can't drive envelope settings.
   - Messages and errors pop up in the bottom right corner (and go to the browser's console).
 - **Chain editor**: shows the chain picked in the top bar (a hand-written one opens as a copy; New starts a fresh
   one), add modules from the left, wire outputs to

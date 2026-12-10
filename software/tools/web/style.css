@@ -104,6 +104,7 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 .route-chip.on { color: #fff; background: #233f5e; border-color: var(--accent2); }
 .route-chip.ctl { background: #233f3b; border-color: var(--accent); }
 .route-chip.env { background: #4a3a1c; border-color: var(--warn); }
+.route-chip.env.env2 { background: #4a1f22; border-color: var(--err); }  /* Envelope 2 is red, as on its graph */
 .route-edit { margin: 2px 0 8px 18px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px;
   display: flex; flex-direction: column; gap: 8px; font-size: 13px; }
 .route-edit .seg { display: flex; gap: 0; }
@@ -116,7 +117,7 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 .route-edit .hint { margin: 0; }
 
 /* Input envelopes, live, in the parameters */
-.env-live { display: grid; grid-template-columns: 18px 90px 100px 60px minmax(0, 1fr) auto; max-width: 620px; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
+.env-live { display: grid; grid-template-columns: 18px 90px 100px 60px minmax(0, 1fr); max-width: 620px; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
 .env-live .lfo-meter span { left: 0; background: var(--warn); }
 /* An envelope's level, live: a bar that fills as it rises (and a dot at its tip) */
 .env-bar { display: inline-block; width: 100px; height: 8px; border-radius: 4px; background: #101316; position: relative; vertical-align: middle; overflow: visible; }
@@ -126,6 +127,8 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 .env-live .stage { color: var(--dim); font-size: 12px; }
 .env-live .targets { color: var(--dim); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .env-live.off { opacity: .5; }
+.env-settings { margin: 6px 0 0; }
+.env-settings > summary h3 { color: var(--dim); font-weight: 500; }
 .env-live button { padding: 0 8px; font-size: 12px; }
 
 /* Messages (in place of a console) */

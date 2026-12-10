@@ -271,6 +271,15 @@ function shortName(dest) {
   return state.byId.get(dest)?.name ?? dest;
 }
 
+// A parameter with its module: "lpf.Q"
+function fullName(dest) {
+  const p = state.byId.get(dest);
+  return p ? `${p.module}.${p.name}` : dest;
+}
+
+// The detector's and envelopes' own settings: their values live in envelope files, their routes in presets
+const isEnvSetting = (p) => ['env1', 'env2', 'detect'].includes(p.module);
+
 // The knob position at which an abs route puts its parameter at pos
 const knobFor = (r, pos) => controlFor(state.byId.get(r.dest), r, pos);
 
@@ -457,7 +466,7 @@ function envBox() {
   });
   const db = h('span', { className: 'stage' });
   db.dataset.inputDb = '1';
-  box.append(h('div', { className: 'env-live' }, h('span'), h('span', { textContent: 'Input' }), input, db, h('span'), h('span')));
+  box.append(h('div', { className: 'env-live' }, h('span'), h('span', { textContent: 'Input' }), input, db, h('span')));
   ENVS.forEach((env, i) => {
     const on = envParam(env, 'on');
     const cb = h('input', { type: 'checkbox', className: 'onoff', title: `${env}.on`, disabled: !on });
@@ -466,14 +475,12 @@ function envBox() {
     meter.dataset.env = env;
     const stage = h('span', { className: 'stage' });
     stage.dataset.envStage = i;
-    const targets = state.routesFrom(env).map((r) => shortName(r.dest));
-    const go = h('button', { textContent: 'Edit ›', title: 'Trigger level and shape: the Envelope tab' });
-    go.addEventListener('click', () => document.querySelector('.tab[data-tab=env]').click());
+    const targets = state.routesFrom(env).map((r) => fullName(r.dest));
     const name = h('span', { textContent: `Envelope ${i + 1}` });
     name.style.color = ENV_COLORS[i].line;
     const row = h('div', { className: 'env-live' }, cb, name, meter, stage,
       h('span', { className: 'targets', textContent: targets.length ? '→ ' + targets.join(', ') : 'not routed',
-        title: targets.join(', ') }), go);
+        title: targets.join(', ') }));
     const update = () => {
       const active = !on || on.value >= 0.5;
       cb.checked = active;
@@ -483,6 +490,28 @@ function envBox() {
     else update();
     box.append(row);
   });
+  for (const [module, title] of [['detect', 'Detector'], ['env1', 'Envelope 1'], ['env2', 'Envelope 2']]) {
+    box.append(envSettingsBox(module, title));
+  }
+  return box;
+}
+
+// An envelope's (or the detector's) settings, folded away, each with its route: an LFO or a pedal control can
+// sweep a setting (a knob on the trigger level, an LFO on the release). The values themselves are the envelope
+// file's and are set in the Envelope tab; a route sweeps between its two ends and is kept in presets.
+function envSettingsBox(module, title) {
+  const params = state.params.filter((p) => p.module === module);
+  const routed = params.filter((p) => state.routesTo(p.id).length).length;
+  const box = h('details', { className: 'module env-settings' });
+  const key = `${state.chain}/${module}:settings`;
+  box.open = openModules.get(key) ?? routed > 0;
+  box.addEventListener('toggle', () => {
+    openModules.set(key, box.open);
+    localStorage.setItem(OPEN_KEY, JSON.stringify(Object.fromEntries(openModules)));
+  });
+  box.append(h('summary', { className: 'module-head' }, h('h3', { textContent: `${title} settings` }),
+    h('span', { className: 'hint', textContent: routed ? `${routed} routed` : 'route LFOs and pedal controls to them' })));
+  box.append(h('div', { className: 'module-rows' }, ...params.map((p) => paramRow(p))));
   return box;
 }
 
@@ -594,7 +623,7 @@ function routeChip(p, after) {
   const mine = state.routesTo(p.id);
   const r = mine[0];
   const chip = h('button', {
-    className: 'route-chip' + (r ? ` on ${routeKind(r.src)}` : ''),
+    className: 'route-chip' + (r ? ` on ${routeKind(r.src)} ${r.src}` : ''),  // env2: its own colour
     textContent: r ? SHORT[r.src] + (mine.length > 1 ? ' +' : '') : '⇢',
     title: r ? `Driven by ${mine.map((x) => x.src).join(', ')}: click to change` : 'Drive it from an LFO, an envelope or a pedal control',
   });
@@ -615,6 +644,11 @@ function setRouteOf(p, route) {
 }
 
 function controlRoute(p, src, mode) {
+  if (isEnvSetting(p)) {
+    // A sweep between two ends, so the envelope file's value isn't overwritten by the control
+    const old = state.routesTo(p.id).find((r) => r.lo !== undefined && routeKind(r.src) === 'ctl');
+    return { src, dest: p.id, amount: 1, mode: 'range', lo: old?.lo ?? p.min, hi: old?.hi ?? p.max };
+  }
   const old = state.routesTo(p.id).find((r) => r.lo !== undefined && r.mode !== 'range');
   return { src, dest: p.id, amount: 1, mode, lo: old?.lo ?? p.min, hi: old?.hi ?? p.max };
 }
@@ -636,7 +670,8 @@ function routeEditor(p) {
   const seg = h('div', { className: 'seg' });
   for (const [k, label] of [['none', 'None'], ['lfo', 'LFO'], ['env', 'Envelope'], ['ctl', 'Pedal control']]) {
     const b = h('button', { textContent: label, className: k === kind ? 'on' : '' });
-    b.disabled = (k === 'env' && !hasEnvelopes()) || (k === 'lfo' && (!hasLfos() || p.id.startsWith('led.')));
+    b.disabled = (k === 'env' && (!hasEnvelopes() || isEnvSetting(p)))  // An envelope doesn't drive its own settings
+      || (k === 'lfo' && (!hasLfos() || p.id.startsWith('led.')));
     b.addEventListener('click', () => { if (k !== kind) setRouteOf(p, k === 'none' ? null : defaultRoute(p, k)); });
     seg.append(b);
   }
@@ -702,8 +737,8 @@ function routeDetails(p, r, i) {
     out.push(ends('At rest', 'at peak'));
     out.push(h('p', { className: 'hint', textContent: p.curve === 'step'
       ? 'A switch flips when the envelope passes halfway.' : 'Drag the handles on the slider, or type the ends.' }));
-  } else if (r.mode === 'abs' || r.mode === 'trigger') {
-    const fs = r.src.startsWith('fs');
+  } else if (r.mode === 'abs' || r.mode === 'trigger' || kind === 'ctl') {
+    const fs = r.src.startsWith('fs') && r.mode !== 'range';  // A range from a footswitch: held (or latched) = the second end
     const line = h('div', { className: 'line' }, 'Control',
       pick(CONTROLS, r.src, (src) => setRouteOf(p, controlRoute(p, src, src.startsWith('fs') ? (fs ? r.mode : 'trigger') : 'abs'))));
     if (fs) {
@@ -718,7 +753,9 @@ function routeDetails(p, r, i) {
           : r.mode === 'trigger' ? ['Between', 'and', 'Each press flips between the two.']
             : ['Up', 'down', `FS${r.src.slice(2)} is ${state.modes[r.src]} (set under the pedal): latch flips on each press.`];
     out.push(ends(a, b));
-    out.push(h('p', { className: 'hint', textContent: hint }));
+    out.push(h('p', { className: 'hint', textContent: r.mode === 'range'
+      ? 'An envelope setting: the control sweeps it between the two ends at once, and the envelope file keeps its own value (used again when this route goes).'
+      : hint }));
   } else {
     out.push(h('p', { className: 'hint', textContent: `${r.src} → ${r.dest}: ${r.mode} ${fmt(r.amount)} (made elsewhere). Pick above to replace it.` }));
   }
@@ -750,7 +787,8 @@ function setFromPanel(p, v) {
   setParam(p.id, v);
 }
 
-function paramRow(p) {
+// routable: with the route button (in Play); the Envelope tab's rows have none
+function paramRow(p, { routable = true } = {}) {
   const name = h('span', { className: 'pname', textContent: p.name, title: p.id });
   let control, update;
   const value = h('input', { className: 'pval', spellcheck: false });
@@ -787,7 +825,7 @@ function paramRow(p) {
     addModDot(p.id, dot);
     control = h('div', { className: 'slider-wrap' }, control, dot);
   }
-  const fixed = ['env1', 'env2', 'detect'].includes(p.module);
+  const fixed = !routable;
   const row = h('div', { className: 'param' }, name, control, value);
   const wrap = h('div', { className: 'param-wrap' }, row);
   row.append(fixed ? h('span') : routeChip(p, row));
@@ -901,7 +939,7 @@ function buildEnvelope() {
     return;
   }
   $('env-global').append(...['detect.window', 'detect.reset', 'detect.floor']
-    .map((id) => state.byId.get(id)).filter(Boolean).map((p) => paramRow(p)),
+    .map((id) => state.byId.get(id)).filter(Boolean).map((p) => paramRow(p, { routable: false })),
   h('p', { className: 'hint', textContent: 'Shared by both envelopes. Window: shorter reacts faster. Reset: when an '
     + 'envelope fires, the level forgets the pick\'s attack and follows the note from there. Floor: anything quieter '
     + 'counts as silence (-120 = off).' }));
@@ -915,7 +953,7 @@ function buildEnvelope() {
     card.style.setProperty('--layer', ENV_COLORS[i].line);
     // On, then the trigger, then the shape in the order it runs
     for (const k of ['on', 'level', 'rearm', 'mode', 'retrig', 'attack', 'acurve', 'peak', 'hold', 'holdend', 'hcurve', 'release', 'rcurve']) {
-      if (envParam(env, k)) card.append(paramRow(envParam(env, k)));
+      if (envParam(env, k)) card.append(paramRow(envParam(env, k), { routable: false }));
     }
     $('env-layers').append(card);
   });
