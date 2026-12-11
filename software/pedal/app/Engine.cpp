@@ -72,9 +72,9 @@ void Init(float sampleRate, float bpm)
     for (const char *const *line = kChainSetup; *line; line++) Commands_Run(*line, nullptr);
 }
 
-void ControlUpdate(ModMatrix::TriggerHandler onTapTempo)
+void ControlUpdate(uint32_t nowMs, ModMatrix::TriggerHandler onTapTempo)
 {
-    matrix.ControlUpdate(onTapTempo);
+    matrix.ControlUpdate(nowMs, onTapTempo);
 }
 
 void Process(const float *in, float *out, size_t frames)

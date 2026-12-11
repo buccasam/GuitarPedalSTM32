@@ -178,6 +178,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
 
     std::vector<float> dry, wet;
     size_t pos = 0;
+    uint64_t played = 0;  // Frames run so far: the controls' clock (long presses, double taps)
     char line[256];
     while (fgets(line, sizeof(line), stdin)) {
         line[strcspn(line, "\r\n")] = '\0';
@@ -199,7 +200,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
         std::string lvl, envTrace[2];
         char num[24];
         for (size_t at = 0, block = 0; at < frames; at += kBlock, block++) {
-            Engine::ControlUpdate(nullptr);
+            Engine::ControlUpdate((uint32_t) ((played + at) * 1000 / (uint64_t) audio.sampleRate), nullptr);
             Engine::Process(&wet[at], &wet[at], std::min(kBlock, frames - at));
             if (block % 4 == 3 || at + kBlock >= frames) {
                 snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) Engine::Detect().PeakLevelDb());
@@ -210,6 +211,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
                 }
             }
         }
+        played += frames;
         fwrite(dry.data(), sizeof(float), frames, stdout);
         fwrite(wet.data(), sizeof(float), frames, stdout);
         // Then one text line: the LFOs, and where each swept parameter is now (like the pedal's @eff)
@@ -324,7 +326,7 @@ int main(int argc, char **argv)
         while (next < timed.size() && timed[next].time <= now) {
             if (!Apply(timed[next++])) return 1;
         }
-        Engine::ControlUpdate(nullptr);  // Taps aren't timed here: use "bpm"
+        Engine::ControlUpdate((uint32_t) (now * 1000.0), nullptr);  // Taps aren't timed here: use "bpm"
         size_t n = std::min(kBlock, s.size() - pos);
         Engine::Process(&s[pos], &s[pos], n);
     }

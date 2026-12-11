@@ -23,7 +23,7 @@ void Init(float sampleRate, float bpm);
 size_t DroppedModules();
 
 // Main loop: applies knob/switch routes and fires triggers (see ModMatrix::ControlUpdate).
-void ControlUpdate(ModMatrix::TriggerHandler onTapTempo);
+void ControlUpdate(uint32_t nowMs, ModMatrix::TriggerHandler onTapTempo);
 
 // Audio, one block: advance the tempo, apply modulation and smoothing, update every module, run the
 // chain. frames <= kMaxBlockFrames. in and out may be the same buffer.

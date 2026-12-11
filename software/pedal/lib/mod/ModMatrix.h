@@ -10,12 +10,21 @@
 //            For LFOs and expression sweeps. Applied on the audio side and smoothed.
 //   trigger  Fires on each press (rising edge). On tempo.tap it taps the tempo; on a parameter it flips
 //            it between lo and hi (by default its minimum and maximum, e.g. an effect's `on`).
+//   long     Footswitches: flips like trigger, but only once the switch has been held for the long-press
+//            time (1.5 s by default: SetPressTimes), while it's still down.
+//   double   Footswitches: flips like trigger on a double tap: a second press within the double-tap time
+//            (0.4 s) of the first. A third press starts a new pair.
+//
+// For a footswitch on a parameter: trigger = "flips on each press", abs = "while held" (lo released, hi
+// down), long = "long press", double = "double tap". Each route on a switch chooses its own, so one switch
+// can flip one thing on a press and another on a long press (the press flips the first either way).
 //   range    The source sweeps the parameter between two values, lo and hi: an LFO's -1 and +1 (or a
 //            knob's 0 and 1) land exactly on them. Like offset it's applied on the audio side and smoothed,
 //            and while it's routed it replaces the parameter's own value.
 //
-// Source values are 0..1 (toggles: 0 left, 0.5 middle, 1 right), LFOs -1..1. Footswitches can be momentary
-// (1 while held) or latching (each press flips 0 <-> 1). Expression is mapped through its heel/toe range.
+// Source values are 0..1 (toggles: 0 left, 0.5 middle, 1 right), LFOs -1..1. Footswitches are 1 while held
+// (SetLatch makes one latch instead, flipping 0 <-> 1 on each press: older presets' `mode fs1 latch`; the
+// routes' own modes are the way now). Expression is mapped through its heel/toe range.
 //
 // Threads: everything is main loop except ComputeOffsets, which the audio interrupt calls once per block.
 // Route edits go to a second copy of the table, which then replaces the live one with a single write, so
@@ -40,7 +49,7 @@ enum class ModSource : uint8_t {
     Count
 };
 
-enum class RouteMode : uint8_t { Abs, Offset, Trigger, Range };
+enum class RouteMode : uint8_t { Abs, Offset, Trigger, Range, Long, Double };
 
 constexpr int kDestTempoTap = -2;  // Destination "tempo.tap"
 
@@ -67,6 +76,8 @@ public:
     void  SetLatch(ModSource fs, bool latch);   // Footswitch momentary (false) or latching (true)
     bool  Latch(ModSource fs) const { return latch_[(int) fs]; }
     void  SetExpRange(float heel, float toe);
+    void  SetPressTimes(uint32_t longMs, uint32_t doubleMs) { longMs_ = longMs; doubleMs_ = doubleMs; }
+    void  PressTimes(uint32_t *longMs, uint32_t *doubleMs) const { *longMs = longMs_; *doubleMs = doubleMs_; }
     void  SetLfo(int index, float value) { out_[(int) ModSource::LfoA + index] = value; }  // Audio side, -1..1
     void  SetEnv(int index, float value) { out_[(int) ModSource::Env1 + index] = value; }   // Audio side, 0..1
     void  ExpRange(float *heel, float *toe) const { *heel = expHeel_; *toe = expToe_; }
@@ -88,9 +99,10 @@ public:
     void PickSource(ModSource s);    // Routes from s take effect now
     void OnParamSet(int dest);    // dest was set directly: its knob routes wait for soft takeover
 
-    // Applies abs routes and fires triggers. Call often from the main loop (the pedal: every ms).
+    // Applies abs routes and fires triggers, long presses and double taps. Call often from the main loop
+    // (the pedal: every ms). nowMs: a millisecond clock, for the press times.
     using TriggerHandler = void (*)(ModSource src, int dest);
-    void ControlUpdate(TriggerHandler onTapTempo);
+    void ControlUpdate(uint32_t nowMs, TriggerHandler onTapTempo);
 
     // ---- Audio, once per block ----
     // Adds every offset route's contribution, as positions, into offsets[] (one per parameter, zeroed here).
@@ -114,6 +126,7 @@ private:
         return r.lo + (r.hi - r.lo) * u;
     }
     void Pick(Route &r);
+    void Flip(const Route &r);  // A trigger, long or double route fired
 
     Route *BeginEdit();  // Copy of the live table to change
     void   EndEdit();    // Makes the copy live
@@ -129,5 +142,11 @@ private:
     volatile float out_[kSources] = {};
     bool          latch_[kSources] = {};
     bool          rising_[kSources] = {};  // Press not yet handled by ControlUpdate
+    // Footswitch press timing, in ControlUpdate's clock
+    uint32_t      longMs_ = 1500, doubleMs_ = 400;
+    uint32_t      downAt_[kSources] = {};   // When the current press started
+    bool          longDone_[kSources] = {}; // This press already fired its long press
+    uint32_t      tapAt_[kSources] = {};    // When the first press of a possible double tap was
+    bool          tapArmed_[kSources] = {}; // A first press is waiting for its second
     float         expHeel_ = 0.0f, expToe_ = 1.0f;
 };

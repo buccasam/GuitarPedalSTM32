@@ -11,7 +11,7 @@ const char *const kSourceNames[] = {
     "lfoA", "lfoB", "lfoC", "lfoD", "env1", "env2",
 };
 static_assert(sizeof(kSourceNames) / sizeof(kSourceNames[0]) == (size_t) ModSource::Count, "a name per source");
-const char *const kModeNames[] = {"abs", "offset", "trigger", "range"};
+const char *const kModeNames[] = {"abs", "offset", "trigger", "range", "long", "double"};
 
 constexpr float kTakeoverWindow = 0.02f;  // A knob within 2% of the value takes over
 constexpr float kHysteresis = 0.005f;  // Ignore knob changes smaller than this (ADC noise is about +-0.004 after smoothing)
@@ -153,10 +153,38 @@ void ModMatrix::OnParamSet(int dest)
     }
 }
 
-void ModMatrix::ControlUpdate(TriggerHandler onTapTempo)
+void ModMatrix::Flip(const Route &r)
+{
+    if (r.dest < 0) return;
+    // To whichever end it's further from
+    float pos = registry_->BasePos(r.dest);
+    registry_->SetPos(r.dest, fabsf(pos - r.hi) <= fabsf(pos - r.lo) ? r.lo : r.hi);
+}
+
+void ModMatrix::ControlUpdate(uint32_t nowMs, TriggerHandler onTapTempo)
 {
     Route *t = tables_[active_];
     size_t n = RouteCount();
+
+    // The footswitches' long presses and double taps since the last update
+    bool longPress[kSources] = {}, doubleTap[kSources] = {};
+    for (int s = (int) ModSource::Fs1; s <= (int) ModSource::Fs2; s++) {
+        if (rising_[s]) {
+            downAt_[s] = nowMs;
+            longDone_[s] = false;
+            if (tapArmed_[s] && nowMs - tapAt_[s] <= doubleMs_) {
+                doubleTap[s] = true;
+                tapArmed_[s] = false;
+            } else {
+                tapArmed_[s] = true;
+                tapAt_[s] = nowMs;
+            }
+        }
+        if (raw_[s] >= 0.5f && !longDone_[s] && nowMs - downAt_[s] >= longMs_) {
+            longPress[s] = true;
+            longDone_[s] = true;
+        }
+    }
 
     for (size_t i = 0; i < n; i++) {
         Route &r = t[i];
@@ -165,11 +193,17 @@ void ModMatrix::ControlUpdate(TriggerHandler onTapTempo)
             if (!rising_[s]) continue;
             if (r.dest == kDestTempoTap) {
                 if (onTapTempo) onTapTempo(r.src, r.dest);
-            } else if (r.dest >= 0) {
-                // Flip to whichever end it's further from
-                float pos = registry_->BasePos(r.dest);
-                registry_->SetPos(r.dest, fabsf(pos - r.hi) <= fabsf(pos - r.lo) ? r.lo : r.hi);
+            } else {
+                Flip(r);
             }
+            continue;
+        }
+        if (r.mode == RouteMode::Long) {
+            if (longPress[s]) Flip(r);
+            continue;
+        }
+        if (r.mode == RouteMode::Double) {
+            if (doubleTap[s]) Flip(r);
             continue;
         }
         if (r.mode != RouteMode::Abs || r.dest < 0) continue;

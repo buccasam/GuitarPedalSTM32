@@ -6,7 +6,10 @@
 
 export const SOURCES = ['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'exp', 'fs1', 'fs2', 'tog1', 'tog2',
   'lfoA', 'lfoB', 'lfoC', 'lfoD', 'env1', 'env2'];
-export const MODES = ['abs', 'offset', 'trigger', 'range'];
+export const MODES = ['abs', 'offset', 'trigger', 'range', 'long', 'double'];
+// Footswitch routes on a parameter: what a press does (lib/mod/ModMatrix.h)
+export const PRESS_MODES = [['trigger', 'flips on each press'], ['abs', 'while held'], ['long', 'long press'], ['double', 'double tap']];
+const FLIPS = ['trigger', 'long', 'double'];  // Modes that flip between the ends
 
 // ---- Parameter curves, as in lib/params/ParamRegistry.cpp ----
 
@@ -74,7 +77,9 @@ export class PedalState extends EventTarget {
     this.params = [];         // {id, module, key, name, min, max, def, unit, curve, labels, value}
     this.byId = new Map();
     this.routes = [];         // {src, dest, amount, mode, lo, hi}; lo/hi (parameter units) for range
-    this.modes = { fs1: 'momentary', fs2: 'momentary' };
+    this.modes = { fs1: 'momentary', fs2: 'momentary' };  // Older presets' "mode fs1 latch" only
+    this.longpress = 1.5;  // Seconds
+    this.doubletap = 0.4;
     this.exprange = [0, 1];
     this.bpm = 120;
     this.sources = Object.fromEntries(SOURCES.map((s) => [s, s.startsWith('tog') ? 0.5 : 0]));
@@ -169,14 +174,14 @@ export class PedalState extends EventTarget {
           if (clash) return clash;
         }
         const p = this.byId.get(dest);
-        if (p && (mode === 'abs' || mode === 'trigger')) {
+        if (p && (mode === 'abs' || FLIPS.includes(mode))) {
           // Ends: as given ("route knob1 lpf.freq abs 300 3000"), else where the amount puts them
           let lo, hi;
           if (a[i] !== undefined) {
             lo = this.parseValue(p, a[i]);
             hi = this.parseValue(p, a[i + 1]);
             if (lo === null || hi === null) return `use: route <src> <dest> ${mode} <lo> <hi>`;
-          } else if (mode === 'trigger') {
+          } else if (FLIPS.includes(mode)) {
             [lo, hi] = [p.min, p.max];
           } else {
             lo = fromPos(p, amount >= 0 ? 0 : 1);
@@ -203,6 +208,12 @@ export class PedalState extends EventTarget {
       }
       case 'mode':
         this.modes[w[1]] = w[2];
+        what = 'routes';
+        break;
+      case 'longpress':
+      case 'doubletap':
+        if (isNaN(+w[1])) return `${cmd} <seconds>`;
+        this[cmd] = +w[1];
         what = 'routes';
         break;
       case 'exprange':
@@ -232,7 +243,8 @@ export class PedalState extends EventTarget {
     for (const p of this.params) out.push(`set ${p.id} ${fmt(p.value)}`);
     out.push('unroute all');
     for (const r of this.routes) out.push(routeCommand(r, this.byId.get(r.dest)));
-    out.push(`mode fs1 ${this.modes.fs1}`, `mode fs2 ${this.modes.fs2}`);
+    for (const fs of ['fs1', 'fs2']) if (this.modes[fs] === 'latch') out.push(`mode ${fs} latch`);
+    out.push(`longpress ${fmt(this.longpress)}`, `doubletap ${fmt(this.doubletap)}`);
     out.push(`exprange ${fmt(this.exprange[0])} ${fmt(this.exprange[1])}`);
     return out;
   }
@@ -278,13 +290,28 @@ export class PedalState extends EventTarget {
     }
     const rising = src.startsWith('fs') && value >= 0.5 && !(old >= 0.5);
     const done = [];
+    // Long presses and double taps, timed like the pedal does
+    const press = (this.press ??= {})[src] ??= {};
+    if (rising) {
+      const now = performance.now();
+      if (press.armed && now - press.tapAt <= this.doubletap * 1000) {
+        press.armed = false;
+        this.flipAll(src, 'double', done);
+      } else {
+        press.armed = true;
+        press.tapAt = now;
+      }
+      clearTimeout(press.timer);
+      press.timer = setTimeout(() => {
+        if (this.sources[src] < 0.5) return;
+        this.flipAll(src, 'long', []);
+        this.changed('all');
+      }, this.longpress * 1000);
+    }
     for (const r of this.routes.filter((x) => x.src === src)) {
       if (r.mode === 'trigger' && rising) {
         if (r.dest === 'tempo.tap') { this.tap(); done.push('tap'); continue; }
-        // Flip to whichever end it's further from
-        const p = this.byId.get(r.dest), pos = toPos(p, p.value);
-        p.value = Math.abs(pos - toPos(p, r.hi)) <= Math.abs(pos - toPos(p, r.lo)) ? r.lo : r.hi;
-        done.push(`set ${p.id} ${fmt(p.value)}`);
+        this.flip(r, done);
       } else if (r.mode === 'abs' && r.dest !== 'tempo.tap') {
         const p = this.byId.get(r.dest);
         p.value = fromPos(p, controlPos(p, r, value));
@@ -293,6 +320,19 @@ export class PedalState extends EventTarget {
     }
     this.changed('all');
     return done;
+  }
+
+  // A trigger, long or double route fired: to whichever end it's further from
+  flip(r, done) {
+    const p = this.byId.get(r.dest);
+    if (!p) return;
+    const pos = toPos(p, p.value);
+    p.value = Math.abs(pos - toPos(p, r.hi)) <= Math.abs(pos - toPos(p, r.lo)) ? r.lo : r.hi;
+    done.push(`set ${p.id} ${fmt(p.value)}`);
+  }
+
+  flipAll(src, mode, done) {
+    for (const r of this.routes) if (r.src === src && r.mode === mode) this.flip(r, done);
   }
 
   tap() {

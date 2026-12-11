@@ -122,6 +122,16 @@ void Sources()
     Print("exprange %s %s\n", h, t);
 }
 
+void PrintPressTimes()
+{
+    uint32_t longMs, doubleMs;
+    Engine::Matrix().PressTimes(&longMs, &doubleMs);
+    char a[16], b[16];
+    FormatValue((float) longMs / 1000.0f, a, sizeof(a));
+    FormatValue((float) doubleMs / 1000.0f, b, sizeof(b));
+    Print("longpress %s\ndoubletap %s\n", a, b);
+}
+
 // The whole state as commands that recreate it: a preset. Values first, then the routes, so the routes'
 // knobs wait for soft takeover instead of overwriting the values.
 void Dump()
@@ -142,8 +152,10 @@ void Dump()
     for (size_t i = 0; i < m.RouteCount(); i++) {
         PrintRoute(i);  // "route <n> <src> ..." : the index is skipped when read back
     }
-    Print("mode fs1 %s\n", m.Latch(ModSource::Fs1) ? "latch" : "momentary");
-    Print("mode fs2 %s\n", m.Latch(ModSource::Fs2) ? "latch" : "momentary");
+    // A latching switch only comes from an older preset's "mode fs1 latch": the routes' modes do that now
+    if (m.Latch(ModSource::Fs1)) Print("mode fs1 latch\n");
+    if (m.Latch(ModSource::Fs2)) Print("mode fs2 latch\n");
+    PrintPressTimes();
     float heel, toe;
     m.ExpRange(&heel, &toe);
     FormatValue(heel, a, sizeof(a));
@@ -190,6 +202,18 @@ bool SetRange(char **w)
     return true;
 }
 
+// Modes a route can give two ends to: "route fs1 lpf.on trigger 0 1"
+bool HasEnds(RouteMode m)
+{
+    return m == RouteMode::Abs || m == RouteMode::Trigger || m == RouteMode::Long || m == RouteMode::Double;
+}
+
+// Long presses and double taps need a footswitch
+bool PressModeFits(ModSource src, RouteMode m)
+{
+    return (m != RouteMode::Long && m != RouteMode::Double) || src == ModSource::Fs1 || src == ModSource::Fs2;
+}
+
 bool AddRoute(char **w, int n)
 {
     ModSource src;
@@ -219,7 +243,8 @@ bool AddRoute(char **w, int n)
 
     // "route <src> <dest> abs|trigger <lo> <hi>": a control between two values, in the parameter's units
     RouteMode mode;
-    if (n == 6 && dest >= 0 && ModMatrix::ParseMode(w[3], &mode) && (mode == RouteMode::Abs || mode == RouteMode::Trigger)) {
+    if (n == 6 && dest >= 0 && ModMatrix::ParseMode(w[3], &mode) && HasEnds(mode)) {
+        if (!PressModeFits(src, mode)) return Fail("%s is for footswitches", w[3]);
         const ParamDesc &d = Engine::Params().Desc(dest);
         float lo, hi;
         if (!ParseParamValue(d, w[4], &lo)) return Fail("bad value '%s'", w[4]);
@@ -240,6 +265,7 @@ bool AddRoute(char **w, int n)
     if (next < n && !ModMatrix::ParseMode(w[next++], &mode)) return Fail("bad amount or mode '%s'", w[next - 1]);
     if (next < n) return Fail("unexpected '%s'", w[next]);
     if (dest == kDestTempoTap && mode != RouteMode::Trigger) return Fail("%s needs mode trigger", "tempo.tap");
+    if (!PressModeFits(src, mode)) return Fail("%s is for footswitches", ModMatrix::ModeName(mode));
 
     int index = Engine::Matrix().AddRoute(src, dest, amount, mode);
     if (index == -2) return AlreadySwept(dest);
@@ -321,6 +347,16 @@ bool Commands_Run(const char *line, CommandOutput out)
         } else {
             return Fail("unknown mode '%s' (momentary or latch)", w[2]);
         }
+    } else if ((strcasecmp(cmd, "longpress") == 0 || strcasecmp(cmd, "doubletap") == 0) && n == 2) {
+        float seconds;
+        bool isLong = strcasecmp(cmd, "longpress") == 0;
+        if (!ParseNumber(w[1], &seconds) || seconds < (isLong ? 0.3f : 0.1f) || seconds > (isLong ? 5.0f : 1.0f)) {
+            return Fail("%s", isLong ? "longpress <seconds>, 0.3..5" : "doubletap <seconds>, 0.1..1");
+        }
+        uint32_t longMs, doubleMs;
+        matrix.PressTimes(&longMs, &doubleMs);
+        (isLong ? longMs : doubleMs) = (uint32_t) lroundf(seconds * 1000.0f);
+        matrix.SetPressTimes(longMs, doubleMs);
     } else if (strcasecmp(cmd, "exprange") == 0 && n == 3) {
         float heel, toe;
         if (!ParseNumber(w[1], &heel) || !ParseNumber(w[2], &toe)) return Fail("%s", "exprange <heel> <toe>, 0..1");
@@ -346,8 +382,8 @@ bool Commands_Run(const char *line, CommandOutput out)
         for (size_t i = 0; i < matrix.RouteCount(); i++) PrintRoute(i);
     } else if (strcasecmp(cmd, "help") == 0) {
         Print("list | get <id> | set <id> <value> | bpm <v> | route <src> <dest> [amount] [abs|offset|trigger]\n"
-              "route <src> <dest> abs|trigger|range <lo> <hi> | range <n> <lo> <hi>\n"
-              "unroute <n>|all | routes | mode <fs1|fs2> momentary|latch | exprange <heel> <toe>\n"
+              "route <src> <dest> abs|trigger|long|double|range <lo> <hi> | range <n> <lo> <hi>\n"
+              "unroute <n>|all | routes | longpress <s> | doubletap <s> | exprange <heel> <toe>\n"
               "source <src> <v> | sources | dump | status | cpu | watch on|off\n");
     } else {
         return Fail("unknown command '%s'. Try: help", line);

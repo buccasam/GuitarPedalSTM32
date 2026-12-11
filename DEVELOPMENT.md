@@ -237,8 +237,8 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
 - **Play**: "Connect pedal" picks the ST-Link's serial port. Without a pedal the page works offline on the chain
   picked in the top bar (same code, run on the PC). The layout:
   - Left, the pedal: drag knobs, click toggles, hold footswitches. The **EXP** slider on its left is the expression
-    pedal (heel at the bottom). Under it: FS1/FS2 momentary or latch, the expression calibration (raw heel and toe
-    readings), and "Unroute knobs", which helps while the knobs aren't fitted (unconnected ADC inputs float and
+    pedal (heel at the bottom). Under it: the footswitches' long-press time (1.5 s) and double-tap window
+    (0.4 s), the expression calibration (raw heel and toe readings), and "Unroute knobs", which helps while the knobs aren't fitted (unconnected ADC inputs float and
     would keep taking over).
   - **Presets**: a list of this chain's presets (kept in the browser): Load, Save (over the selected one), Save as,
     Edit, Download as `.txt`, Import, Delete.
@@ -246,7 +246,7 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   - **Parameters**, across both columns. The button at the end of each row (⇢ when nothing drives it) opens its
     route: **None**, **LFO** (which one, and the two ends it swings between), **Envelope** (env1 or env2, the value
     at rest and at peak), or **Pedal control**: a knob, the expression pedal, a footswitch (flips on each press,
-    or while held / latched) or a toggle, between two values (knob down / up, heel / toe, toggle left / right; ⇄
+    while held, long press or double tap: each route on a switch picks its own) or a toggle, between two values (knob down / up, heel / toe, toggle left / right; ⇄
     swaps them). A route with ends shows as two handles on the parameter's slider, with a dot where it is now.
     Under **Input envelope**, live as you play whether or not anything is routed: the input level (with each
     envelope's trigger level marked), then each envelope's on/off, a bar that fills as it rises, its stage and

@@ -174,11 +174,16 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
   - `trigger`: fires on a rising edge. On `tempo.tap` it taps the tempo; on a parameter it flips it between its
     minimum and maximum (`route fs1 clip.on trigger` = a latching on/off switch), or between two values
     (`route fs1 delay.mix trigger 0.2 0.8`).
-  - `range <n> <lo> <hi>` moves the ends of any route that has them (`range`, `abs`, `trigger`). `dump` prints a
+  - `long` and `double` (footswitches only): flip like `trigger`, on a long press (held for `longpress`
+    seconds, 1.5 by default) or a double tap (two presses within `doubletap` seconds, 0.4). `abs` from a
+    footswitch is "while held". One switch can carry several: flip a boost on each press and a second effect on a
+    long press (the press still flips the first).
+  - `range <n> <lo> <hi>` moves the ends of any route that has them (`range`, `abs`, `trigger`, `long`, `double`). `dump` prints a
     route with ends in that form, and one across the whole range in the short form (`route 2 knob1 lpf.freq 1 abs`).
 - **Destinations** are any parameter, or `tempo.tap`. Later: another route's amount (`route.3.amount`), so a knob
   can set an LFO's depth.
-- **Footswitch behaviour** (momentary vs latching) is a property of the source: `mode fs1 latch`.
+- **Footswitch behaviour** is a property of each route (its mode: flip, while held, long press, double tap), not
+  of the switch. `mode fs1 latch` (a switch that latches for every route) is still read from older presets.
 - **Footswitches never change presets.** Presets are loaded over UART only, so the footswitches are always free
   for the effect.
 - **The LEDs are destinations, not fixed indicators.** `led.1` and `led.2` are global parameters (0..1) like any
@@ -338,7 +343,7 @@ It's readable in any serial terminal, so every feature is tested by hand before 
 > set lfoA.sync 1/2                      → LFOs are parameters: lfoA.rate, lfoA.sync, lfoA.shape
 > route lfoA lpf.freq range 300 3000     → sweep a parameter between two values
 > range 8 500 2000                       → new ends for range route 8
-> mode fs1 momentary
+> route fs1 delay.on long               → flip on a long press (longpress 1.5: how long, in seconds)
 > exprange 0.05 0.92                     → heel/toe calibration, saved in the preset
 > sources                                → current value of every source
 > source knob1 0.5                       → move a control by hand (render tool, web app)

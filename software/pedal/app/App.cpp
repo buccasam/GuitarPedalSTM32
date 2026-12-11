@@ -116,7 +116,7 @@ void ControlTick(uint32_t now)
         matrix.PickAll();  // At power-up the knobs are the truth
         controlsLive = true;
     }
-    Engine::ControlUpdate(OnTapTempo);
+    Engine::ControlUpdate(now, OnTapTempo);
 
     ParamRegistry &params = Engine::Params();
     static const int led1 = params.Find("led.1"), led2 = params.Find("led.2");

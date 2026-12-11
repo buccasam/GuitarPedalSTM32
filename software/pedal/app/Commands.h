@@ -7,13 +7,18 @@
 //   set <id> <value>   or just  <id> <value>    value: a number, or a label ("set flinch.div 1/8")
 //   bpm <value>                             set the tempo
 //   route <src> <dest> [amount] [mode]      add a route; prints "route <n> ...". amount defaults to 1;
-//                                           mode to trigger for tempo.tap, else abs (offset for LFOs)
+//                                           mode to trigger for tempo.tap, else abs (offset for LFOs).
+//                                           Footswitches on a parameter: trigger (flips on each press), abs
+//                                           (while held), long (long press), double (double tap)
+//   route <src> <dest> <mode> <lo> <hi>     abs, trigger, long or double between two values
 //   route <src> <dest> range <lo> <hi>      sweep dest between two values: route lfoA lpf.freq range 300 3000.
 //                                           One offset/range route per parameter
 //   range <n> <lo> <hi>                     new ends for range route n
 //   unroute <n>|all                         remove a route
 //   routes                                  list the routes
-//   mode <fs1|fs2> momentary|latch          how a footswitch behaves as a source
+//   longpress <seconds>                     how long a press is a long press (routes with mode long), 0.3..5
+//   doubletap <seconds>                     the most between a double tap's presses (mode double), 0.1..1
+//   mode <fs1|fs2> momentary|latch          older presets only: a latching footswitch (route modes do this now)
 //   exprange <heel> <toe>                   expression pedal calibration, raw 0..1 readings
 //   source <src> <value>                    move a control as if by hand (render tool, web app); knob
 //                                           routes take over once it passes the current value. On the
@@ -21,7 +26,8 @@
 //   sources                                 current value of every source
 //   status                                  tempo, every parameter, the routes
 //   dump                                    the whole state as commands that recreate it (a preset):
-//                                           chain, bpm, set ..., unroute all, route ..., mode ..., exprange
+//                                           chain, bpm, set ..., unroute all, route ..., longpress,
+//                                           doubletap, exprange
 //   chain <name>                            fails unless this is the chain running (a preset's first line)
 //   help
 //

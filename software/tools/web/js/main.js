@@ -5,7 +5,7 @@
 // firmware code on the PC), so presets can be made and rendered with no hardware.
 
 import { PedalLink } from './serial.js';
-import { PedalState, SOURCES, toPos, fromPos, fmt, display, routeCommand, hasEnds, controlPos, controlFor } from './state.js';
+import { PedalState, SOURCES, PRESS_MODES, toPos, fromPos, fmt, display, routeCommand, hasEnds, controlPos, controlFor } from './state.js';
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
 import { check, generate, parseSetup, parseEnvelope, TEMPLATES } from './chaingen.js';
@@ -104,7 +104,7 @@ async function conRun(cmd) {
   if (['status', 'dump'].includes(w[0])) { for (const l of state.dump()) conAppend(l, 'rx'); conAppend('ok (offline model)', 'info'); return; }
   if (w[0] === 'routes') { for (const l of state.dump().filter((l) => l.startsWith('route '))) conAppend(l, 'rx'); conAppend('ok (offline model)', 'info'); return; }
   if (['cpu', 'help', 'list', 'sources', 'watch', 'get'].includes(w[0])) { conAppend(`'${w[0]}' needs the pedal: connect it first`, 'info'); return; }
-  const known = ['set', 'route', 'unroute', 'range', 'bpm', 'duty', 'mode', 'exprange', 'source', 'chain'];
+  const known = ['set', 'route', 'unroute', 'range', 'bpm', 'duty', 'mode', 'exprange', 'source', 'chain', 'longpress', 'doubletap'];
   if (!known.includes(w[0]) && !w[0].includes('.')) { conAppend(`err unknown command '${w[0]}'`, 'err'); return; }
   const error = state.apply(cmd);
   if (!error) mirror(cmd);
@@ -809,13 +809,12 @@ function routeDetails(p, r, i) {
     out.push(ends('At rest', 'at peak'));
     out.push(h('p', { className: 'hint', textContent: p.curve === 'step'
       ? 'A switch flips when the envelope passes halfway.' : 'Drag the handles on the slider, or type the ends.' }));
-  } else if (r.mode === 'abs' || r.mode === 'trigger' || kind === 'ctl') {
-    const fs = r.src.startsWith('fs') && r.mode !== 'range';  // A range from a footswitch: held (or latched) = the second end
+  } else if (['abs', 'trigger', 'long', 'double'].includes(r.mode) || kind === 'ctl') {
+    const fs = r.src.startsWith('fs') && r.mode !== 'range';  // A range from a footswitch: held = the second end
     const line = h('div', { className: 'line' }, 'Control',
       pick(CONTROLS, r.src, (src) => setRouteOf(p, controlRoute(p, src, src.startsWith('fs') ? (fs ? r.mode : 'trigger') : 'abs'))));
     if (fs) {
-      line.append(pick([['trigger', 'flips on each press'], ['abs', 'while held (or latched)']], r.mode,
-        (mode) => setRouteOf(p, controlRoute(p, r.src, mode))));
+      line.append(pick(PRESS_MODES, r.mode, (mode) => setRouteOf(p, controlRoute(p, r.src, mode))));
     }
     line.append(also(r.src));
     out.push(line);
@@ -823,7 +822,9 @@ function routeDetails(p, r, i) {
       : r.src === 'exp' ? ['Heel', 'toe', 'Calibrate heel and toe under the pedal.']
         : r.src.startsWith('tog') ? ['Left', 'right', 'The middle position gives halfway.']
           : r.mode === 'trigger' ? ['Between', 'and', 'Each press flips between the two.']
-            : ['Up', 'down', `FS${r.src.slice(2)} is ${state.modes[r.src]} (set under the pedal): latch flips on each press.`];
+            : r.mode === 'long' ? ['Between', 'and', `Holding the switch for ${fmt(state.longpress)} s flips between the two (the time is under the pedal).`]
+              : r.mode === 'double' ? ['Between', 'and', `Two presses within ${fmt(state.doubletap)} s flip between the two (the time is under the pedal).`]
+                : ['Up', 'down', 'The first while the switch is up, the second while it\'s held down.'];
     out.push(ends(a, b));
     out.push(h('p', { className: 'hint', textContent: r.mode === 'range'
       ? 'An envelope setting: the control sweeps it between the two ends at once, and the envelope file keeps its own value (used again when this route goes).'
@@ -1165,8 +1166,8 @@ function buildPedalSetup() {
   tapSrc.innerHTML = '';
   for (const s of ['none', 'fs1', 'fs2', 'tog1', 'tog2']) tapSrc.append(h('option', { value: s, textContent: s }));
   tapSrc.value = state.routes.find((r) => r.dest === 'tempo.tap')?.src ?? 'none';
-  $('mode-fs1').value = state.modes.fs1;
-  $('mode-fs2').value = state.modes.fs2;
+  $('press-long').value = state.longpress;
+  $('press-double').value = state.doubletap;
   $('exp-heel').value = state.exprange[0];
   $('exp-toe').value = state.exprange[1];
 }
@@ -1194,8 +1195,8 @@ async function setRoutes(routes) {
 }
 
 $('route-unknobs').addEventListener('click', () => setRoutes(state.routes.filter((r) => !r.src.startsWith('knob'))));
-$('mode-fs1').addEventListener('change', (e) => send(`mode fs1 ${e.target.value}`));
-$('mode-fs2').addEventListener('change', (e) => send(`mode fs2 ${e.target.value}`));
+$('press-long').addEventListener('change', (e) => send(`longpress ${e.target.value}`));
+$('press-double').addEventListener('change', (e) => send(`doubletap ${e.target.value}`));
 const expChanged = () => send(`exprange ${$('exp-heel').value} ${$('exp-toe').value}`);
 $('exp-heel').addEventListener('change', expChanged);
 $('exp-toe').addEventListener('change', expChanged);
