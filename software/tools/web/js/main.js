@@ -861,6 +861,22 @@ function setFromPanel(p, v) {
   }
   if (hasSync(p.module) && p.key === 'rate' && syncedHz(p.module) !== null) setParam(`${p.module}.sync`, 0);
   setParam(p.id, v);
+  followingKnobs(p);
+}
+
+// The virtual pedal's knobs are real knobs: they stay where they were turned. When a knob drives a parameter
+// that was just changed here, turn that knob to match, so it shows the value and doesn't jump it back when next
+// touched. (Offline and on a real pedal the picture already draws a routed knob at its parameter's value; a
+// real knob can't be turned for you.)
+function followingKnobs(p) {
+  if (!link.virtual) return;
+  const pos = toPos(p, p.value);
+  for (const r of state.routesTo(p.id)) {
+    if (!r.src.startsWith('knob') || r.mode !== 'abs' || !hasEnds(r)) continue;
+    const a = toPos(p, r.lo), b = toPos(p, r.hi);
+    if (pos < Math.min(a, b) - 1e-6 || pos > Math.max(a, b) + 1e-6) continue;  // Out of the knob's reach
+    moveControl(r.src, Math.min(1, Math.max(0, knobFor(r, pos))));
+  }
 }
 
 // routable: with the route button (in Play); the Envelope tab's rows have none

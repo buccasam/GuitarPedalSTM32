@@ -1,4 +1,4 @@
-// graph: {"nodes":[{"id":"in","type":"input","x":20,"y":210},{"id":"out","type":"output","x":890,"y":210},{"id":"bpf","type":"effect","x":240,"y":140,"cls":"Bpf","name":"bpf1"},{"id":"hpf","type":"effect","x":240,"y":70,"cls":"Hpf","name":"hpf"},{"id":"lpf","type":"effect","x":240,"y":350,"cls":"Lpf","name":"lpf"},{"id":"softclip","type":"effect","x":430,"y":70,"cls":"SoftClip","name":"softclip_hpf"},{"id":"softclip2","type":"effect","x":430,"y":140,"cls":"SoftClip","name":"softclip_bp1"},{"id":"softclip3","type":"effect","x":430,"y":350,"cls":"SoftClip","name":"softclip_lp"},{"id":"bpf2","type":"effect","x":240,"y":210,"cls":"Bpf","name":"bpf2"},{"id":"bpf3","type":"effect","x":240,"y":280,"cls":"Bpf","name":"bpf3"},{"id":"softclip4","type":"effect","x":430,"y":210,"cls":"SoftClip","name":"softclip_bp2"},{"id":"softclip5","type":"effect","x":430,"y":280,"cls":"SoftClip","name":"softclip_bp3"},{"id":"mixer","type":"mixer","x":670,"y":170,"cls":"Mixer","name":"mixer"}],"wires":[{"from":"in","to":"hpf","port":0},{"from":"in","to":"bpf","port":0},{"from":"in","to":"bpf2","port":0},{"from":"in","to":"bpf3","port":0},{"from":"in","to":"lpf","port":0},{"from":"hpf","to":"softclip","port":0},{"from":"bpf","to":"softclip2","port":0},{"from":"bpf2","to":"softclip4","port":0},{"from":"bpf3","to":"softclip5","port":0},{"from":"softclip","to":"mixer","port":0},{"from":"softclip2","to":"mixer","port":1},{"from":"lpf","to":"softclip3","port":0},{"from":"mixer","to":"out","port":0},{"from":"softclip4","to":"mixer","port":2},{"from":"softclip5","to":"mixer","port":3},{"from":"softclip3","to":"mixer","port":4}],"setup":["set clip.on 0","route fs1 clip.on","route knob1 clip.drive","route knob2 clip.hardness","route knob3 clip.level"],"envelope":"render_example1"}
+// graph: {"nodes":[{"id":"in","type":"input","x":20,"y":210},{"id":"out","type":"output","x":890,"y":210},{"id":"bpf","type":"effect","x":240,"y":140,"cls":"Bpf","name":"bpf1"},{"id":"hpf","type":"effect","x":240,"y":70,"cls":"Hpf","name":"hpf"},{"id":"lpf","type":"effect","x":240,"y":350,"cls":"Lpf","name":"lpf"},{"id":"softclip","type":"effect","x":430,"y":70,"cls":"SoftClip","name":"softclip_hpf"},{"id":"softclip2","type":"effect","x":430,"y":140,"cls":"SoftClip","name":"softclip_bp1"},{"id":"softclip3","type":"effect","x":430,"y":350,"cls":"SoftClip","name":"softclip_lp"},{"id":"bpf2","type":"effect","x":240,"y":210,"cls":"Bpf","name":"bpf2"},{"id":"bpf3","type":"effect","x":240,"y":280,"cls":"Bpf","name":"bpf3"},{"id":"softclip4","type":"effect","x":430,"y":210,"cls":"SoftClip","name":"softclip_bp2"},{"id":"softclip5","type":"effect","x":430,"y":280,"cls":"SoftClip","name":"softclip_bp3"},{"id":"mixer","type":"mixer","x":670,"y":170,"cls":"Mixer","name":"mixer"}],"wires":[{"from":"in","to":"hpf","port":0},{"from":"in","to":"bpf","port":0},{"from":"in","to":"bpf2","port":0},{"from":"in","to":"bpf3","port":0},{"from":"in","to":"lpf","port":0},{"from":"hpf","to":"softclip","port":0},{"from":"bpf","to":"softclip2","port":0},{"from":"bpf2","to":"softclip4","port":0},{"from":"bpf3","to":"softclip5","port":0},{"from":"softclip","to":"mixer","port":0},{"from":"softclip2","to":"mixer","port":1},{"from":"lpf","to":"softclip3","port":0},{"from":"mixer","to":"out","port":0},{"from":"softclip4","to":"mixer","port":2},{"from":"softclip5","to":"mixer","port":3},{"from":"softclip3","to":"mixer","port":4}],"setup":["bpm 100","set lpf.gain 8.688","unroute all","route 0 fs2 tempo.tap 1 trigger","route 1 fs1 env1.on range 0 1","route 2 env1 lpf.q range 2.341 6.155","route 3 env2 lpf.freq range 278.9 5665.998","route 4 fs1 env2.on range 0 1","mode fs1 latch","mode fs2 momentary","exprange 0 1"],"envelope":"render_example1"}
 // Chain 'five_band_clip', made with the chain editor (software/tools/web). Edit it there: saving from the editor
 // replaces this file.
 //
@@ -25,11 +25,18 @@
 const char *const kChainName = "five_band_clip";
 CHAIN_ENVELOPE(render_example1);  // The input envelopes' settings: app/envelopes/render_example1.cpp
 const char *const kChainSetup[] = {
-    "set clip.on 0",
-    "route fs1 clip.on",
-    "route knob1 clip.drive",
-    "route knob2 clip.hardness",
-    "route knob3 clip.level",
+    // Default preset 'eq_drive1', set from the web app
+    "bpm 100",
+    "set lpf.gain 8.688",
+    "unroute all",
+    "route 0 fs2 tempo.tap 1 trigger",
+    "route 1 fs1 env1.on range 0 1",
+    "route 2 env1 lpf.q range 2.341 6.155",
+    "route 3 env2 lpf.freq range 278.9 5665.998",
+    "route 4 fs1 env2.on range 0 1",
+    "mode fs1 latch",
+    "mode fs2 momentary",
+    "exprange 0 1",
     nullptr,
 };
 

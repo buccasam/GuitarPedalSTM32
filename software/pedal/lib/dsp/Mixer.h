@@ -1,10 +1,11 @@
-// Sums up to eight signals with a gain each: out = a * gainA + b * gainB + ... + h * gainH.
+// Sums up to eight signals with a gain each, then a master gain: out = (a * gainA + ... + h * gainH) * master.
 //
 // The chain says how many channels it uses: Mixer blend("blend", 4) has inputs A-D and only their gains
 // (default 2: A and B, as it always had).
 //
 // Parameters:
 //   gainA .. gainH  -60..+12 dB   -60 dB means off (one per channel)
+//   master          -60..+12 dB   The sum's level
 //
 // Gain changes ramp across one block, so moving them doesn't click.
 #pragma once
@@ -35,6 +36,7 @@ public:
 
 private:
     int   channels_;
+    mutable ParamDesc params_[kMaxChannels + 1] = {};  // This mixer's channel gains, then master
     float target_[kMaxChannels] = {};  // Linear gains wanted
     float gain_[kMaxChannels] = {};    // Linear gains at the end of the last block
     bool  primed_ = false;             // First Update jumps straight to the targets

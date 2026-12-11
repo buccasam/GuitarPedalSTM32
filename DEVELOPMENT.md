@@ -159,7 +159,7 @@ the roadmap; this is where things are today.
 |--------|------|------|
 | [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
 | [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
-| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Oscillator, filters | No hardware: builds on a PC |
+| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Gain, Oscillator, filters | No hardware: builds on a PC |
 | [`app/`](software/pedal/app/) | `chains/` (one file per build), `envelopes/` (input envelope settings a chain starts with), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
 | `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
@@ -260,7 +260,7 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   - Messages and errors pop up in the bottom right corner (and go to the browser's console).
 - **Chain editor**: shows the chain picked in the top bar (a hand-written one opens as a copy; New starts a fresh
   one), add modules from the left, wire outputs to
-  inputs (a Mixer has eight, A-H: wire the ones you need, and it gets a gain for each up to the last one wired),
+  inputs (a Mixer has eight, A-H: wire the ones you need, and it gets a gain for each up to the last one wired, plus a master),
   name the modules (click a module and type, or click it again: two filters can be `bass` and `treble`, giving
   `bass.freq` and `treble.freq`, grouped under those names in Play; ✕ or Delete removes it), write the setup
   commands, then Save / Build / Build + flash. The side panel shows the selected module: what it does and its
