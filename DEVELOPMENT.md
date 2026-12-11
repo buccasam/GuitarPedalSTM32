@@ -245,6 +245,8 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     commands (less the envelope settings and any value that is the default anyway) replace the chain's setup
     commands in `app/chains/<chain>.cpp`, hand-written chains included; the list marks it ★ default. The pedal
     starts with it from its next Build + flash (offered straight away when a pedal is connected).
+    Loading a whole preset (one that starts its routes over with `unroute all`, as saved ones do) puts any
+    parameter it doesn't name back to its default: a setting added since it was saved (`clip.bias`) starts neutral.
   - **Tap tempo**: BPM, a Tap button (or T), and the switch that taps it on the pedal.
   - **Parameters**, across both columns. The button at the end of each row (⇢ when nothing drives it) opens its
     route: **None**, **LFO** (which one, and the two ends it swings between), **Envelope** (env1 or env2, the value

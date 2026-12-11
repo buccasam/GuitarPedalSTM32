@@ -1357,6 +1357,13 @@ async function loadPreset(pr) {
   // Envelope settings come from envelope files: an older preset's are skipped, its routes from them kept
   const lines = all.filter((l) => !isEnvelopeSetting(l));
   if (lines.length < all.length) log(`preset '${pr.name}': skipped ${all.length - lines.length} envelope settings (they're in envelope files now)`, 'info');
+  // A whole-state preset (it starts its routes over) that doesn't name a parameter is older than it (a new
+  // setting such as clip.bias): that parameter goes back to its default, as the preset was made without it
+  if (lines.includes('unroute all')) {
+    const named = new Set(lines.map((l) => l.split(/\s+/)).filter((w) => w[0] === 'set').map((w) => w[1]));
+    const missing = state.params.filter((p) => !named.has(p.id) && !isEnvSetting(p) && Math.abs(p.value - p.def) > 1e-9);
+    lines.unshift(...missing.map((p) => `set ${p.id} ${fmt(p.def)}`));
+  }
   let errors = 0;
   for (const line of lines) {
     const r = await send(line);
