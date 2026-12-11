@@ -241,7 +241,10 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     (0.4 s), the expression calibration (raw heel and toe readings), and "Unroute knobs", which helps while the knobs aren't fitted (unconnected ADC inputs float and
     would keep taking over).
   - **Presets**: a list of this chain's presets (kept in the browser): Load, Save (over the selected one), Save as,
-    Edit, Download as `.txt`, Import, Delete.
+    Edit, Download as `.txt`, Import, Delete, and **★ Make default**: the chain starts with that preset. Its
+    commands (less the envelope settings and any value that is the default anyway) replace the chain's setup
+    commands in `app/chains/<chain>.cpp`, hand-written chains included; the list marks it ★ default. The pedal
+    starts with it from its next Build + flash (offered straight away when a pedal is connected).
   - **Tap tempo**: BPM, a Tap button (or T), and the switch that taps it on the pedal.
   - **Parameters**, across both columns. The button at the end of each row (⇢ when nothing drives it) opens its
     route: **None**, **LFO** (which one, and the two ends it swings between), **Envelope** (env1 or env2, the value

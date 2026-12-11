@@ -1258,13 +1258,71 @@ function buildPresets() {
   const list = chainPresets();
   sel.innerHTML = '';
   if (!list.length) sel.append(h('option', { value: '', textContent: `No presets for ${state.chain || 'this chain'} yet` }));
-  for (const pr of list) sel.append(h('option', { value: pr.name, textContent: pr.name, title: pr.text }));
+  const def = chainDefault();
+  for (const pr of list) sel.append(h('option', { value: pr.name, textContent: pr.name + (pr.name === def ? '  ★ default' : ''), title: pr.text }));
   const want = presetPicks[state.chain];
   if (list.some((pr) => pr.name === want)) sel.value = want;
   const others = loadPresets().length - list.length;
   $('preset-count').textContent = `${list.length} for ${state.chain || '?'}` + (others ? ` · ${others} for other chains` : '');
-  for (const id of ['preset-load', 'preset-save', 'preset-edit', 'preset-download', 'preset-delete']) $(id).disabled = !list.length;
+  for (const id of ['preset-load', 'preset-save', 'preset-edit', 'preset-download', 'preset-delete', 'preset-default']) $(id).disabled = !list.length;
 }
+
+// ---- The default preset: the one a chain starts with, written into its setup commands ----
+
+const chainDefault = () => chains.find((c) => c.name === state.chain)?.preset ?? null;
+
+// A preset as setup commands: without the chain line and envelope settings (the chain's envelope file has those),
+// and without values that are the parameter's default anyway (the chain starts there)
+function setupLines(pr) {
+  return pr.text.split('\n').map((l) => l.trim())
+    .filter((l) => l && !l.startsWith('#') && !l.startsWith('chain ') && !isEnvelopeSetting(l))
+    .filter((l) => {
+      const w = l.split(/\s+/);
+      if (w[0] !== 'set' || w.length !== 3) return true;
+      const p = state.byId.get(w[1]);
+      const v = p ? state.parseValue(p, w[2]) : null;
+      return v === null || Math.abs(v - p.def) > 1e-6 * Math.max(1, Math.abs(p.def));
+    });
+}
+
+async function makeDefault(pr) {
+  const chain = state.chain;
+  const lines = setupLines(pr);
+  if (!confirm(`Make '${pr.name}' the preset ${chain} starts with?\n\nIts ${lines.length} commands replace the chain's `
+    + `setup commands (app/chains/${chain}.cpp). The pedal starts with it from its next Build + flash.`)) return;
+  try {
+    await api('chain-setup', { name: chain, lines, preset: pr.name });
+    chains = await api('chains');
+  } catch (e) {
+    log('default preset: ' + e.message, 'err');
+    return;
+  }
+  buildPresets();
+  if (editorChain === chain && !editing.dirty) openInEditor(chain);  // Its setup commands changed
+  log(`'${pr.name}' is now ${chain}'s default preset`, 'info');
+  if (link.connected && !link.virtual) {
+    if (confirm(`Build and flash ${chain} now, so the pedal starts with '${pr.name}'?`)) await flashChain(chain);
+  } else {
+    log(`the pedal starts with it after Build + flash of ${chain}`, 'info');
+  }
+}
+
+async function flashChain(chain) {
+  log(`building and flashing ${chain}…`, 'info');
+  try {
+    const r = await api('flash', { chain });
+    if (!r.ok) { log(`flash failed: ${(r.err || r.log || '').split('\n').slice(-3).join(' ')}`, 'err'); return; }
+    log(`flashed ${chain} in ${r.seconds} s: reading the pedal again`, 'info');
+    if (link.connected) {
+      await new Promise((res) => setTimeout(res, 2500));
+      await sync();
+    }
+  } catch (e) {
+    log('flash: ' + e.message, 'err');
+  }
+}
+
+$('preset-default').addEventListener('click', () => { const pr = selectedPreset(); if (pr) makeDefault(pr); });
 
 $('preset-select').addEventListener('change', (e) => pickPreset(e.target.value));
 $('preset-load').addEventListener('click', () => { const pr = selectedPreset(); if (pr) loadPreset(pr); });

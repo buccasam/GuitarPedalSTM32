@@ -72,6 +72,8 @@ def chain_path(name):
 
 
 CHAIN_ENVELOPE_RE = re.compile(r'^\s*CHAIN_ENVELOPE\((\w+)\)', re.M)
+DEFAULT_NOTE = "Default preset '%s', set from the web app"  # Comment at the top of kChainSetup
+DEFAULT_RE = re.compile(r"^\s*// Default preset '(.+?)', set from the web app", re.M)
 
 
 def read_chain(name):
@@ -82,7 +84,9 @@ def read_chain(name):
     if first.startswith(GRAPH_MARK):
         graph = json.loads(first[len(GRAPH_MARK):])
     m = CHAIN_ENVELOPE_RE.search(source)
-    return {'name': name, 'source': source, 'graph': graph, 'envelope': m.group(1) if m else None}
+    d = DEFAULT_RE.search(source)
+    return {'name': name, 'source': source, 'graph': graph, 'envelope': m.group(1) if m else None,
+            'preset': d.group(1) if d else None}
 
 
 def write_chain(name, source, overwrite):
@@ -97,6 +101,40 @@ def write_chain(name, source, overwrite):
         if not overwrite:
             raise ValueError("'%s' exists" % name)
     with open(path, 'w', encoding='utf-8', newline='\n') as f:  # Keep LF on Windows too
+        f.write(source)
+
+
+SETUP_RE = re.compile(r'(const char \*const kChainSetup\[\] = \{\n)(.*?)(\};)', re.S)
+SETUP_LINE_RE = re.compile(r'^[ -~]{1,95}$')  # Printable, and short enough for the pedal's command buffer
+
+
+def c_string(s):
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def set_chain_setup(name, lines, preset):
+    """Makes lines the chain's setup commands (what it starts with): kChainSetup, and the graph line of a chain
+    made with the chain editor. Hand-written chains too: only the array is replaced."""
+    path = chain_path(name)
+    lines = [l.strip() for l in lines if l.strip() and not l.strip().startswith('#')]
+    bad = [l for l in lines if not SETUP_LINE_RE.match(l)]
+    if bad:
+        raise ValueError('not a setup line: %r' % bad[0])
+    with open(path, encoding='utf-8') as f:
+        source = f.read()
+    m = SETUP_RE.search(source)
+    if not m:
+        raise ValueError("no kChainSetup array found in app/chains/%s.cpp" % name)
+    body = ''.join('    %s,\n' % c_string(l) for l in lines) + '    nullptr,\n'
+    if preset:
+        body = '    // %s\n' % (DEFAULT_NOTE % preset.replace('\n', ' ')) + body
+    source = source[:m.start(2)] + body + source[m.end(2):]
+    first, rest = source.split('\n', 1)
+    if first.startswith(GRAPH_MARK):
+        graph = json.loads(first[len(GRAPH_MARK):])
+        graph['setup'] = lines
+        source = GRAPH_MARK + json.dumps(graph, separators=(',', ':'), ensure_ascii=False) + '\n' + rest
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
         f.write(source)
 
 
@@ -530,12 +568,15 @@ class Handler(SimpleHTTPRequestHandler):
         route = (method, url.path)
         try:
             if route == ('GET', '/api/chains'):
-                return self.send_json([{'name': c['name'], 'generated': c['graph'] is not None, 'envelope': c['envelope']}
-                                       for c in map(read_chain, chain_names())])
+                return self.send_json([{'name': c['name'], 'generated': c['graph'] is not None, 'envelope': c['envelope'],
+                                        'preset': c['preset']} for c in map(read_chain, chain_names())])
             if route == ('GET', '/api/chain'):
                 return self.send_json(read_chain(q.get('name', '')))
             if route == ('POST', '/api/chain'):
                 write_chain(body.get('name', ''), body.get('source', ''), body.get('overwrite', False))
+                return self.send_json({'ok': True})
+            if route == ('POST', '/api/chain-setup'):
+                set_chain_setup(body.get('name', ''), body.get('lines', []), body.get('preset', ''))
                 return self.send_json({'ok': True})
             if route == ('GET', '/api/vpedal/devices'):
                 return self.send_json(vpedal_devices(q.get('chain', 'flinch')))
