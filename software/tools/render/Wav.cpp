@@ -4,6 +4,10 @@
 #include <cstring>
 #include <fstream>
 
+#ifdef RENDER_DECODER
+#include "miniaudio.h"
+#endif
+
 namespace {
 
 uint32_t U32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t) p[3] << 24); }
@@ -70,6 +74,41 @@ bool ReadWav(const std::string &path, Audio &audio, std::string &error)
         audio.samples[i] = v;
     }
     return true;
+}
+
+bool ReadAudio(const std::string &path, Audio &audio, std::string &error)
+{
+    // WAV (by its header, whatever the file is called): our own reader, as before
+    {
+        std::ifstream f(path, std::ios::binary);
+        if (!f) { error = "can't open " + path; return false; }
+        char head[12] = {};
+        f.read(head, sizeof(head));
+        if (memcmp(head, "RIFF", 4) == 0 && memcmp(head + 8, "WAVE", 4) == 0) return ReadWav(path, audio, error);
+    }
+#ifdef RENDER_DECODER
+    ma_decoder_config config = ma_decoder_config_init(ma_format_f32, 1, 48000);  // Mono, 48 kHz
+    ma_decoder decoder;
+    if (ma_decoder_init_file(path.c_str(), &config, &decoder) != MA_SUCCESS) {
+        error = path + ": not a WAV, MP3 or FLAC file";
+        return false;
+    }
+    audio.sampleRate = 48000.0f;
+    audio.samples.clear();
+    float chunk[4096];
+    for (;;) {
+        ma_uint64 got = 0;
+        ma_result r = ma_decoder_read_pcm_frames(&decoder, chunk, sizeof(chunk) / sizeof(chunk[0]), &got);
+        audio.samples.insert(audio.samples.end(), chunk, chunk + got);
+        if (r != MA_SUCCESS || got == 0) break;
+    }
+    ma_decoder_uninit(&decoder);
+    if (audio.samples.empty()) { error = path + ": no audio data"; return false; }
+    return true;
+#else
+    error = path + " is not a WAV file (MP3/FLAC need software/deps/miniaudio: git submodule update --init)";
+    return false;
+#endif
 }
 
 bool WriteWav(const std::string &path, const Audio &audio, std::string &error)

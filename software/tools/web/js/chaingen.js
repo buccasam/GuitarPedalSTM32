@@ -232,6 +232,7 @@ export const TEMPLATES = {
   detune: { nodes: [IN(), FX('det', 'Detune', 240), OUT(440)], wires: line('in', 'det', 'out') },
   chorus: { nodes: [IN(), FX('chorus', 'Chorus', 240), OUT(440)], wires: line('in', 'chorus', 'out') },
   flanger: { nodes: [IN(), FX('flanger', 'Flanger', 240), OUT(440)], wires: line('in', 'flanger', 'out') },
+  rectifier: { nodes: [IN(), FX('rect', 'Rectifier', 240), OUT(440)], wires: line('in', 'rect', 'out') },
   filters: {
     nodes: [IN(), FX('hpf', 'Hpf', 220), FX('bpf', 'Bpf', 400), FX('lpf', 'Lpf', 580), OUT(760)],
     wires: line('in', 'hpf', 'bpf', 'lpf', 'out'),

@@ -16,6 +16,12 @@ endif
 
 CXX      ?= g++
 CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
+# Make's default CC is cc, which MinGW doesn't have
+ifeq ($(origin CC),default)
+CC       := gcc
+endif
+MINIAUDIO := ../../deps/miniaudio
+CFLAGS   := -O2 -g -MMD -MP -w -isystem $(MINIAUDIO)
 
 # Every .cpp under a folder. Make's own wildcard, not $(shell find ... -name '*.cpp'): on Windows the quotes can
 # be lost on the way to Git's find, and '*.cpp' then expands to this folder's render.cpp and Wav.cpp
@@ -26,6 +32,12 @@ SRCS := render.cpp Wav.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp $(P
         $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
         $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \
         $(call rwildcard,$(DAISYSP),*.cpp)
+
+# MP3/FLAC input through miniaudio's decoders, when the submodule is there; WAV only without it
+ifneq ($(wildcard $(MINIAUDIO)/miniaudio.h),)
+SRCS     += miniaudio.c
+CXXFLAGS += -DRENDER_DECODER -isystem $(MINIAUDIO)
+endif
 
 obj  = $(patsubst %,$(BUILD)/obj/%.o,$(subst ../,_up/,$(1)))
 OBJS := $(call obj,$(SRCS))
@@ -42,6 +54,7 @@ $(BUILD)/obj/_up/_up/deps/%: CXXFLAGS += -w
 
 $(BUILD)/obj/_up/_up/%.cpp.o: ../../%.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/obj/%.cpp.o: %.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+$(BUILD)/obj/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
 
 clean: ; rm -rf $(BUILD)
 

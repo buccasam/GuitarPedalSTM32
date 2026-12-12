@@ -1,6 +1,9 @@
-// render: runs a WAV file through a chain on the PC, with the same code as the pedal.
+// render: runs an audio file through a chain on the PC, with the same code as the pedal.
 //
-//   render.sh <chain> [options] <in.wav | gen:...> <out.wav>
+//   render.sh <chain> [options] <in.wav|mp3|flac | gen:...> <out.wav>
+//
+// WAV files play at their own sample rate. MP3 and FLAC files are mixed down to mono and converted to
+// 48 kHz (they need software/deps/miniaudio). The output is always a 24-bit WAV.
 //
 // Options:
 //   --cmd "<command>"           run a command before starting: any console command (app/Commands.h),
@@ -65,7 +68,7 @@ void Usage()
 {
     fprintf(stderr,
             "usage: render.sh <chain> [--cmd \"<command>\"] [--set \"<id> <value>\"] [--at <s> \"<command>\"]\n"
-            "                 [--bpm <v>] [--len <s>] [--tail <s>] [--list] <in.wav | gen:pluck|sine|sweep|noise|impulse> <out.wav>\n");
+            "                 [--bpm <v>] [--len <s>] [--tail <s>] [--list] <in.wav|mp3|flac | gen:pluck|sine|sweep|noise|impulse> <out.wav>\n");
 }
 
 bool liveMode = false;  // stdout carries audio: all text goes to stderr
@@ -302,7 +305,7 @@ int main(int argc, char **argv)
     std::string error;
     if (files[0].rfind("gen:", 0) == 0) {
         if (!Generate(files[0], 48000.0f, len, audio)) return 1;
-    } else if (!ReadWav(files[0], audio, error)) {
+    } else if (!ReadAudio(files[0], audio, error)) {
         fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }

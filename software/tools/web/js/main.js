@@ -1676,7 +1676,7 @@ async function searchSamples() {
     $('sample-count').textContent = 'No sample folder: start serve.py with --samples DIR';
     return;
   }
-  $('sample-count').textContent = `${r.total} WAVs` + (r.total > r.samples.length ? ` (first ${r.samples.length})` : '');
+  $('sample-count').textContent = `${r.total} files` + (r.total > r.samples.length ? ` (first ${r.samples.length})` : '');
   for (const s of r.samples) {
     const li = h('li', { textContent: s, title: s, className: s === chosenSample ? 'chosen' : '' });
     li.addEventListener('click', () => {

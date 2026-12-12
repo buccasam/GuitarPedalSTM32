@@ -159,7 +159,7 @@ the roadmap; this is where things are today.
 |--------|------|------|
 | [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
 | [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
-| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Gain, Oscillator, filters | No hardware: builds on a PC |
+| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Rectifier, Gain, Oscillator, filters | No hardware: builds on a PC |
 | [`app/`](software/pedal/app/) | `chains/` (one file per build), `envelopes/` (input envelope settings a chain starts with), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
 | `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
@@ -389,6 +389,7 @@ Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one b
 | `detune` | Detune: copies a few cents up and down (micro-pitch doubling) | Hold = on | cents, delay, mix, window | - |
 | `chorus` | Chorus: 1-3 swaying delayed voices (`chorus.sync` locks the sway to the tap tempo) | Hold = on | rate, depth, delay, mix | voices (1, 2, 3) |
 | `flanger` | Flanger: swept short delay with feedback (`flanger.sync` locks the sweep to the tap tempo) | Hold = on | rate, depth, delay, feedback, mix | - |
+| `rectifier` | Rectifier: full-wave octave-up fuzz (`rect.octave down` for octave down), with rounding, invert and low-passes. Always on, nothing routed | - | - | - |
 | `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | - | carrier freq, shape, dry, wet | - |
 | `filters` | HPF -> BPF -> LPF | - | lpf freq, q, hpf freq, q | lpf slope |
 | `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | - | clip drive, trem rate, depth, hpf freq, lpf freq, q | - |

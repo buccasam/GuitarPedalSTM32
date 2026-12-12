@@ -9,7 +9,7 @@ The page talks to the pedal itself, over Web Serial. This helper only:
   - lists, reads and writes chain files (app/chains/<name>.cpp) and envelope files (app/envelopes/<name>.cpp)
   - lists the modules a chain can use (found in the effects' headers)
   - builds and flashes the firmware (make / make flash CHAIN=<name>)
-  - renders audio through a chain with the PC render tool, and lists sample WAVs to render
+  - renders audio through a chain with the PC render tool, and lists sample files (WAV, MP3, FLAC) to render
   - runs a live render for listening while you play with the settings: the render tool keeps running, the
     page asks for the next ~40 ms of audio at a time and sends its changes along with each request
   - runs the virtual pedal (tools/vpedal): the firmware app on this PC with the audio interface as its codec,
@@ -279,7 +279,7 @@ def samples():
         for d in sample_dirs:
             for dirpath, _, files in os.walk(d):
                 for f in files:
-                    if f.lower().endswith('.wav'):
+                    if f.lower().endswith(('.wav', '.mp3', '.flac')):
                         out.append(os.path.relpath(os.path.join(dirpath, f), d))
         _samples_cache = sorted(out)
     return _samples_cache
@@ -679,10 +679,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--samples', action='append', default=[],
-                    help='folder of WAVs to offer as render inputs (repeatable). '
-                         'Default: IDMT-SMT-GUITAR_V2 next to the repository, if it exists')
+                    help='folder of WAV/MP3/FLAC files to offer as render inputs (repeatable). '
+                         'Default: the repository\'s samples folder and IDMT-SMT-GUITAR_V2 next to the '
+                         'repository, those that exist')
     args = ap.parse_args()
-    dirs = args.samples or [os.path.join(os.path.dirname(REPO), 'IDMT-SMT-GUITAR_V2')]
+    dirs = args.samples or [os.path.join(REPO, 'samples'), os.path.join(os.path.dirname(REPO), 'IDMT-SMT-GUITAR_V2')]
     sample_dirs.extend(os.path.abspath(d) for d in dirs if os.path.isdir(d))
 
     server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
