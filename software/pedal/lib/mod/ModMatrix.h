@@ -44,10 +44,14 @@ enum class ModSource : uint8_t {
     Exp,
     Fs1, Fs2,
     Tog1, Tog2,
-    LfoA, LfoB, LfoC, LfoD,  // Set by the engine's Lfo modules
-    Env1, Env2,              // Set by the engine's input envelopes, 0..1
+    LfoA, LfoB, LfoC, LfoD, LfoE, LfoF, LfoG, LfoH,  // Set by the engine's Lfo modules
+    Env1, Env2, Env3, Env4,                          // Set by the engine's input envelopes, 0..1
     Count
 };
+
+// The most LFOs and input envelopes a chain can have; each chain says how many it uses (app/Chain.h)
+constexpr int kMaxLfos = 8;
+constexpr int kMaxEnvelopes = 4;
 
 enum class RouteMode : uint8_t { Abs, Offset, Trigger, Range, Long, Double };
 

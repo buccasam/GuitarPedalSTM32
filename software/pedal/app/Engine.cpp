@@ -4,7 +4,6 @@
 
 #include "app/Chain.h"
 #include "app/Commands.h"
-#include "lib/mod/Lfo.h"
 
 namespace {
 
@@ -38,9 +37,6 @@ ParamRegistry registry;
 ModMatrix     matrix;
 TempoClock    tempoClock;
 LedParams     leds("led");
-Lfo           lfos[] = {Lfo("lfoA"), Lfo("lfoB"), Lfo("lfoC"), Lfo("lfoD")};
-Detector      detector("detect");
-Envelope      envelopes[] = {Envelope("env1"), Envelope("env2")};
 float         engineSampleRate = 48000.0f;
 float         offsets[ParamRegistry::kMaxParams];
 size_t        dropped = 0;  // Modules that didn't fit in the registry
@@ -50,6 +46,18 @@ size_t        dropped = 0;  // Modules that didn't fit in the registry
 namespace Engine {
 
 size_t DroppedModules() { return dropped; }
+int    LfoCount() { return Chain_Modulation().LfoCount(); }
+int    EnvelopeCount() { return Chain_Modulation().EnvelopeCount(); }
+float  LevelDb() { return Chain_Modulation().LevelDb(); }
+float  EnvValue(int index) { return Chain_Modulation().EnvValue(index); }
+int    EnvStage(int index) { return Chain_Modulation().EnvStage(index); }
+
+bool HasSource(ModSource s)
+{
+    if (s >= ModSource::LfoA && s <= ModSource::LfoH) return (int) s - (int) ModSource::LfoA < LfoCount();
+    if (s >= ModSource::Env1 && s <= ModSource::Env4) return (int) s - (int) ModSource::Env1 < EnvelopeCount();
+    return s < ModSource::Count;
+}
 
 void Init(float sampleRate, float bpm)
 {
@@ -61,9 +69,7 @@ void Init(float sampleRate, float bpm)
     auto add = [](Module &m) { if (!registry.Add(m)) dropped++; };
     for (size_t i = 0; i < count; i++) add(*modules[i]);
     add(leds);
-    for (Lfo &lfo : lfos) add(lfo);
-    add(detector);
-    for (Envelope &env : envelopes) add(env);
+    Chain_Modulation().Register(add);  // The chain's LFOs, then its level detector and envelopes
     registry.InitAll(sampleRate);
     matrix.Init(&registry);
 
@@ -86,13 +92,7 @@ void Process(const float *in, float *out, size_t frames)
     float blockMs = 1000.0f * (float) frames / engineSampleRate;
     registry.Resolve(offsets, 1.0f - expf(-blockMs / kSmoothingMs));
     registry.UpdateAll(ctx);  // The LFOs move on here; the matrix uses their new values next block
-    for (int i = 0; i < 4; i++) matrix.SetLfo(i, lfos[i].Value());
-    detector.Process(in, frames);  // Reads the input before the chain changes it
-    for (int i = 0; i < 2; i++) {
-        envelopes[i].Process(detector.Power(), detector.Settled(), frames);
-        matrix.SetEnv(i, envelopes[i].Value());
-    }
-    if (envelopes[0].Fired() || envelopes[1].Fired()) detector.Triggered();  // detect.reset
+    Chain_Modulation().Process(in, frames, matrix);  // LFOs into the matrix; the envelopes read the input first
 
     if (out != in) {
         for (size_t i = 0; i < frames; i++) out[i] = in[i];
@@ -113,16 +113,6 @@ ModMatrix &Matrix()
 TempoClock &Tempo()
 {
     return tempoClock;
-}
-
-Detector &Detect()
-{
-    return detector;
-}
-
-Envelope &Env(int index)
-{
-    return envelopes[index];
 }
 
 }  // namespace Engine

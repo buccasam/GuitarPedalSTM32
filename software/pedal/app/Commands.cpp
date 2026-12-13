@@ -89,6 +89,8 @@ void List()
     ParamRegistry &reg = Engine::Params();
     Print("chain %s\n", kChainName);
     Print("envelope %s\n", kChainEnvelopeName);  // The envelope file the chain starts with
+    Print("lfos %d\nenvelopes %d\n", Engine::LfoCount(), Engine::EnvelopeCount());
+    if (kChainPitch[0]) Print("pitch %s\n", kChainPitch);  // The pitch settings the chain declares
     for (size_t i = 0; i < reg.Count(); i++) {
         const ParamDesc &d = reg.Desc((int) i);
         char id[48], mn[16], mx[16], df[16];
@@ -218,6 +220,11 @@ bool AddRoute(char **w, int n)
 {
     ModSource src;
     if (!ModMatrix::ParseSource(w[1], &src)) return Fail("unknown source '%s'", w[1]);
+    if (!Engine::HasSource(src)) {
+        char why[64];
+        snprintf(why, sizeof(why), "this chain has %d LFOs and %d envelopes: no %s", Engine::LfoCount(), Engine::EnvelopeCount(), w[1]);
+        return Fail("%s", why);
+    }
     int dest;
     if (strcasecmp(w[2], "tempo.tap") == 0) {
         dest = kDestTempoTap;

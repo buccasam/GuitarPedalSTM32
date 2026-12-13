@@ -8,7 +8,7 @@ namespace {
 
 const char *const kSourceNames[] = {
     "knob1", "knob2", "knob3", "knob4", "knob5", "knob6", "exp", "fs1", "fs2", "tog1", "tog2",
-    "lfoA", "lfoB", "lfoC", "lfoD", "env1", "env2",
+    "lfoA", "lfoB", "lfoC", "lfoD", "lfoE", "lfoF", "lfoG", "lfoH", "env1", "env2", "env3", "env4",
 };
 static_assert(sizeof(kSourceNames) / sizeof(kSourceNames[0]) == (size_t) ModSource::Count, "a name per source");
 const char *const kModeNames[] = {"abs", "offset", "trigger", "range", "long", "double"};
@@ -257,7 +257,7 @@ void ModMatrix::ComputeOffsets(float *offsets, size_t count)
             offsets[r.dest] += r.amount * v;
         } else if (r.mode == RouteMode::Range) {
             // LFOs swing -1..1, other sources 0..1: either way, the ends land on lo and hi
-            bool lfo = r.src >= ModSource::LfoA && r.src <= ModSource::LfoD;
+            bool lfo = r.src >= ModSource::LfoA && r.src <= ModSource::LfoH;
             float u = lfo ? 0.5f * (v + 1.0f) : v;
             offsets[r.dest] += r.lo + (r.hi - r.lo) * u - registry_->BasePos(r.dest);
         }

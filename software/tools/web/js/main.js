@@ -8,7 +8,7 @@ import { PedalLink } from './serial.js';
 import { PedalState, SOURCES, PRESS_MODES, toPos, fromPos, fmt, display, routeCommand, hasEnds, controlPos, controlFor } from './state.js';
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
-import { check, generate, parseSetup, parseEnvelope, TEMPLATES } from './chaingen.js';
+import { check, generate, parseSetup, parseEnvelope, chainExtras, missingSources, TEMPLATES } from './chaingen.js';
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
@@ -205,6 +205,7 @@ async function sync() {
   state.reset();
   state.live = true;
   state.loadList(list.lines);
+  syncSources();
   state.loadDump(dump.lines);
   await link.command('watch on', { quiet: true });
   log(`pedal: chain '${state.chain}', ${state.params.length} parameters, ${state.routes.length} routes`, 'info');
@@ -294,16 +295,19 @@ link.addEventListener('event', (e) => {
       $('status-audio').classList.toggle('warn', bad || w[1] === 'shared');
       break;
     }
-    case 'env':  // "@env <loudest dB since the last line> <env1> <stage1> <env2> <stage2>"
-      scope.push(performance.now(), +w[1], [+w[2], +w[4]]);
-      envStages[0] = +w[3];
-      envStages[1] = +w[5];
-      state.sources.env1 = +w[2];
-      state.sources.env2 = +w[4];
+    case 'env': {  // "@env <loudest dB since the last line> <env1> <stage1> <env2> <stage2> ...", one pair per envelope
+      const vals = [];
+      for (let i = 0; 2 * i + 3 < w.length; i++) {
+        vals.push(+w[2 * i + 2]);
+        envStages[i] = +w[2 * i + 3];
+        state.sources[`env${i + 1}`] = +w[2 * i + 2];
+      }
+      scope.push(performance.now(), +w[1], vals);
       inputDb = +w[1];
       showLfos();
       envFeed('the pedal, a point per 50 ms');
       break;
+    }
     case 'pitchinfo':  // Virtual pedal, live pitch: "@pitchinfo <rate> <window s> <hop s> <delay s> <ops/s>"
       pitchLiveInfo(w);
       break;
@@ -332,6 +336,7 @@ async function loadOffline(chain) {
     const lines = info.out.split('\n');
     state.reset();
     state.loadList(lines);
+    syncSources();
     state.loadDump(lines);
   } catch (e) {
     log('helper: ' + e.message, 'err');
@@ -363,7 +368,8 @@ function fullName(dest) {
 }
 
 // The detector's and envelopes' own settings: their values live in envelope files, their routes in presets
-const isEnvSetting = (p) => ['env1', 'env2', 'detect'].includes(p.module);
+const isEnvModule = (module) => /^(env\d|detect)$/.test(module);
+const isEnvSetting = (p) => isEnvModule(p.module);
 
 // The knob position at which an abs route puts its parameter at pos
 const knobFor = (r, pos) => controlFor(state.byId.get(r.dest), r, pos);
@@ -484,8 +490,17 @@ function addRow(id, update) {
   rows.set(id, { update: prev ? () => { prev.update(); update(); } : update });
 }
 
-const isLfo = (module) => /^lfo[A-D]$/.test(module);
-const hasLfos = () => state.byId.has('lfoA.rate');
+const isLfo = (module) => /^lfo[A-H]$/.test(module);
+const hasLfos = () => LFOS.length > 0 && state.byId.has(LFOS[0] + '.rate');
+// The chain's LFOs and input envelopes (its `list`: "lfos 4", "envelopes 2"), kept up to date by syncSources
+const LFOS = ['lfoA', 'lfoB', 'lfoC', 'lfoD'];
+const ENVS = ['env1', 'env2'];
+function syncSources() {
+  LFOS.splice(0, LFOS.length, ...state.lfos());
+  ENVS.splice(0, ENVS.length, ...state.envs());
+  buildEnvShows();
+  if (typeof buildPitchPresets === 'function' && pitchPresets.length) buildPitchPresets();
+}
 
 // Each module's class, from the chain's source ('static Lpf bass("bass");'), so a renamed module shows what it is
 let moduleClasses = { chain: '', map: new Map() };
@@ -508,7 +523,7 @@ function buildParams() {
   const groups = [...state.modules()];
   const lfos = groups.filter(([m]) => isLfo(m));
   const leds = groups.filter(([m]) => m === 'led');
-  for (const [module, params] of groups.filter(([m]) => !isLfo(m) && m !== 'led' && !['env1', 'env2', 'detect'].includes(m))) root.append(moduleBox(module, params));
+  for (const [module, params] of groups.filter(([m]) => !isLfo(m) && m !== 'led' && !isEnvModule(m))) root.append(moduleBox(module, params));
   if (hasEnvelopes()) root.append(h('h2', { className: 'section-title', textContent: 'Input envelope' }), envBox());
   if (lfos.length) {
     root.append(h('h2', { className: 'section-title', textContent: 'LFOs' }),
@@ -575,7 +590,7 @@ function envBox() {
     else update();
     box.append(row);
   });
-  for (const [module, title] of [['detect', 'Detector'], ['env1', 'Envelope 1'], ['env2', 'Envelope 2']]) {
+  for (const [module, title] of [['detect', 'Detector'], ...ENVS.map((e, i) => [e, `Envelope ${i + 1}`])]) {
     box.append(envSettingsBox(module, title));
   }
   return box;
@@ -671,7 +686,7 @@ function showModulated(id, value) {
   }
 }
 
-const freeLfo = () => ['lfoA', 'lfoB', 'lfoC', 'lfoD'].find((l) => !state.routesFrom(l).length);
+const freeLfo = () => LFOS.find((l) => !state.routesFrom(l).length);
 
 // A sweep of p by src (an LFO: 15 % of its travel either side of where it is; the envelope: from where it is,
 // 30 % of its travel towards the far end)
@@ -698,8 +713,9 @@ function sweepRoute(p, src) {
 const CONTROLS = [['knob1', 'Knob 1'], ['knob2', 'Knob 2'], ['knob3', 'Knob 3'], ['knob4', 'Knob 4'], ['knob5', 'Knob 5'],
   ['knob6', 'Knob 6'], ['exp', 'Expression'], ['fs1', 'Footswitch 1'], ['fs2', 'Footswitch 2'], ['tog1', 'Toggle 1'], ['tog2', 'Toggle 2']];
 const SHORT = { knob1: 'Knob 1', knob2: 'Knob 2', knob3: 'Knob 3', knob4: 'Knob 4', knob5: 'Knob 5', knob6: 'Knob 6', exp: 'EXP',
-  fs1: 'FS 1', fs2: 'FS 2', tog1: 'Toggle 1', tog2: 'Toggle 2', lfoA: 'LFO A', lfoB: 'LFO B', lfoC: 'LFO C', lfoD: 'LFO D',
-  env1: 'Env 1', env2: 'Env 2' };
+  fs1: 'FS 1', fs2: 'FS 2', tog1: 'Toggle 1', tog2: 'Toggle 2',
+  ...Object.fromEntries('ABCDEFGH'.split('').map((c) => [`lfo${c}`, `LFO ${c}`])),
+  ...Object.fromEntries([1, 2, 3, 4].map((n) => [`env${n}`, `Env ${n}`])) };
 const routeKind = (src) => (isLfo(src) ? 'lfo' : ENVS.includes(src) ? 'env' : 'ctl');
 let editingRoute = null;  // The parameter whose route editor is open (kept across rebuilds)
 
@@ -739,8 +755,8 @@ function controlRoute(p, src, mode) {
 }
 
 function defaultRoute(p, kind) {
-  if (kind === 'lfo') return sweepRoute(p, freeLfo() ?? (p.module === 'lfoA' ? 'lfoB' : 'lfoA'));
-  if (kind === 'env') return sweepRoute(p, 'env1');
+  if (kind === 'lfo') return sweepRoute(p, freeLfo() ?? LFOS.find((l) => l !== p.module) ?? LFOS[0]);
+  if (kind === 'env') return sweepRoute(p, ENVS[0]);
   // A pedal control: an on/off flips on a footswitch; anything else goes on the first free knob
   if (p.curve === 'step' && p.max - p.min <= 1) return controlRoute(p, 'fs1', 'trigger');
   const used = new Set(state.routes.map((r) => r.src));
@@ -810,7 +826,7 @@ function routeDetails(p, r, i) {
     return other.length ? h('span', { className: 'hint', textContent: `also drives ${other.join(', ')}` }) : '';
   };
   if (kind === 'lfo') {
-    const lfos = ['lfoA', 'lfoB', 'lfoC', 'lfoD'].filter((l) => l !== p.module);
+    const lfos = LFOS.filter((l) => l !== p.module);
     out.push(h('div', { className: 'line' }, 'Swept by',
       pick(lfos.map((l) => [l, SHORT[l] + (state.routesFrom(l).some((x) => x.dest !== p.id) ? ' (in use)' : '')]), r.src,
         (src) => setRouteOf(p, { ...r, src })), also(r.src)));
@@ -1012,7 +1028,6 @@ function rangeRow(p, i, value) {
 
 // ---- Envelope tab ----
 
-const ENVS = ['env1', 'env2'];
 const STAGES = ['idle', 'attack', 'hold', 'release'];
 const envParam = (env, key) => state.byId.get(`${env}.${key}`);
 const hasEnvelopes = () => state.byId.has('env1.level');
@@ -1023,7 +1038,7 @@ const scope = new EnvScope($('env-scope'), {
     : []),
   onLevel: (i, db) => setParam(`${ENVS[i]}.level`, db),
 });
-const envStages = [0, 0];
+const envStages = [0, 0, 0, 0];
 const envCurves = [];
 
 function envFeed(text) {
@@ -1072,15 +1087,21 @@ function buildEnvelope() {
 $('env-freeze').addEventListener('change', (e) => { scope.frozen = e.target.checked; });
 // Show or hide each envelope on the graph (remembered)
 const ENV_SHOWN_KEY = 'pedal.envShown';
-scope.shown = JSON.parse(localStorage.getItem(ENV_SHOWN_KEY) || '[true,true]');
-[1, 2].forEach((n) => {
-  const box = $(`env-show-${n}`);
-  box.checked = scope.shown[n - 1];
-  box.addEventListener('change', () => {
-    scope.shown[n - 1] = box.checked;
-    localStorage.setItem(ENV_SHOWN_KEY, JSON.stringify(scope.shown));
+scope.shown = JSON.parse(localStorage.getItem(ENV_SHOWN_KEY) || '[]');
+// A show/hide box for each of the chain's envelopes, in its colour
+function buildEnvShows() {
+  const root = $('env-shows');
+  root.innerHTML = '';
+  ENVS.forEach((env, i) => {
+    const box = h('input', { type: 'checkbox', checked: scope.shown[i] !== false });
+    box.addEventListener('change', () => {
+      scope.shown[i] = box.checked;
+      localStorage.setItem(ENV_SHOWN_KEY, JSON.stringify(scope.shown));
+    });
+    root.append(h('label', { className: `env-show ${env}`, title: `Show envelope ${i + 1} on the graph` }, box, ` Env ${i + 1}`));
   });
-});
+}
+buildEnvShows();
 $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; });
 
 (function envLoop() {
@@ -1098,10 +1119,10 @@ $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; 
 
 // ---- Envelope files: the detector's and envelopes' settings, kept apart from presets ----
 //
-// app/envelopes/<name>.cpp holds every detect.* / env1.* / env2.* value; a chain starts with the one its
+// app/envelopes/<name>.cpp holds every detect.* / env1.* / env2.* ... value; a chain starts with the one its
 // CHAIN_ENVELOPE(<name>) names. Presets keep the routes from the envelopes but not these settings.
 
-const ENV_IDS = /^(detect|env1|env2)\./;
+const ENV_IDS = /^(detect|env\d)\./;
 
 // A preset line that sets an envelope setting ("set env1.level -30", or "env1.level -30")
 function isEnvelopeSetting(line) {
@@ -1495,7 +1516,7 @@ function buildPalette() {
   };
   for (const m of modules) {
     const c = cpuOf(m.cls);
-    add(m.cls, m.kind + (c ? ` · ${pct(c.cycles).toFixed(1)}% CPU${c.measured ? '' : ' ≈'}` : ''), () => editor.addNode(m.kind, m), m.desc);
+    add(m.cls, m.kind + (c ? ` · ${pctText(c)} CPU${c.approx ? ' ≈' : ''}` : ''), () => editor.addNode(m.kind, m), m.desc);
   }
   add('× Multiply', 'block: A × B (ring mod)', () => editor.addNode('multiply'));
   pal.append(h('p', { className: 'hint', textContent: 'Drag from an output (right) to an input (left). An output can feed several inputs. Delete removes the selection.' }));
@@ -1524,63 +1545,136 @@ function showChain() {
 
 // ---- CPU: what each module costs on the pedal (tools/bench/cpu.json), added up for the chain being edited ----
 
-let cpu = null;  // cpu.json: {clockHz, pc: {factor, base, ...}, pedalBase, modules: {cls: {pc, pedal, ...}}}
+let cpu = null;  // cpu.json: {clockHz, pc: {factor, base, baseFactor, ...}, pedalBase, modules: {cls: {pc, pedal, ...}}}
+
+// The hardware the budget is for. Costs are kept as pedal cycles per second of audio (STM32H7B0, measured or
+// estimated) and as this PC's ns per second; the GD32H7 is a Cortex-M7 too, so it is taken to need the same cycles.
+const TARGETS = {
+  v3: { label: 'v3.x: STM32H7B0, 280 MHz', short: 'the STM32H7B0', hz: 280e6,
+    about: 'The pedal as built (GuitarPedal v3.x): STM32H7B0, Cortex-M7 at 280 MHz, 128 KB flash.' },
+  v4: { label: 'v4.0: GD32H7, 600 MHz', short: 'the GD32H7', hz: 600e6,
+    about: 'GuitarPedal v4.0, planned: GD32H7, Cortex-M7 at 600 MHz. Taken to need the same cycles as the STM32H7B0 (same core; '
+      + 'its caches and flash differ), so every figure is an estimate until there is a board to measure.' },
+  pc: { label: 'This laptop', short: 'this laptop', pc: true,
+    about: 'This computer running the virtual pedal: one core, timed by tools/bench/bench.py. The pitch detector is scaled from its operation count.' },
+};
+const TARGET_KEY = 'pedal.cpuTarget';
+const target = () => TARGETS[localStorage.getItem(TARGET_KEY)] ? localStorage.getItem(TARGET_KEY) : 'v3';
 const CPU_BUDGET_KEY = 'pedal.cpuBudget';
-const cpuBudget = () => +(localStorage.getItem(CPU_BUDGET_KEY) || 50);
-const pct = (cycles) => 100 * cycles / (cpu?.clockHz || 280e6);
-// A module's worst case on the pedal: measured there if it has been, else estimated from this PC
+const cpuBudget = () => +(localStorage.getItem(`${CPU_BUDGET_KEY}.${target()}`) || localStorage.getItem(CPU_BUDGET_KEY) || 50);
+const pcFactor = () => cpu?.pc?.factor || 20;  // Pedal cycles per PC ns, for effects
+// A cost ({cycles, ns}) as a share of the target's CPU, in percent
+function share(c, t = target()) {
+  if (!c) return 0;
+  return TARGETS[t].pc ? 100 * (c.ns ?? c.cycles / pcFactor()) / 1e9 : 100 * c.cycles / TARGETS[t].hz;
+}
+const pctText = (c) => `${share(c).toFixed(TARGETS[target()].pc ? 2 : 1)}%`;
+// A module's worst case: measured on the pedal if it has been, else estimated from this PC. approx: not
+// measured on the target itself
 function cpuOf(cls) {
   const e = cpu?.modules?.[cls];
-  if (e?.pedal != null) return { cycles: e.pedal, measured: true, worst: e.pedalWorst, from: `measured on the pedal (${e.pedalChain}, ${e.pedalDate})` };
-  if (e?.pc != null) return { cycles: e.pc, measured: false, worst: e.pcWorst, from: `estimated from this PC (${cpu.pc?.date})` };
-  return null;
+  if (!e || (e.pedal == null && e.pc == null)) return null;
+  const ns = e.pc != null ? e.pc / pcFactor() : e.pedal / pcFactor();
+  const t = target();
+  if (e.pedal != null) {
+    return { cycles: e.pedal, ns, approx: t !== 'v3', worst: e.pedalWorst,
+      from: `measured on the pedal (${e.pedalChain}, ${e.pedalDate})` + (t === 'v4' ? ', as GD32H7 cycles' : '') };
+  }
+  return { cycles: e.pc, ns, approx: t !== 'pc', worst: e.pcWorst, from: `estimated from this PC (${cpu.pc?.date})` };
 }
-const cpuBase = () => cpu?.pedalBase?.cycles ?? cpu?.pc?.base ?? 0;
+const cpuBase = () => ({ cycles: cpu?.pedalBase?.cycles ?? cpu?.pc?.base ?? 0,
+  ns: (cpu?.pc?.base ?? 0) / (cpu?.pc?.baseFactor || 3), approx: !cpu?.pedalBase || target() !== 'v3' });
+
+// The pitch detector: its operations per second, from a short render with the settings (cached), at about 1.75
+// cycles each on a Cortex-M7 (as the Pitch tab estimates; "bench pitch" on the pedal measures it)
+const PITCH_OPS_KEY = 'pedal.pitchOps';
+const pitchOps = (() => { try { return JSON.parse(localStorage.getItem(PITCH_OPS_KEY) || '{}'); } catch { return {}; } })();
+const pitchPending = new Set();
+function pitchCpu(settings) {
+  if (!settings) return null;
+  const ops = pitchOps[settings];
+  if (ops == null) {
+    if (!pitchPending.has(settings) && state.chain) {
+      pitchPending.add(settings);
+      api('render', { chain: state.chain, input: 'gen:pluck:110', commands: [], at: [], len: 0.3, tail: 0, pitch: settings })
+        .then((r) => {
+          if (r.ok && r.pitch?.ops) {
+            pitchOps[settings] = r.pitch.ops;
+            localStorage.setItem(PITCH_OPS_KEY, JSON.stringify(pitchOps));
+          }
+        })
+        .catch(() => {})
+        .finally(() => { pitchPending.delete(settings); showInspector(); });
+    }
+    return { pending: true };
+  }
+  return { cycles: ops * 1.75, ns: ops * 1.75 / pcFactor(), approx: true, ops };
+}
+const presetNameOf = (settings) => pitchPresets.find((p) => p.settings.trim() === settings)?.name;
+
 function chainCpu(graph) {
   const rows = graph.nodes.filter((n) => n.cls).map((n) => ({ n, c: cpuOf(n.cls) }));
-  const total = cpuBase() + rows.reduce((s, r) => s + (r.c?.cycles ?? 0), 0);
-  return { rows, total, unknown: rows.filter((r) => !r.c).length };
+  const pitch = pitchCpu(chainExtras(graph).pitch);
+  const total = share(cpuBase()) + rows.reduce((s, r) => s + share(r.c), 0) + (pitch?.pending ? 0 : share(pitch));
+  return { rows, total, pitch, unknown: rows.filter((r) => !r.c).length };
 }
-editor.costText = (n) => { const c = n.cls && cpuOf(n.cls); return c ? ` · ${pct(c.cycles).toFixed(1)}%` : ''; };
+editor.costText = (n) => { const c = n.cls && cpuOf(n.cls); return c ? ` · ${pctText(c)}` : ''; };
 
 function cpuBox() {
-  const { rows, total, unknown } = chainCpu(editor.graph);
+  const { rows, total, pitch, unknown } = chainCpu(editor.graph);
+  const t = target();
   const budget = cpuBudget();
-  const used = pct(total);
+  const used = total;
   const box = h('div', { className: 'cpu-box' });
+  const targetSel = h('select', { title: 'The hardware the budget is for' },
+    ...Object.entries(TARGETS).map(([k, v]) => h('option', { value: k, textContent: v.label, selected: k === t })));
+  targetSel.addEventListener('change', () => {
+    localStorage.setItem(TARGET_KEY, targetSel.value);
+    editor.draw(); buildPalette(); showInspector();
+  });
   const head = h('div', { className: 'cpu-head' },
     h('b', { textContent: `CPU ~${used.toFixed(1)}%` }),
     h('span', { className: 'hint', textContent: ` of ${budget}% budget · ${Math.max(0, budget - used).toFixed(1)}% left` }));
-  const bar = h('div', { className: 'cpu-bar', title: 'Each module at its worst settings, plus the base every chain has. The line is the budget' });
+  const bar = h('div', { className: 'cpu-bar', title: 'Each module at its worst settings, plus the base every chain has and the pitch detector. The line is the budget' });
   bar.append(h('div', { className: 'cpu-fill' + (used > budget ? ' over' : '') }), h('div', { className: 'cpu-mark' }));
   bar.firstChild.style.width = `${Math.min(100, used)}%`;
   bar.lastChild.style.left = `${budget}%`;
   const list = h('div', { className: 'cpu-list' });
-  list.append(h('div', { title: 'The mod matrix, LFOs, envelopes: every chain has these' },
+  const base = cpuBase();
+  list.append(h('div', { title: 'The mod matrix, LFOs, envelopes: every chain has these (measured with 4 LFOs and 2 envelopes)' },
     h('span', { textContent: 'base' }), h('span', { className: 'hint', textContent: 'every chain' }),
-    h('span', { textContent: `${pct(cpuBase()).toFixed(1)}%` + (cpu?.pedalBase ? '' : ' ≈') })));
+    h('span', { textContent: pctText(base) + (base.approx ? ' ≈' : '') })));
+  const ex = chainExtras(editor.graph);
+  if (ex.pitch) {
+    const name = presetNameOf(ex.pitch) ?? 'custom';
+    list.append(h('div', { title: pitch.pending ? 'Working out its cost…' : `About ${(pitch.ops / 1e6).toFixed(1)} M operations a second, ~1.75 cycles each: an estimate. Its settings: ${ex.pitch}` },
+      h('span', { textContent: 'pitch' }), h('span', { className: 'hint', textContent: name }),
+      h('span', { textContent: pitch.pending ? '…' : pctText(pitch) + ' ≈' })));
+  }
   for (const { n, c } of rows) {
     list.append(h('div', { title: c ? `${c.from}; worst with ${c.worst}` : 'Not measured yet: Estimate on this PC' },
       h('span', { textContent: n.name }), h('span', { className: 'hint', textContent: n.cls }),
-      h('span', { textContent: c ? `${pct(c.cycles).toFixed(1)}%${c.measured ? '' : ' ≈'}` : '?' })));
+      h('span', { textContent: c ? pctText(c) + (c.approx ? ' ≈' : '') : '?' })));
   }
-  const budgetIn = h('input', { type: 'number', min: 5, max: 100, step: 5, value: budget, title: 'How much of the CPU the chain may use: room is left for the rest (the pitch detector, the UI)' });
-  budgetIn.addEventListener('change', () => { localStorage.setItem(CPU_BUDGET_KEY, String(+budgetIn.value || 50)); showInspector(); });
-  const pcBtn = h('button', { textContent: 'Estimate on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). Scaled to the pedal by a factor calibrated against a chain the pedal measured' });
+  const budgetIn = h('input', { type: 'number', min: 5, max: 100, step: 5, value: budget, title: `How much of ${TARGETS[t].short}'s CPU the chain may use: room is left for the rest (the UI, control, spikes)` });
+  budgetIn.addEventListener('change', () => { localStorage.setItem(`${CPU_BUDGET_KEY}.${t}`, String(+budgetIn.value || 50)); showInspector(); });
+  const pcBtn = h('button', { textContent: 'Time on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). '
+    + 'For the pedals, scaled by factors calibrated against what the pedal measured (playground all off and all on)' });
   pcBtn.addEventListener('click', async () => {
-    pcBtn.disabled = true; pcBtn.textContent = 'Measuring…';
+    pcBtn.disabled = true; pcBtn.textContent = 'Timing…';
     try { cpu = await api('cpu/pc', {}); editor.draw(); buildPalette(); showInspector(); }
-    catch (e) { log(e.message, 'err'); pcBtn.disabled = false; pcBtn.textContent = 'Estimate on this PC'; }
+    catch (e) { log(e.message, 'err'); pcBtn.disabled = false; pcBtn.textContent = 'Time on this PC'; }
   });
   const real = link.connected && !link.virtual;
   const pedalBtn = h('button', { textContent: 'Measure on pedal', disabled: !real || editorChain !== state.chain,
     title: real ? (editorChain === state.chain ? 'Run bench fx on the pedal: every module of its chain at its worst settings (the audio clicks while it runs)' : 'Open the chain the pedal runs to measure it')
       : 'Connect the pedal (not the virtual one) to measure the modules of the chain flashed on it' });
   pedalBtn.addEventListener('click', () => measureOnPedal(pedalBtn));
-  box.append(head, bar, list,
+  box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, list,
     h('div', { className: 'row-controls small' }, h('label', {}, 'Budget ', budgetIn, ' %'), pcBtn, pedalBtn),
-    h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not measured yet. ` : '')
-      + '≈: estimated from this PC; measure on the pedal to be sure. Each module at its worst settings, so the real load is usually less.' }));
+    h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not timed yet. ` : '')
+      + `Shares of ${TARGETS[t].short}'s CPU. ≈: an estimate${t === 'v3' ? ' (from this PC); Measure on pedal to be sure' : ''}. `
+      + 'Each module at its worst settings, so the real load is usually less.' }));
   return box;
 }
 
@@ -1613,6 +1707,7 @@ function showInspector() {
   const box = $('inspector');
   box.innerHTML = '';
   const problems = check(editor.graph, modules);
+  problems.push(...missingSources(editor.graph));
   if (problems.length) box.append(h('div', { className: 'problems' }, ...problems.map((p) => h('div', { textContent: '⚠ ' + p }))));
   else box.append(h('div', { className: 'hint', textContent: '✓ Ready to build' }));
   box.append(cpuBox());
@@ -1656,16 +1751,48 @@ $('chain-envelope').addEventListener('change', (e) => {
   editing.dirty = true;
   chainMsg('unsaved changes');
 });
+for (const [id, key, max] of [['chain-lfos', 'lfos', 8], ['chain-envs', 'envelopes', 4]]) {
+  $(id).addEventListener('change', () => {
+    const v = Math.max(0, Math.min(max, Math.round(+$(id).value || 0)));
+    $(id).value = v;
+    editor.graph[key] = v;
+    editing.dirty = true;
+    chainMsg('unsaved changes');
+    showInspector();
+  });
+}
+$('chain-pitch').addEventListener('change', (e) => {
+  editor.graph.pitch = e.target.value;
+  editing.dirty = true;
+  chainMsg('unsaved changes');
+  showInspector();
+});
+// The pitch picker: off, the presets (Pitch tab), or the chain's own settings when they match none
+function fillChainPitch() {
+  const sel = $('chain-pitch');
+  const now = chainExtras(editor.graph).pitch;
+  sel.innerHTML = '';
+  sel.append(h('option', { value: '', textContent: 'Off' }));
+  for (const p of pitchPresets.filter((x) => !x.chain)) sel.append(h('option', { value: p.settings.trim(), textContent: p.name, title: p.settings }));
+  if (now && ![...sel.options].some((o) => o.value === now)) sel.append(h('option', { value: now, textContent: 'Custom: ' + now }));
+  sel.value = now;
+}
+let setupTimer = 0;
 $('chain-setup').addEventListener('input', () => {
   editor.graph.setup = $('chain-setup').value.split('\n');
   editing.dirty = true;
   chainMsg('unsaved changes');
+  clearTimeout(setupTimer);
+  setupTimer = setTimeout(showInspector, 400);  // Warnings: an LFO or envelope the chain doesn't have
 });
 
 function openGraph(graph, name, generated) {
-  editor.load({ ...graph, envelope: graph.envelope || 'default' });
+  editor.load({ ...graph, envelope: graph.envelope || 'default', ...chainExtras(graph) });
   $('chain-setup').value = (graph.setup || []).join('\n');
   fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope);
+  $('chain-lfos').value = editor.graph.lfos;
+  $('chain-envs').value = editor.graph.envelopes;
+  fillChainPitch();
   $('chain-name').value = name;
   editing = { name, generated, dirty: false };
   $('chain-log').textContent = '';
@@ -2248,13 +2375,17 @@ function showPresetMatch() {
   if (!sel || !pitchPresets.length) return;
   const now = currentValues();
   const want = localStorage.getItem(PITCH_PRESET_KEY);
-  const match = pitchPresets.find((p) => p.name === want && sameSettings(presetValues(p.settings), now))
-    ?? pitchPresets.find((p) => sameSettings(presetValues(p.settings), now));
+  const match = allPresets().find((p) => p.name === want && sameSettings(presetValues(p.settings), now))
+    ?? allPresets().find((p) => sameSettings(presetValues(p.settings), now));
   sel.value = match ? match.name : '';
   const p = match;
   $('pitch-preset-info').textContent = p ? `${p.about || ''}${p.scores ? ' ' + p.scores : ''}` : 'Changed from the preset: Save as… keeps these settings.';
   $('pitch-preset-delete').disabled = !p || p.builtin;
 }
+// The settings the chain picked in the top bar declares (chain editor: Pitch), as a preset of its own
+const chainPreset = () => (state.pitch ? { name: `Chain ${state.chain}`, settings: state.pitch, builtin: true, chain: true,
+  about: `The pitch settings chain '${state.chain}' declares (chain editor, Pitch).` } : null);
+const allPresets = () => [chainPreset(), ...pitchPresets].filter(Boolean);
 function buildPitchPresets() {
   const sel = $('pitch-preset');
   sel.innerHTML = '';
@@ -2265,6 +2396,7 @@ function buildPitchPresets() {
     for (const p of list) g.append(h('option', { value: p.name, textContent: p.name, title: p.about || '' }));
     sel.append(g);
   };
+  group('This chain', [chainPreset()].filter(Boolean));
   group('Built in', pitchPresets.filter((p) => p.builtin));
   group('Yours', pitchPresets.filter((p) => !p.builtin));
   showPresetMatch();
@@ -2272,9 +2404,10 @@ function buildPitchPresets() {
 async function loadPitchPresets() {
   try { pitchPresets = (await api('pitch-presets')).presets || []; } catch { pitchPresets = []; }
   buildPitchPresets();
+  fillChainPitch();
 }
 $('pitch-preset').addEventListener('change', (e) => {
-  const p = pitchPresets.find((x) => x.name === e.target.value);
+  const p = allPresets().find((x) => x.name === e.target.value);
   if (p) applyPreset(p);
 });
 $('pitch-preset-save').addEventListener('click', async () => {
@@ -2598,16 +2731,16 @@ livePlayer.addEventListener('state', () => {
   $('listen').classList.toggle('on', livePlayer.running);
 });
 livePlayer.addEventListener('error', (e) => log('listen: ' + e.detail, 'err'));
-// "lfo a b c d id=value ...": move the LFO meters and the dots on swept parameters (when no pedal reports them)
+// "lfo lfoA=0.1 ... id=value ... env1=0.5 stage1=2 ... trace=...": move the LFO meters and the dots on swept
+// parameters (when no pedal reports them)
 livePlayer.addEventListener('status', (e) => {
   if (link.connected) return;
   const w = e.detail.split(' ');
   if (w[0] !== 'lfo') return;
-  ['lfoA', 'lfoB', 'lfoC', 'lfoD'].forEach((l, i) => { state.sources[l] = +w[i + 1]; });
-  for (const kv of w.slice(5)) {
+  for (const kv of w.slice(1)) {
     const [id, v] = kv.split('=');
-    if (id === 'env1' || id === 'env2') state.sources[id] = +v;
-    else if (id === 'stage1' || id === 'stage2') envStages[+id.slice(5) - 1] = +v;
+    if (/^(lfo[A-H]|env\d)$/.test(id)) state.sources[id] = +v;
+    else if (/^stage\d$/.test(id)) envStages[+id.slice(5) - 1] = +v;
     else if (id === 'trace') {
       const [step, l, ...envText] = v.split(':');
       const lvls = l.split(',').map(Number), envs = envText.map((t) => t.split(',').map(Number));

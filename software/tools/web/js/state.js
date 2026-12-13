@@ -4,8 +4,12 @@
 // on the PC), so it always matches the firmware. With no pedal connected, `apply` runs commands on this
 // model instead, so presets and renders still work offline.
 
+// Every source the firmware knows, in its order (lib/mod/ModMatrix.h): the @src line has a value for each. A chain
+// has only some of the LFOs and envelopes (`list`: "lfos 4", "envelopes 2"): PedalState.lfos(), .envs()
+export const LFO_NAMES = ['lfoA', 'lfoB', 'lfoC', 'lfoD', 'lfoE', 'lfoF', 'lfoG', 'lfoH'];
+export const ENV_NAMES = ['env1', 'env2', 'env3', 'env4'];
 export const SOURCES = ['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'exp', 'fs1', 'fs2', 'tog1', 'tog2',
-  'lfoA', 'lfoB', 'lfoC', 'lfoD', 'env1', 'env2'];
+  ...LFO_NAMES, ...ENV_NAMES];
 export const MODES = ['abs', 'offset', 'trigger', 'range', 'long', 'double'];
 // Footswitch routes on a parameter: what a press does (lib/mod/ModMatrix.h)
 export const PRESS_MODES = [['trigger', 'flips on each press'], ['abs', 'while held'], ['long', 'long press'], ['double', 'double tap']];
@@ -89,16 +93,27 @@ export class PedalState extends EventTarget {
 
   changed(what) { this.dispatchEvent(new CustomEvent('change', { detail: what })); }
 
+  // The chain's own LFOs and input envelopes
+  lfos() { return LFO_NAMES.slice(0, this.lfoCount ?? 4); }
+  envs() { return ENV_NAMES.slice(0, this.envCount ?? 2); }
+  hasSource(s) { return SOURCES.includes(s) && (!LFO_NAMES.includes(s) || this.lfos().includes(s)) && (!ENV_NAMES.includes(s) || this.envs().includes(s)); }
+
   // ---- Loading ----
 
   // `list` output: "chain <name>" and "param <id> "<name>" <min> <max> <def> "<unit>" <curve> [labels]"
   loadList(lines) {
     this.params = [];
     this.byId = new Map();
+    this.lfoCount = 4;  // Firmware from before "lfos" in list: always 4 and 2
+    this.envCount = 2;
+    this.pitch = '';
     for (const line of lines) {
       const w = words(line);
       if (w[0] === 'chain') this.chain = w[1];
       if (w[0] === 'envelope') this.envelope = w[1];  // The envelope file the chain starts with
+      if (w[0] === 'lfos') this.lfoCount = +w[1];
+      if (w[0] === 'envelopes') this.envCount = +w[1];
+      if (w[0] === 'pitch') this.pitch = line.trim().slice(6);  // The pitch settings the chain declares
       if (w[0] !== 'param') continue;
       const [id, name, min, max, def, unit, curve, ...labels] = w.slice(1);
       const [module, key] = id.split('.');
@@ -151,6 +166,7 @@ export class PedalState extends EventTarget {
         if (/^\d+$/.test(a[0]) && a.length >= 3) a = a.slice(1);  // "route <n> ..." from routes/dump
         const [src, dest] = a;
         if (!SOURCES.includes(src)) return `unknown source '${src}'`;
+        if (!this.hasSource(src)) return `this chain has ${this.lfoCount} LFOs and ${this.envCount} envelopes: no ${src}`;
         if (a[2] === 'range') {
           const p = this.byId.get(dest);
           if (!p) return `unknown destination '${dest}'`;

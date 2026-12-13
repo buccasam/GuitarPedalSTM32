@@ -162,14 +162,19 @@ export function generate(name, graph, modules) {
   const setup = (graph.setup || []).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
   const width = Math.max(0, ...instances.map((n) => n.cls.length));
   const envelope = graph.envelope || 'default';
+  const { lfos, envelopes, pitch } = chainExtras(graph);
 
   const lines = [
-    '// graph: ' + JSON.stringify({ nodes: graph.nodes, wires: graph.wires, setup: graph.setup || [], envelope }),
+    '// graph: ' + JSON.stringify({ nodes: graph.nodes, wires: graph.wires, setup: graph.setup || [], envelope, lfos, envelopes, pitch }),
     `// Chain '${name}', made with the chain editor (software/tools/web). Edit it there: saving from the editor`,
     '// replaces this file.',
     '//',
     ...summary,
     ...(used.length ? ['//', `// Not connected to the output, so left out: ${used.map(label).join(', ')}`] : []),
+    '',
+    `#define CHAIN_LFOS ${lfos}       // LFOs lfoA... (up to 8)`,
+    `#define CHAIN_ENVELOPES ${envelopes}  // Input envelopes env1... (up to 4)`,
+    ...(pitch ? [`#define CHAIN_PITCH ${cString(pitch)}  // The pitch detector's settings (declared only, for now)`] : []),
     '',
     '#include <algorithm>',
     '',
@@ -205,6 +210,27 @@ export function generate(name, graph, modules) {
     '',
   ];
   return lines.join('\n');
+}
+
+// The LFOs, input envelopes and pitch settings a graph asks for (4, 2 and none unless it says: app/Chain.h)
+export function chainExtras(graph) {
+  const int = (v, def, max) => (Number.isInteger(v) && v >= 0 && v <= max ? v : def);
+  const pitch = typeof graph.pitch === 'string' && /^[a-z]+=[A-Za-z0-9.\-]+( [a-z]+=[A-Za-z0-9.\-]+)*$/.test(graph.pitch.trim())
+    ? graph.pitch.trim() : '';
+  return { lfos: int(graph.lfos, 4, 8), envelopes: int(graph.envelopes, 2, 4), pitch };
+}
+
+// Setup lines that use an LFO or envelope the chain doesn't have ("route lfoF lpf.freq" with 4 LFOs)
+export function missingSources(graph) {
+  const { lfos, envelopes } = chainExtras(graph);
+  const out = [];
+  for (const line of graph.setup || []) {
+    for (const m of line.matchAll(/\b(lfo([A-H])|env([1-4]))\b/g)) {
+      const over = m[2] ? m[2].charCodeAt(0) - 65 >= lfos : +m[3] > envelopes;
+      if (over) out.push(`"${line.trim()}": the chain has ${m[2] ? `${lfos} LFOs` : `${envelopes} envelopes`}, no ${m[1]}`);
+    }
+  }
+  return out;
 }
 
 // Reads kChainSetup's strings out of a chain file

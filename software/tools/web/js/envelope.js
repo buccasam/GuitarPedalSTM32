@@ -4,10 +4,12 @@
 // Level data comes from live listening (a point per ms, from the render tool's trace) or from the pedal's
 // `@env` watch line (the loudest level per 50 ms). Both use the firmware's own detector (lib/mod/Envelope).
 
-// Env 1 in yellows, env 2 in reds: trigger line, envelope outline, envelope fill
+// Env 1 in yellows, env 2 in reds, env 3 greens, env 4 magentas: trigger line, envelope outline, envelope fill
 export const ENV_COLORS = [
   { line: '#f0d24a', fill: 'rgba(240, 210, 74, 0.16)', name: 'env1' },
   { line: '#ff5a5a', fill: 'rgba(255, 90, 90, 0.16)', name: 'env2' },
+  { line: '#5ad17a', fill: 'rgba(90, 209, 122, 0.16)', name: 'env3' },
+  { line: '#d77cff', fill: 'rgba(215, 124, 255, 0.16)', name: 'env4' },
 ];
 const DB_MIN = -80, DB_MAX = 0;
 
@@ -91,7 +93,7 @@ export class EnvScope {
     const y = e.clientY - b.top;
     let best = -1, dist = 7;
     this.layers().forEach((l, i) => {
-      if (!l.active || !this.shown[i]) return;
+      if (!l.active || this.shown[i] === false) return;
       const d = Math.abs(this.y(l.level, b.height) - y);
       if (d < dist) { dist = d; best = i; }
     });
@@ -145,7 +147,7 @@ export class EnvScope {
     if (visible.length) {
       const ey = (v) => this.y(DB_MIN + v * (DB_MAX - DB_MIN), h);
       ENV_COLORS.forEach((c, e) => {
-        if (!this.shown[e]) return;
+        if (this.shown[e] === false || visible[0].env[e] === undefined) return;  // Hidden, or the chain has fewer
         g.beginPath();
         g.moveTo(x(visible[0].t), ey(0));
         for (const p of visible) g.lineTo(x(p.t), ey(p.env[e]));
@@ -170,7 +172,7 @@ export class EnvScope {
 
     // Layers: trigger level (solid, drag it) and re-arm level (dashed)
     this.layers().forEach((l, i) => {
-      if (!l.active || !this.shown[i]) return;
+      if (!l.active || this.shown[i] === false) return;
       g.strokeStyle = ENV_COLORS[i].line;
       g.fillStyle = ENV_COLORS[i].line;
       g.lineWidth = this.dragging === i ? 2.5 : 1.5;

@@ -7,8 +7,6 @@
 
 #include <cstddef>
 
-#include "lib/mod/Detector.h"
-#include "lib/mod/Envelope.h"
 #include "lib/mod/ModMatrix.h"
 #include "lib/params/ParamRegistry.h"
 #include "lib/tempo/TempoClock.h"
@@ -32,7 +30,11 @@ void Process(const float *in, float *out, size_t frames);
 ParamRegistry &Params();
 ModMatrix     &Matrix();
 TempoClock    &Tempo();
-Detector      &Detect();       // The input level, shared by the envelopes: for the watch line and the web app
-Envelope      &Env(int index);  // Envelope 0 (env1) or 1 (env2)
+int            LfoCount();       // The chain's LFOs (lfoA...) and input envelopes (env1...): app/Chain.h
+int            EnvelopeCount();
+float          LevelDb();        // The input's loudest RMS since the last call, for meters (-120: no envelopes)
+float          EnvValue(int index);  // Envelope 0 (env1) to EnvelopeCount() - 1: its output, 0..1
+int            EnvStage(int index);  // ... and its stage: 0 idle, 1 attack, 2 hold, 3 release
+bool           HasSource(ModSource s);  // False for an LFO or envelope this chain doesn't have
 
 }  // namespace Engine

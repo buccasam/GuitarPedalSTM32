@@ -148,7 +148,7 @@ def set_chain_setup(name, lines, preset):
 # ---- Envelope files (app/envelopes/<name>.cpp: the input envelopes' calibration and shape) ----
 
 ENV_MARK = '// envelope: '  # First line of an envelope file
-ENV_LINE_RE = re.compile(r'^set (detect|env1|env2)\.[a-z]+ [A-Za-z0-9./\-]+$')
+ENV_LINE_RE = re.compile(r'^set (detect|env[1-4])\.[a-z]+ [A-Za-z0-9./\-]+$')
 
 
 def envelope_names():
@@ -174,13 +174,18 @@ def write_envelope(name, lines, overwrite):
     lines = [l.strip() for l in lines if l.strip()]
     bad = [l for l in lines if not ENV_LINE_RE.match(l)]
     if bad:
-        raise ValueError('an envelope file only holds "set detect.* / env1.* / env2.*" lines: %s' % bad[0])
+        raise ValueError('an envelope file only holds "set detect.* / env1.* ... env4.*" lines: %s' % bad[0])
     if os.path.exists(path):
         with open(path, encoding='utf-8') as f:
             if not f.readline().startswith(ENV_MARK):
                 raise ValueError("'%s' isn't an envelope file" % name)
         if not overwrite:
             raise ValueError("'%s' exists" % name)
+        # Chains share envelope files and have from 0 to 4 envelopes: keep the settings of envelopes the saving
+        # chain doesn't have (a chain with env1 only doesn't wipe env2 for the others)
+        module = lambda l: l.split()[1].split('.')[0]
+        saved = {module(l) for l in lines}
+        lines += [l for l in read_envelope(name)['lines'] if ENV_LINE_RE.match(l) and module(l) not in saved]
     source = '\n'.join([
         ENV_MARK + name,
         "// The input envelopes' calibration and shape, made with the web app's Envelope tab (software/tools/web).",

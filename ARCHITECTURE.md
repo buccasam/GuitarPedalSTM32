@@ -151,8 +151,8 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
 | `fs1` | `led.2` | 1.0 | `abs` |
 | `beat` | `led.1` | 1.0 | `abs` |
 
-- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoD` (**4 LFOs**, step 7), `env1`,
-  `env2` (the input envelopes, below), later `beat` (a short pulse on each beat of `TempoClock`). Each produces 0..1 (toggles: 0
+- **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoH` (as many as the chain
+  has: 4 unless it says, up to 8), `env1`..`env4` (the input envelopes, below: 2 unless it says, up to 4), later `beat` (a short pulse on each beat of `TempoClock`). Each produces 0..1 (toggles: 0
   left, 0.5 middle, 1 right; LFOs -1..1).
 - **`exp` is calibrated per preset.** The raw ADC reading is mapped through the preset's heel/toe range
   (`exprange 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
@@ -215,7 +215,8 @@ copy of the table and swapped in with one index write, so the audio side never r
 
 - **TapTempo**: taps in, BPM out (today's moving-average-of-4 logic, from `main.cpp`). It knows nothing about footswitches.
 - **TempoClock**: owns the BPM and a running beat phase. Anything tempo-synced reads from it.
-- **Lfo** (`lib/mod/Lfo`): four of them in every chain, `lfoA`..`lfoD`, each a module with parameters `rate`
+- **Lfo** (`lib/mod/Lfo`): as many as the chain asks for (`CHAIN_LFOS`, 4 by default, up to 8), `lfoA`...,
+  made in the chain's own file (`app/Modulation.h`) so unused ones aren't built. Each is a module with parameters `rate`
   (0.02..20 Hz), `sync` (off, or one cycle per 4/1 .. 1/16 at the tap tempo, triplets too) and `shape` (sine,
   triangle, square, saw-up, saw-down, random). A synced LFO counts beats from `TempoClock`, so it stays locked
   when you re-tap. Because the LFOs' settings are ordinary parameters, anything can modulate them, another LFO
@@ -223,8 +224,9 @@ copy of the table and swapped in with one index write, so the audio side never r
 
 ## Input envelopes
 
-Two envelopes, `env1` and `env2` (`lib/mod/Envelope`), are mod sources driven by what you play. They share one
-level detector, `detect` (`lib/mod/Detector`). Every chain has all three, registered after the LFOs. Each block,
+Input envelopes, `env1`, `env2`... (`lib/mod/Envelope`), are mod sources driven by what you play: two unless the
+chain says (`CHAIN_ENVELOPES`, up to 4). They share one level detector, `detect` (`lib/mod/Detector`), registered
+after the LFOs; a chain with no envelopes has no detector (or envelope code) at all. Each block,
 the engine gives the detector the input before the chain runs; each envelope then reads the detector's
 per-sample levels.
 
@@ -268,9 +270,12 @@ per-sample levels.
   top bar's Envelope picker loads these files and the Envelope tab saves them; the chain editor picks one per
   chain.
 - **Watch.** With `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <env1> <stage1> <env2>
-  <stage2>` (stages: 0 idle, 1 attack, 2 hold, 3 release).
-- **Live render.** The render tool's live status line adds `env1= stage1= env2= stage2=` and
-  `trace=<frames per point>:<levels>:<env1 values>:<env2 values>`, a point per millisecond, for the Envelope tab.
+  <stage2> ...`, a pair per envelope (stages: 0 idle, 1 attack, 2 hold, 3 release).
+- **Live render.** The render tool's live status line is `lfo lfoA=... lfoB=...` (the chain's LFOs), the swept
+  parameters, `env1= stage1= ...` and `trace=<frames per point>:<levels>:<env1 values>:...`, a point per
+  millisecond, for the Envelope tab.
+- **Shared files.** An envelope file holds settings for up to four envelopes; saving it from a chain with fewer
+  keeps the others' lines, so chains sharing a file don't lose them.
 - **History.** An earlier version had up to three trigger "layers" per envelope, with higher ones overriding
   lower ones. They were removed to keep it simple; two independent envelopes replaced them.
 
@@ -458,7 +463,11 @@ files, run `make`/`make flash`, and run the render tool.
   The module list comes from the effects' headers, so a new effect shows up without changing the page.
   Each module shows its worst-case CPU share and the inspector the chain's total against a budget (50% by
   default), from `tools/bench/cpu.json`: estimated on the PC (`tools/bench/bench.py`) or measured on the pedal
-  (`bench fx`, the **Measure on pedal** button). The pedal's numbers win where both exist.
+  (`bench fx`, the **Measure on pedal** button). The pedal's numbers win where both exist. **For** picks the
+  hardware: v3.x (STM32H7B0, 280 MHz), v4.0 (GD32H7, 600 MHz, same cycles assumed) or this laptop; the pitch
+  detector the chain declares counts too. The toolbar sets the chain's LFOs, envelopes and pitch preset
+  (`#define CHAIN_LFOS / CHAIN_ENVELOPES / CHAIN_PITCH` at the top of the file, `app/Chain.h`); `list` reports
+  them (`lfos 2`, `envelopes 1`, `pitch ...`) and the page shows only the chain's own.
 - **Listen** (header): hear the Play tab's chain and settings live on the computer. The helper keeps the render
   tool running (`--live`); the page fetches ~43 ms of audio at a time, about 0.25 s ahead, and every change made
   in the page goes along with the next request, so it's heard within ~0.3 s. LFO meters and swept parameters
@@ -553,7 +562,7 @@ Each step leaves the pedal working.
 | Question | Decision |
 |---|---|
 | LEDs: fixed meaning or matrix destinations? | **Destinations** (`led.1`, `led.2`), set by each preset |
-| How many LFOs and routes? | **4 LFOs, 16 routes** to start |
+| How many LFOs and routes? | **4 LFOs** by default (each chain picks 0-8; envelopes 0-4), **16 routes** |
 | Two sweeps on one parameter? | **Refused**: at most one `offset`/`range` route per parameter (they'd add up to nonsense). Knob `abs` routes can still set its base |
 | Input envelopes? | **Two** (`env1`, `env2`), each with its own trigger and re-arm, sharing **one detector** and window. Multi-level layers were tried and dropped |
 | Level detector? | **RMS over a Hilbert pair**: accurate at short windows, where plain RMS ripples |

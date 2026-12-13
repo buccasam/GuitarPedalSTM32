@@ -293,17 +293,18 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             pos = (pos + 1) % in.size();
         }
         wet = dry;
-        // Every 4 blocks (1 ms at 48 kHz) the loudest RMS and both envelopes, for the web app's trace
-        std::string lvl, envTrace[2];
+        // Every 4 blocks (1 ms at 48 kHz) the loudest RMS and each envelope, for the web app's trace
+        const int envs = Engine::EnvelopeCount();
+        std::string lvl, envTrace[kMaxEnvelopes];
         char num[24];
         for (size_t at = 0, block = 0; at < frames; at += kBlock, block++) {
             Engine::ControlUpdate((uint32_t) ((played + at) * 1000 / (uint64_t) audio.sampleRate), nullptr);
             Engine::Process(&wet[at], &wet[at], std::min(kBlock, frames - at));
             if (block % 4 == 3 || at + kBlock >= frames) {
-                snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) Engine::Detect().PeakLevelDb());
+                snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) Engine::LevelDb());
                 lvl += num;
-                for (int e = 0; e < 2; e++) {
-                    snprintf(num, sizeof(num), "%s%.3f", envTrace[e].empty() ? "" : ",", (double) Engine::Env(e).Value());
+                for (int e = 0; e < envs; e++) {
+                    snprintf(num, sizeof(num), "%s%.3f", envTrace[e].empty() ? "" : ",", (double) Engine::EnvValue(e));
                     envTrace[e] += num;
                 }
             }
@@ -311,11 +312,15 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
         played += frames;
         fwrite(dry.data(), sizeof(float), frames, stdout);
         fwrite(wet.data(), sizeof(float), frames, stdout);
-        // Then one text line: the LFOs, and where each swept parameter is now (like the pedal's @eff)
+        // Then one text line: the chain's LFOs (lfoA=0.5 ...), where each swept parameter is now (like the pedal's
+        // @eff), each envelope and its stage, and the level and envelope trace
         ModMatrix &m = Engine::Matrix();
         ParamRegistry &reg = Engine::Params();
-        printf("lfo %.3f %.3f %.3f %.3f", m.SourceValue(ModSource::LfoA), m.SourceValue(ModSource::LfoB),
-               m.SourceValue(ModSource::LfoC), m.SourceValue(ModSource::LfoD));
+        printf("lfo");
+        for (int l = 0; l < Engine::LfoCount(); l++) {
+            ModSource s = (ModSource) ((int) ModSource::LfoA + l);
+            printf(" %s=%.3f", ModMatrix::SourceName(s), (double) m.SourceValue(s));
+        }
         for (size_t r = 0; r < m.RouteCount(); r++) {
             const Route &route = m.GetRoute(r);
             if (route.dest < 0 || (route.mode != RouteMode::Offset && route.mode != RouteMode::Range)) continue;
@@ -323,8 +328,10 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             reg.FullId(route.dest, id, sizeof(id));
             printf(" %s=%g", id, (double) reg.Effective(route.dest));
         }
-        for (int e = 0; e < 2; e++) printf(" env%d=%.3f stage%d=%d", e + 1, (double) Engine::Env(e).Value(), e + 1, Engine::Env(e).Stage());
-        printf(" trace=%zu:%s:%s:%s\n", (size_t) (4 * kBlock), lvl.c_str(), envTrace[0].c_str(), envTrace[1].c_str());
+        for (int e = 0; e < envs; e++) printf(" env%d=%.3f stage%d=%d", e + 1, (double) Engine::EnvValue(e), e + 1, Engine::EnvStage(e));
+        printf(" trace=%zu:%s", (size_t) (4 * kBlock), lvl.c_str());
+        for (int e = 0; e < envs; e++) printf(":%s", envTrace[e].c_str());
+        printf("\n");
         fflush(stdout);
     }
     return 0;

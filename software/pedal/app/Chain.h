@@ -12,6 +12,7 @@
 #include <cstddef>
 
 #include "app/Envelopes.h"
+#include "app/Modulation.h"
 #include "lib/Module.h"
 
 extern const char *const kChainName;
@@ -20,11 +21,35 @@ extern const char *const kChainName;
 // Every chain names one, after kChainName:
 //     CHAIN_ENVELOPE(default);
 // Its lines run at start-up after the common setup and before kChainSetup.
+//
+// Before including this file, a chain can also set how many LFOs and input envelopes it has (4 and 2 unless it
+// says; up to kMaxLfos = 8 and kMaxEnvelopes = 4, lib/mod/ModMatrix.h) and the pitch detector settings it is
+// meant to run with (PitchConfig words, tools/pitch/presets.json; none unless it says). Only those LFOs and
+// envelopes are built (app/Modulation.h): with 0 envelopes there is no level detector or envelope code at all.
+//     #define CHAIN_LFOS 2
+//     #define CHAIN_ENVELOPES 1
+//     #define CHAIN_PITCH "mode=mono algo=peak low=40 high=88"
+// The pitch settings are only declared for now: `list` reports them and the web app uses them (the chain
+// editor's CPU budget, the Pitch tab); the pedal doesn't run the detector yet.
+#ifndef CHAIN_LFOS
+#define CHAIN_LFOS 4
+#endif
+#ifndef CHAIN_ENVELOPES
+#define CHAIN_ENVELOPES 2
+#endif
+#ifndef CHAIN_PITCH
+#define CHAIN_PITCH ""
+#endif
 extern const char *const kChainEnvelopeName;
 extern const char *const *const kChainEnvelope;
-#define CHAIN_ENVELOPE(name)                         \
-    ENVELOPE_DECLARE(name);                          \
-    const char *const kChainEnvelopeName = #name; \
+extern const char *const kChainPitch;
+ChainModulation &Chain_Modulation();  // The chain's LFOs and envelopes
+#define CHAIN_ENVELOPE(name)                                                         \
+    ENVELOPE_DECLARE(name);                                                          \
+    static ChainModulationOf<CHAIN_LFOS, CHAIN_ENVELOPES> chainModulation_;          \
+    ChainModulation &Chain_Modulation() { return chainModulation_; }                 \
+    const char *const kChainPitch = CHAIN_PITCH;                                     \
+    const char *const kChainEnvelopeName = #name;                                    \
     const char *const *const kChainEnvelope = kEnvelope_##name
 
 // Setup commands run at start-up (app/Commands.h), ending with nullptr: starting values that differ from

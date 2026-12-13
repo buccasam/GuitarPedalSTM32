@@ -136,6 +136,9 @@
       <button id="chain-new">New</button>
       <label>Name <input id="chain-name" size="14" spellcheck="false"></label>
       <label title="The envelope file (calibration and shape) the chain starts with: app/envelopes/&lt;name&gt;.cpp, made in the Envelope tab">Envelope <select id="chain-envelope"></select></label>
+      <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
+      <label title="How many input envelopes the chain has (env1, env2...): up to 4. They share one level detector">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
+      <label title="The pitch detector the chain runs with: a preset from the Pitch tab. Its CPU counts in the budget. Declared in the chain file only for now: the pedal doesn't run it yet">Pitch <select id="chain-pitch"></select></label>
       <button id="chain-code">Show code</button>
       <button id="chain-save">Save</button>
       <button id="chain-build">Build</button>
@@ -165,8 +168,7 @@
           <span id="env-readout" class="env-readout"></span>
           <span>
             <label title="Seconds shown">Span <select id="env-span"><option value="2000">2 s</option><option value="4000" selected>4 s</option><option value="10000">10 s</option></select></label>
-            <label class="env-show env1" title="Show envelope 1 on the graph"><input id="env-show-1" type="checkbox" checked> Env 1</label>
-            <label class="env-show env2" title="Show envelope 2 on the graph"><input id="env-show-2" type="checkbox" checked> Env 2</label>
+            <span id="env-shows"></span>
             <label><input id="env-freeze" type="checkbox"> Freeze</label>
           </span>
         </div>

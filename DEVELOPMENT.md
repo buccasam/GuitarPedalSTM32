@@ -195,6 +195,10 @@ can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
   `software/tools/bench/cpu.json`, which the chain editor reads. These are estimates (±10-20%); the chain editor's
   **Measure on pedal** button runs `bench fx` on the connected pedal and stores the real numbers next to them
   (`bench.py --show` lists both). The budget is 50% by default (an effect plus the pitch detector must fit).
+- **The hardware the budget is for** (chain editor, **For**): v3.x (STM32H7B0, 280 MHz, the pedal as built),
+  v4.0 (GD32H7, 600 MHz: the same Cortex-M7 core, so taken to need the same cycles; estimates until there is a
+  board) or this laptop (the virtual pedal, one core). Each has its own budget. The pitch detector's share is
+  from its operation count (~1.75 cycles each), worked out with a short render of its settings.
 
 ### Memory
 
@@ -311,6 +315,13 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   commands, then Save / Build / Build + flash. The side panel shows the selected module: what it does and its
   parameters (once the chain is saved and picked in the top bar); click a parameter to add a `set` line for it to
   the setup commands. It writes `software/pedal/app/chains/<name>.cpp`.
+  - **LFOs / Envelopes** (toolbar): how many the chain has, up to 8 and 4 (4 and 2 by default). Only those are
+    built into the firmware: unused ones take no flash, RAM or CPU (no envelopes: no level detector either,
+    10 KB of RAM). A setup line using one the chain doesn't have is flagged.
+  - **Pitch** (toolbar): the pitch detector preset the chain runs with (Pitch tab presets), or Off. Its CPU counts
+    in the budget, and the Pitch tab offers it as "Chain <name>". The pedal doesn't run the detector yet: the
+    chain file only declares the settings.
+  - **CPU** (side panel): each module's worst case and the total, for the hardware picked under **For**.
 - **🎧 Listen** (top right): plays the input chosen in the Samples tab on a loop through the Play tab's chain and
   settings, on this computer, and keeps up with every change you make (about 0.3 s behind). Before/After
   switches instantly. This is the pedal's code running on the PC, not audio from the pedal.

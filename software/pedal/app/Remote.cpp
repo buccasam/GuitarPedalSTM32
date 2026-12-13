@@ -31,7 +31,7 @@ void SendWatch()
 {
     ModMatrix &m = Engine::Matrix();
     ParamRegistry &reg = Engine::Params();
-    char line[192], v[16];
+    char line[320], v[16];
     size_t len = (size_t) snprintf(line, sizeof(line), "@src");
     for (int s = 0; s < (int) ModSource::Count; s++) {
         Fmt(m.SourceValue((ModSource) s), v);
@@ -39,11 +39,16 @@ void SendWatch()
     }
     // The input: the loudest RMS since the last line (so short picks aren't missed), then each envelope's output
     // and stage
-    char db[16], e1[16], e2[16];
-    Fmt(Engine::Detect().PeakLevelDb(), db);
-    Fmt(Engine::Env(0).Value(), e1);
-    Fmt(Engine::Env(1).Value(), e2);
-    Console_Printf("@env %s %s %d %s %d\n", db, e1, Engine::Env(0).Stage(), e2, Engine::Env(1).Stage());
+    if (Engine::EnvelopeCount()) {
+        char env[96], e[16];
+        Fmt(Engine::LevelDb(), e);
+        size_t elen = (size_t) snprintf(env, sizeof(env), "@env %s", e);
+        for (int i = 0; i < Engine::EnvelopeCount(); i++) {
+            Fmt(Engine::EnvValue(i), e);
+            elen += (size_t) snprintf(env + elen, sizeof(env) - elen, " %s %d", e, Engine::EnvStage(i));
+        }
+        Console_Printf("%s\n", env);
+    }
     Console_Printf("%s\n@led %d %d\n", line, reg.Effective(reg.Find("led.1")) > 0.5f ? 1 : 0,
                    reg.Effective(reg.Find("led.2")) > 0.5f ? 1 : 0);
     // Parameters an LFO or a range sweeps: where they are now
