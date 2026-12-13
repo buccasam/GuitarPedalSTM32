@@ -26,6 +26,7 @@
 //   hw tog1|tog2 <0|1|2>                      a toggle left / middle / right
 //   hw gain <dB>, hw volume <0..2>            input gain, output volume (PC only)
 //   hw bypass <1|0>                           hear the input instead (before/after; PC only)
+//   pitch on <name=value ...>, pitch off      live pitch detection on the input, "@pitch" lines (LivePitch.h)
 // "quit" or the end of stdin stops it.
 //
 // At start-up each knob and toggle is put where its route's parameter already is, so nothing jumps when the
@@ -46,6 +47,7 @@
 
 #include "Audio.h"
 #include "Hardware.h"
+#include "LivePitch.h"
 #include "app/App.h"
 #include "app/Engine.h"
 
@@ -193,6 +195,7 @@ int main(int argc, char **argv)
         Sleep1ms();
     }
     Audio_Close();
+    LivePitch_Stop();
     Console_Flush();
     return 0;
 }

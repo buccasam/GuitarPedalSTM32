@@ -199,9 +199,13 @@
     <div class="col pitch-set-col">
       <div class="panel">
         <div class="panel-head"><h2>Pitch detection</h2></div>
-        <p class="hint">Finds the notes in the Render tab's input: <b id="pitch-input"></b>. Not wired to any
+        <p class="hint file-only">Finds the notes in the Render tab's input: <b id="pitch-input"></b>. Not wired to any
           effect yet: this is for choosing the detector and its settings.</p>
+        <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
+          interface's input (start it with 🎸 Virtual pedal, top right). Not wired to any effect yet.</p>
         <div class="pitch-grid" id="pitch-settings">
+          <label title="File: the Render tab's input, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
+          <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live">Live</button></div>
           <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
           <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
 
@@ -237,8 +241,8 @@
           <input id="pitch-hop" type="number" min="1" max="100" step="1" value="10">
           <label title="A note shows once it's been found this many readings in a row, and goes once it's been missing as many: stops flicker, adds delay">Steady readings</label>
           <input id="pitch-steady" type="number" min="1" max="20" step="1" value="2">
-          <label title="Find the notes in the input, or in what the chain (top bar) makes of it: try the rectifier's octaves">Listen to</label>
-          <select id="pitch-of"><option value="in">The input</option><option value="out">The chain's output</option></select>
+          <label class="file-only" title="Find the notes in the input, or in what the chain (top bar) makes of it: try the rectifier's octaves">Listen to</label>
+          <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
         </div>
         <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
         <p class="hint" id="pitch-stats"></p>
@@ -247,9 +251,9 @@
     <div class="col pitch-view-col">
       <div class="panel pitch-now">
         <div class="transport">
-          <button id="pitch-play" disabled>▶ Play</button>
-          <label><input id="pitch-loop" type="checkbox" checked> loop</label>
-          <label>Volume <input id="pitch-volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+          <button id="pitch-play" class="file-only" disabled>▶ Play</button>
+          <label class="file-only"><input id="pitch-loop" type="checkbox" checked> loop</label>
+          <label class="file-only">Volume <input id="pitch-volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
           <span class="seg" id="pitch-instrument"><button data-v="guitar" class="on">Guitar</button><button data-v="bass5">5-string bass</button></span>
         </div>
         <div class="pitch-readout"><span id="pitch-chord">–</span><span id="pitch-notes" class="hint"></span></div>
@@ -257,7 +261,7 @@
         <canvas id="pitch-frets"></canvas>
       </div>
       <div class="panel pitch-roll-panel">
-        <div class="panel-head"><h2>Notes over time</h2><span class="hint">Click to jump there. Faint blue: each reading; teal: the notes shown (amber: the lead note)</span></div>
+        <div class="panel-head"><h2>Notes over time</h2><span class="hint"><span class="file-only">Click to jump there.</span><span class="live-only">The last 10 seconds.</span> Faint blue: each reading; teal: the notes shown (amber: the lead note)</span></div>
         <canvas id="pitch-roll"></canvas>
       </div>
     </div>

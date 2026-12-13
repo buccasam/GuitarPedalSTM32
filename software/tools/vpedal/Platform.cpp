@@ -11,6 +11,7 @@
 #include <thread>
 
 #include "Hardware.h"
+#include "LivePitch.h"
 #include "platform/Console.h"
 #include "platform/Controls.h"
 #include "platform/Footswitch.h"
@@ -112,6 +113,7 @@ void ReadStdin()
             if (!Hardware_Line(buf)) fprintf(stderr, "vpedal: bad hardware line '%s'\n", buf);
             continue;
         }
+        if (LivePitch_Line(buf)) continue;  // "pitch on ..." / "pitch off": the Pitch tab, no reply
         std::lock_guard<std::mutex> g(consoleLock);
         lines.emplace_back(buf);
     }

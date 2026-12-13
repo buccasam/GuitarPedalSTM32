@@ -277,7 +277,9 @@ per-sample levels.
 ## Pitch detection
 
 `lib/pitch/PitchDetector` finds the notes being played, for effects to follow later. Nothing uses it on the
-pedal yet: it runs in the render tool (`--pitch`) and the web app's Pitch tab shows what it finds. It takes one
+pedal yet: it runs in the render tool (`--pitch`) and in the virtual pedal (`tools/vpedal/LivePitch`: `pitch on
+<settings>` / `pitch off` on stdin, a `@pitch` line per frame back, on its own thread so the audio never waits),
+and the web app's Pitch tab shows what it finds, from a file or live. It takes one
 input sample at a time and reports a frame every hop (10 ms by default): up to six notes, each a MIDI number and a
 strength, the lead note, and the level. `Raw()` is what this frame found; `Held()` is that, steadied (a note shows
 after `steady` frames in a row and goes after as many missed).

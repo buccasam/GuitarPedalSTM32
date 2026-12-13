@@ -303,14 +303,18 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     settings in place now; **Save** / **Save as…** here write the current ones. Each chain starts with the file it names (the chain editor's **Envelope**
     picker), so a saved change reaches the pedal at that chain's next Build + flash. Presets keep only the routes
     from the envelopes (what they move), and skip any envelope settings an older preset has.
-- **Pitch** tab: try the pitch detector on the Render tab's input. It isn't wired to any effect yet.
+- **Pitch** tab: try the pitch detector. It isn't wired to any effect yet.
+  - **Source:** **File** runs it through the render tool on the Render tab's input (no guitar needed).
+    **Live** follows what you play: start 🎸 Virtual pedal (top right), then press **● Listen**. The virtual pedal
+    runs the detector on its interface input and sends a reading every hop; changing a setting restarts it with
+    the new one. The roll then shows the last 10 seconds.
   - **Settings** (left): one note (YIN or autocorrelation) or chords (harmonic summation), the analysis sample rate,
     the lowest and highest note expected (presets for bass and guitar), the threshold, which note leads (lowest or
     strongest), the gate, how often it updates and how many steady readings a note needs. Remembered in the
     browser. **Detect** runs it through the render tool; the line under it says what it costs.
   - **Display:** a keyboard and a fretboard (guitar or 5-string bass) light up the notes at the play position,
-    the lead note in amber, with the chord name above. Underneath, every reading over time; click it to jump
-    there. Play / loop plays the input in step with it.
+    the lead note in amber, with the chord name above. Underneath, every reading over time; in File mode, click
+    it to jump there, and Play / loop plays the input in step with it.
   - **Chord names** come from [tonal](https://github.com/tonaljs/tonal) (MIT), vendored as
     `software/tools/web/vendor/tonal/tonal.min.js` (v6.19.1). The detector only reports notes and strengths; the
     page names the chord, dropping the one or two weakest notes if tonal can't name them all.

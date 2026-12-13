@@ -247,6 +247,7 @@ $('connect').addEventListener('click', async () => {
 
 link.addEventListener('close', async () => {
   if (restartingVirtual) return;  // Switching chains: it comes straight back
+  pitchLiveStop(false);
   setOnline(false);
   log('pedal disconnected: working offline', 'info');
   hwTouched.clear();
@@ -256,7 +257,7 @@ link.addEventListener('close', async () => {
 // Unsolicited lines from the pedal: "@src ...", "@led a b", "@set id v", "@tempo 120 BPM", "@fs1 1"
 link.addEventListener('event', (e) => {
   const line = e.detail;
-  log('@' + line, 'ev');
+  if (!line.startsWith('pitch')) log('@' + line, 'ev');  // Pitch lines come 100 a second
   const w = line.split(' ');
   switch (w[0]) {
     case 'src':
@@ -301,6 +302,12 @@ link.addEventListener('event', (e) => {
       inputDb = +w[1];
       showLfos();
       envFeed('the pedal, a point per 50 ms');
+      break;
+    case 'pitchinfo':  // Virtual pedal, live pitch: "@pitchinfo <rate> <window s> <hop s> <delay s> <ops/s>"
+      pitchLiveInfo(w);
+      break;
+    case 'pitch':  // "@pitch <s> <dB> <held main> <n> <midi> <strength>... <n> <midi> <strength>..."
+      pitchLiveFrame(w);
       break;
     case 'tempo':
       state.bpm = +w[1];
@@ -1788,6 +1795,10 @@ window.addEventListener('resize', redrawPlots);
 // ---- Pitch: runs the pitch detector (pedal/lib/pitch) in the render tool, and shows what it found ----
 
 const pitchPlayer = new ABPlayer();
+// Live: the virtual pedal runs the detector on its interface's input and sends a "@pitch" line a reading
+// (tools/vpedal/LivePitch). frames are the render tool's: [s, dB, held main, raw notes, held notes]
+const PITCH_LIVE_SECONDS = 10;
+const pitchLive = { on: false, frames: [], info: null, cfg: null, rollAt: 0 };
 let pitchResult = null;  // {data (the detector's frames), mode, low, high, roll}
 let pitchDirty = true;   // Redraw the keyboard and fretboard at the next frame
 const PITCH_KEY = 'pedal.pitch';
@@ -1809,19 +1820,28 @@ $('pitch-high').value = 88;
   for (const [k, id] of Object.entries(PITCH_FIELDS)) if (saved[k] != null) $(id).value = saved[k];
   if (saved.mode) setSeg('pitch-mode', saved.mode);
   if (saved.instrument) setSeg('pitch-instrument', saved.instrument);
+  if (saved.source) setSeg('pitch-source', saved.source);
 }
 
+let pitchRestartTimer = null;
 function pitchSettingsChanged() {
-  const saved = { mode: segValue('pitch-mode'), instrument: segValue('pitch-instrument') };
+  const saved = { mode: segValue('pitch-mode'), instrument: segValue('pitch-instrument'), source: segValue('pitch-source') };
   for (const [k, id] of Object.entries(PITCH_FIELDS)) saved[k] = $(id).value;
   localStorage.setItem(PITCH_KEY, JSON.stringify(saved));
   $('pitch-settings').classList.toggle('poly', saved.mode === 'poly');
   $('pitch-thresh-v').textContent = (+saved.thresh).toFixed(2);
   $('pitch-polythresh-v').textContent = (+saved.polythresh).toFixed(2);
+  $('tab-pitch').classList.toggle('live', saved.source === 'live');
+  if (saved.source !== 'live' && pitchLive.on) pitchLiveStop();
+  if (pitchLive.on) {  // Listening live: the virtual pedal restarts the detector with the new settings
+    clearTimeout(pitchRestartTimer);
+    pitchRestartTimer = setTimeout(() => { if (pitchLive.on) pitchLiveStart(); }, 300);
+  }
+  updatePitchButton();
   pitchDirty = true;
 }
 for (const id of Object.values(PITCH_FIELDS)) $(id).addEventListener('input', pitchSettingsChanged);
-for (const id of ['pitch-mode', 'pitch-instrument']) {
+for (const id of ['pitch-mode', 'pitch-instrument', 'pitch-source']) {
   $(id).addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -1851,11 +1871,94 @@ function pitchConfig() {
   };
 }
 
+function updatePitchButton() {
+  const live = segValue('pitch-source') === 'live';
+  $('pitch-go').textContent = !live ? 'Detect' : pitchLive.on ? '■ Stop' : '● Listen';
+  if (live && !pitchLive.on) {
+    $('pitch-msg').classList.remove('err');
+    $('pitch-msg').textContent = link.virtual ? 'plays through the virtual pedal' : 'start 🎸 Virtual pedal first (top right)';
+  } else if (!live && /virtual pedal|listening/.test($('pitch-msg').textContent)) {
+    $('pitch-msg').textContent = '';
+  }
+}
+
+function pitchStatsText(info) {
+  const mops = info.ops / 1e6;
+  return `Analysed at ${(info.rate / 1000).toFixed(1)} kHz: ${(info.window * 1000).toFixed(0)} ms ` +
+    `window, a reading every ${(info.hop * 1000).toFixed(0)} ms, each describing about ${(info.delay * 1000).toFixed(0)} ms ` +
+    `back (plus the steady readings). Work: about ${mops < 10 ? mops.toFixed(1) : mops.toFixed(0)} million ` +
+    `multiply-adds a second; the pedal's processor runs 280 million cycles a second, for everything.`;
+}
+
+function pitchLiveStart() {
+  const msg = $('pitch-msg');
+  if (!link.virtual) {
+    msg.textContent = 'start 🎸 Virtual pedal first (top right): it listens to the audio interface';
+    msg.classList.add('err');
+    return;
+  }
+  pitchPlayer.stop();
+  pitchResult = null;
+  pitchLive.cfg = pitchConfig();
+  pitchLive.frames = [];
+  pitchLive.on = true;
+  link.post([`pitch on ${pitchLive.cfg.text}`]);
+  msg.classList.remove('err');
+  msg.textContent = 'listening…';
+  updatePitchButton();
+  pitchDirty = true;
+}
+
+function pitchLiveStop(send = true) {
+  if (pitchLive.on && send && link.virtual) link.post(['pitch off']);
+  pitchLive.on = false;
+  updatePitchButton();
+}
+
+function pitchLiveInfo(w) {
+  if (!pitchLive.on) return;
+  pitchLive.info = { rate: +w[1], window: +w[2], hop: +w[3], delay: +w[4], ops: +w[5] };
+  pitchLive.frames = [];
+  $('pitch-stats').textContent = pitchStatsText(pitchLive.info);
+}
+
+function pitchLiveFrame(w) {
+  if (!pitchLive.on) return;
+  let i = 4;
+  const notes = () => {
+    const n = +w[i++], out = [];
+    for (let k = 0; k < n; k++, i += 2) out.push([+w[i], +w[i + 1]]);
+    return out;
+  };
+  const raw = notes(), held = notes();
+  const f = [+w[1], +w[2], +w[3], raw, held], fr = pitchLive.frames;
+  fr.push(f);
+  let drop = 0;
+  while (drop < fr.length && fr[drop][0] < f[0] - PITCH_LIVE_SECONDS) drop++;
+  if (drop) fr.splice(0, drop);
+  pitchDirty = true;
+}
+
+// Live: the latest reading, and the last 10 seconds on the roll (redrawn at most 20 times a second)
+function showPitchLive() {
+  const fr = pitchLive.frames, cfg = pitchLive.cfg;
+  const last = fr.length ? fr[fr.length - 1] : null;
+  showPitchFrame(last, cfg.mode, cfg.low, cfg.high);
+  const now = performance.now();
+  if (now - pitchLive.rollAt < 50) { pitchDirty = true; return; }
+  pitchLive.rollAt = now;
+  const t0 = last ? last[0] - PITCH_LIVE_SECONDS : 0;
+  const frames = fr.map(([t, ...rest]) => [t - t0, ...rest]);
+  const roll = renderRoll($('pitch-roll'), { frames, hop: pitchLive.info?.hop ?? 0.01, duration: PITCH_LIVE_SECONDS }, cfg.low, cfg.high);
+  drawRoll($('pitch-roll'), roll, null);
+}
+
 function showPitchTab() {
   let what;
   try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Render tab)'; }
   $('pitch-input').textContent = what;
   if (pitchResult) pitchResult.roll = renderRoll($('pitch-roll'), pitchResult.data, pitchResult.low, pitchResult.high);
+  updatePitchButton();
   pitchDirty = true;
 }
 
@@ -1881,11 +1984,7 @@ async function detectPitch() {
     data.duration = buffers.wet.duration;
     pitchResult = { data, mode: cfg.mode, low: cfg.low, high: cfg.high, roll: null };
     pitchResult.roll = renderRoll($('pitch-roll'), data, cfg.low, cfg.high);
-    const mops = data.ops / 1e6;
-    $('pitch-stats').textContent = `Analysed at ${(data.rate / 1000).toFixed(1)} kHz: ${(data.window * 1000).toFixed(0)} ms ` +
-      `window, a reading every ${(data.hop * 1000).toFixed(0)} ms, each describing about ${(data.delay * 1000).toFixed(0)} ms ` +
-      `back (plus the steady readings). Work: about ${mops < 10 ? mops.toFixed(1) : mops.toFixed(0)} million ` +
-      `multiply-adds a second; the pedal's processor runs 280 million cycles a second, for everything.`;
+    $('pitch-stats').textContent = pitchStatsText(data);
     $('pitch-play').disabled = false;
     msg.textContent = `${data.frames.length} readings, ${r.seconds} s`;
     pitchDirty = true;
@@ -1898,14 +1997,19 @@ async function detectPitch() {
 
 function showPitchAt(t) {
   const r = pitchResult;
-  const f = r ? frameAt(r.data.frames, t) : null;
+  showPitchFrame(r ? frameAt(r.data.frames, t) : null, r?.mode, r?.low ?? +$('pitch-low').value, r?.high ?? +$('pitch-high').value);
+  drawRoll($('pitch-roll'), r?.roll, r ? t : null);
+}
+
+// One reading on the keyboard, the fretboard and the readout. mode: 'mono' or 'poly'
+function showPitchFrame(f, mode, low, high) {
   const held = f ? f[4] : [], main = f ? f[2] : -1;
-  drawKeyboard($('pitch-keys'), r?.low ?? +$('pitch-low').value, r?.high ?? +$('pitch-high').value, held, main);
+  drawKeyboard($('pitch-keys'), low, high, held, main);
   drawFretboard($('pitch-frets'), INSTRUMENTS[segValue('pitch-instrument')], held, main);
   if (!held.length) {
     $('pitch-chord').textContent = '–';
     $('pitch-notes').textContent = f ? `${f[1].toFixed(0)} dBFS` : '';
-  } else if (r.mode === 'mono') {
+  } else if (mode === 'mono') {
     const [m, clarity] = held[0];
     const cents = Math.round((m - Math.round(m)) * 100);
     $('pitch-chord').textContent = noteName(m);
@@ -1915,11 +2019,14 @@ function showPitchAt(t) {
     $('pitch-chord').textContent = c.name;
     $('pitch-notes').textContent = c.detail;
   }
-  drawRoll($('pitch-roll'), r?.roll, r ? t : null);
 }
 
 function animatePitch() {
-  if ($('tab-pitch').classList.contains('active') && (pitchDirty || pitchPlayer.playing)) {
+  if (!$('tab-pitch').classList.contains('active')) {
+    // Not shown: nothing to draw
+  } else if (pitchLive.on) {
+    if (pitchDirty) { pitchDirty = false; showPitchLive(); }
+  } else if (pitchDirty || pitchPlayer.playing) {
     pitchDirty = false;
     showPitchAt(pitchPlayer.position);
   }
@@ -1927,7 +2034,11 @@ function animatePitch() {
 }
 requestAnimationFrame(animatePitch);
 
-$('pitch-go').addEventListener('click', detectPitch);
+$('pitch-go').addEventListener('click', () => {
+  if (segValue('pitch-source') !== 'live') detectPitch();
+  else if (pitchLive.on) pitchLiveStop();
+  else pitchLiveStart();
+});
 $('pitch-play').addEventListener('click', () => {
   if (pitchPlayer.playing) { pitchPlayer.stop(); return; }
   livePlayer.stop();
@@ -2075,6 +2186,8 @@ async function startVirtual(opts) {
   listenAB(player.which ?? 'wet');
   log(`virtual pedal: chain '${info.chain}', ${info.audio}`, 'info');
   await sync();
+  if (pitchLive.on) link.post([`pitch on ${pitchLive.cfg.text}`]);  // Back after a chain switch
+  updatePitchButton();
 }
 
 // The chain picker while the virtual pedal runs: the same interface and settings, another chain

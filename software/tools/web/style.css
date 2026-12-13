@@ -320,3 +320,4 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 #pitch-frets { height: 150px; }
 .pitch-roll-panel { flex: 1; min-height: 200px; display: flex; flex-direction: column; }
 #pitch-roll { flex: 1; min-height: 160px; cursor: pointer; }
+#tab-pitch.live .file-only, #tab-pitch:not(.live) .live-only { display: none; }

@@ -3,6 +3,7 @@
 
 #include "Audio.h"
 #include "Hardware.h"
+#include "LivePitch.h"
 #include "platform/AudioIO.h"
 
 namespace {
@@ -31,6 +32,7 @@ void Audio_Run(const float *in, int inChannels, int channel, float *out, int out
         for (size_t i = 0; i < n; i++) {
             dry[i] = in ? in[(at + i) * (size_t) inChannels + (size_t) channel] : 0.0f;
         }
+        LivePitch_Feed(dry, n);  // The Pitch tab's live detector, when it's on
         if (callback) {
             callback(dry, wet, n);  // The pedal always runs, so its LFOs, envelopes and meters keep going
         } else {

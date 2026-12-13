@@ -35,7 +35,7 @@ rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(
 
 # The pedal's app and everything it runs, minus the hardware: platform/ is replaced by this folder, except the
 # switches' debouncing (Footswitch.cpp, Toggle.cpp), which is the board's own code
-SRCS := vpedal.cpp Platform.cpp AudioIO.cpp \
+SRCS := vpedal.cpp Platform.cpp AudioIO.cpp LivePitch.cpp \
         $(PEDAL)/app/App.cpp $(PEDAL)/app/Remote.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp \
         $(PEDAL)/app/chains/$(CHAIN).cpp $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
         $(PEDAL)/platform/Footswitch.cpp $(PEDAL)/platform/Toggle.cpp \
