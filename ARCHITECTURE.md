@@ -274,6 +274,26 @@ per-sample levels.
 - **History.** An earlier version had up to three trigger "layers" per envelope, with higher ones overriding
   lower ones. They were removed to keep it simple; two independent envelopes replaced them.
 
+## Pitch detection
+
+`lib/pitch/PitchDetector` finds the notes being played, for effects to follow later. Nothing uses it on the
+pedal yet: it runs in the render tool (`--pitch`) and the web app's Pitch tab shows what it finds. It takes one
+input sample at a time and reports a frame every hop (10 ms by default): up to six notes, each a MIDI number and a
+strength, the lead note, and the level. `Raw()` is what this frame found; `Held()` is that, steadied (a note shows
+after `steady` frames in a row and goes after as many missed).
+
+- **Decimation.** The input is low-passed (4th-order Butterworth) and decimated to the analysis rate, 12 kHz by
+  default: the highest note expected, E6 at 1319 Hz, is far below 6 kHz, and every step is much cheaper.
+- **One note** (`mode=mono`): YIN or the McLeod autocorrelation. Every period clearer than `thresh` is a
+  candidate; periods that are multiples of each other count as one, and the lowest or strongest note leads.
+  About 17 M multiply-adds a second at 12 kHz for YIN (33 M for autocorrelation, 257 M for YIN at 48 kHz).
+- **Chords** (`mode=poly`): harmonic summation (Klapuri, 2006) on a whitened FFT (`lib/dsp/Fft`), taking the best
+  note and removing its harmonics until the next scores under `polythresh` x the first. About 9 M a second.
+- **Settings** are a `PitchConfig`, set by name (`PitchConfig::Set`): mode, algo, rate, low, high, thresh, pick,
+  gate, hop, steady, maxnotes, polythresh, window. The header has the details.
+- **Chord names are not the detector's job.** It reports notes and strengths; an effect decides what to do with
+  them. The web app names chords with the tonal library ([tonaljs/tonal](https://github.com/tonaljs/tonal)).
+
 ## Live vs reflash
 
 **Structure is code, settings are data.**
@@ -495,6 +515,7 @@ Each step leaves the pedal working.
 | 6 ✅ | `tools/web`: connect, sliders, routing table, live pedal view, chain editor, render with before/after | Reassign a knob from the browser |
 | 7 ✅ | `Lfo` sources, `range` routes | An LFO at ½× tap modulates a Flinch param, phase shown live |
 | 7b ✅ | Input envelopes: `Detector` + `env1`/`env2`, Envelope tab | A pick sweeps a filter; trigger lines set from the graph |
+| 7c ✅ | Pitch detector (`lib/pitch`): YIN, autocorrelation, harmonic summation; Pitch tab | The page shows a scale's notes and strummed chords' names; no effect uses it yet |
 | 8 | Presets in flash (`dump/save/load`) | A preset survives power cycle and reflash |
 | 9 | `tools/render` events file + `plot.py` (basic render tool came in step 3b) | Render a WAV through `flinch` with an events file |
 | 10 | `selftest` chain; retire `fx/test` and `fx/flinch` | Both branches deleted |

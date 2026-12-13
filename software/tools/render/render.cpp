@@ -22,6 +22,12 @@
 //                               n before then n after, then a line "lfo <a> <b> <c> <d> [<id>=<value> ...]"
 //                               (swept parameters' current values); anything else is a command (its output
 //                               goes to stderr)
+//   --pitch "<settings>"        also run the pitch detector (lib/pitch) over the input, and write what it finds
+//                               to --pitch-out. Settings are name=value, space separated, as PitchConfig::Set
+//                               takes them: "mode=poly rate=12000 low=40 high=88 thresh=0.85 pick=lowest"
+//   --pitch-out <file.json>     where: {"rate", "window", "hop", "delay", "ops", "frames": [[seconds, level dB,
+//                               held main index, [[midi, strength], ...] found, [[midi, strength], ...] held]]}
+//   --pitch-of in|out           detect on the input (default) or on the chain's output
 //   With --cmd and no files, runs the commands without audio and exits ("--cmd list --cmd dump")
 //
 // Generated inputs, instead of a file:
@@ -30,6 +36,7 @@
 //   gen:sweep          sine sweeping 20 Hz -> 20 kHz (log) at -6 dBFS
 //   gen:noise          white noise at -12 dBFS
 //   gen:impulse        a single full-scale sample at the start, then silence (filter responses)
+//   gen:chords         strummed guitar chords, one a second: C, Am, F, G7, Cmaj7, Em, D, E7 (pitch detection)
 //
 // Audio runs in 12-frame blocks, like the pedal; commands run, and the mod matrix updates, between blocks.
 // The knobs and switches start at 0 and stay untouched (their routes don't take over) until a
@@ -54,6 +61,7 @@
 #include "app/Commands.h"
 #include "app/Engine.h"
 #include "lib/params/ParamText.h"
+#include "lib/pitch/PitchDetector.h"
 
 namespace {
 
@@ -68,7 +76,8 @@ void Usage()
 {
     fprintf(stderr,
             "usage: render.sh <chain> [--cmd \"<command>\"] [--set \"<id> <value>\"] [--at <s> \"<command>\"]\n"
-            "                 [--bpm <v>] [--len <s>] [--tail <s>] [--list] <in.wav|mp3|flac | gen:pluck|sine|sweep|noise|impulse> <out.wav>\n");
+            "                 [--bpm <v>] [--len <s>] [--tail <s>] [--list] [--pitch \"<settings>\" --pitch-out <f.json> [--pitch-of in|out]]\n"
+            "                 <in.wav|mp3|flac | gen:pluck|sine|sweep|noise|impulse|chords> <out.wav>\n");
 }
 
 bool liveMode = false;  // stdout carries audio: all text goes to stderr
@@ -158,6 +167,41 @@ bool Generate(const std::string &spec, float rate, double seconds, Audio &audio)
             pos = next;
             audio.samples[i] = out;
         }
+    } else if (kind == "chords") {
+        // Karplus-Strong strings, strummed low to high 15 ms apart, a chord a second (standard voicings)
+        static const int kChords[][7] = {
+            {48, 52, 55, 60, 64, 0},      // C     x32010
+            {45, 52, 57, 60, 64, 0},      // Am    x02210
+            {41, 48, 53, 57, 60, 65, 0},  // F     133211
+            {43, 47, 50, 55, 59, 65, 0},  // G7    320001
+            {48, 52, 55, 59, 64, 0},      // Cmaj7 x32000
+            {40, 47, 52, 55, 59, 64, 0},  // Em    022000
+            {50, 57, 62, 66, 0},          // D     xx0232
+            {40, 47, 50, 56, 59, 64, 0},  // E7    020100
+        };
+        struct String { std::vector<float> line; size_t pos = 0; };
+        String strings[6];
+        size_t chordLen = (size_t) rate, strum = (size_t) (0.015 * rate);
+        for (size_t i = 0; i < n; i++) {
+            size_t c = (i / chordLen) % 8, at = i % chordLen;
+            if (at % strum == 0 && at / strum < 6 && kChords[c][at / strum]) {
+                String &st = strings[at / strum];
+                double hz = 440.0 * pow(2.0, (kChords[c][at / strum] - 69) / 12.0);
+                st.line.assign((size_t) lround(rate / hz), 0.0f);
+                for (float &s : st.line) s = 0.25f * uni(rng);
+                st.pos = 0;
+            }
+            float out = 0.0f;
+            for (String &st : strings) {
+                if (st.line.empty()) continue;
+                size_t next = (st.pos + 1) % st.line.size();
+                float v = st.line[st.pos];
+                st.line[st.pos] = 0.4985f * (v + st.line[next]);
+                st.pos = next;
+                out += v;
+            }
+            audio.samples[i] = out;
+        }
     } else {
         fprintf(stderr, "unknown generator '%s'\n", spec.c_str());
         return false;
@@ -166,6 +210,56 @@ bool Generate(const std::string &spec, float rate, double seconds, Audio &audio)
 }
 
 }  // namespace
+
+// Runs the pitch detector over samples and writes what it finds as JSON (see --pitch-out above)
+bool DetectPitch(const std::vector<float> &s, float rate, const std::string &settings, const std::string &path)
+{
+    PitchConfig cfg;
+    size_t p = 0;
+    while (p < settings.size()) {
+        size_t end = settings.find(' ', p);
+        if (end == std::string::npos) end = settings.size();
+        std::string word = settings.substr(p, end - p);
+        p = end + 1;
+        if (word.empty()) continue;
+        size_t eq = word.find('=');
+        if (eq == std::string::npos || !cfg.Set(word.substr(0, eq).c_str(), word.substr(eq + 1).c_str())) {
+            fprintf(stderr, "pitch: bad setting '%s'\n", word.c_str());
+            return false;
+        }
+    }
+    static PitchDetector det;  // Big (its buffers): not on the stack
+    det.Init(rate, cfg);
+    FILE *f = fopen(path.c_str(), "w");
+    if (!f) {
+        fprintf(stderr, "can't write %s\n", path.c_str());
+        return false;
+    }
+    fprintf(f, "{\"rate\": %.1f, \"window\": %.5f, \"hop\": %.5f, \"delay\": %.5f, \"ops\": %.0f, \"frames\": [",
+            det.Rate(), det.WindowSeconds(), det.HopSeconds(), det.DelaySeconds(), det.OpsPerSecond());
+    auto notes = [&](const PitchDetector::Frame &fr) {
+        fprintf(f, "[");
+        for (int i = 0; i < fr.count; i++) {
+            fprintf(f, "%s[%.3f, %.3f]", i ? ", " : "", fr.notes[i].midi, fr.notes[i].strength);
+        }
+        fprintf(f, "]");
+    };
+    bool firstFrame = true;
+    for (size_t i = 0; i < s.size(); i++) {
+        if (!det.Push(s[i])) continue;
+        double t = (double) (i + 1) / rate - det.DelaySeconds();
+        const PitchDetector::Frame &held = det.Held();
+        fprintf(f, "%s\n[%.4f, %.1f, %d, ", firstFrame ? "" : ",", t < 0 ? 0.0 : t, held.levelDb, held.main);
+        notes(det.Raw());
+        fprintf(f, ", ");
+        notes(held);
+        fprintf(f, "]");
+        firstFrame = false;
+    }
+    fprintf(f, "\n]}\n");
+    fclose(f);
+    return true;
+}
 
 // The web app's live listening: commands and "run <n>" requests on stdin, audio on stdout
 int Live(const Audio &audio, const std::vector<Event> &initial)
@@ -254,7 +348,8 @@ int main(int argc, char **argv)
     double len = 4.0, tail = 0.0;
     float bpm = 120.0f;
     bool list = false;
-    std::string dryPath;
+    std::string dryPath, pitchSettings, pitchOut;
+    bool pitchOfOutput = false;
 
     for (int i = 1; i < argc; i++) {
         std::string a = argv[i];
@@ -271,6 +366,12 @@ int main(int argc, char **argv)
             tail = atof(argv[++i]);
         } else if (a == "--dry" && i + 1 < argc) {
             dryPath = argv[++i];
+        } else if (a == "--pitch" && i + 1 < argc) {
+            pitchSettings = argv[++i];
+        } else if (a == "--pitch-out" && i + 1 < argc) {
+            pitchOut = argv[++i];
+        } else if (a == "--pitch-of" && i + 1 < argc) {
+            pitchOfOutput = strcmp(argv[++i], "out") == 0;
         } else if (a == "--live") {
             liveMode = true;
         } else if (a == "--list") {
@@ -315,6 +416,10 @@ int main(int argc, char **argv)
         return 1;
     }
 
+    if (!pitchOut.empty() && !pitchOfOutput && !DetectPitch(audio.samples, audio.sampleRate, pitchSettings, pitchOut)) {
+        return 1;
+    }
+
     InitEngine(audio.sampleRate, bpm);
     if (liveMode) return Live(audio, initial);
     for (const Event &ev : initial) {
@@ -338,6 +443,7 @@ int main(int argc, char **argv)
         fprintf(stderr, "%s\n", error.c_str());
         return 1;
     }
+    if (!pitchOut.empty() && pitchOfOutput && !DetectPitch(s, audio.sampleRate, pitchSettings, pitchOut)) return 1;
     printf("%s: %.2f s at %.0f Hz through chain '%s' -> %s\n", files[0].c_str(),
            (double) s.size() / audio.sampleRate, audio.sampleRate, kChainName, files[1].c_str());
     return 0;

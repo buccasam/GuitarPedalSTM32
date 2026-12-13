@@ -53,7 +53,7 @@ CACHE = os.path.join(HERE, 'cache')  # Rendered WAVs, served as /cache/...; safe
 
 GRAPH_MARK = '// graph: '  # First line of a chain made by the chain editor
 NAME_RE = re.compile(r'^[a-z][a-z0-9_]{0,23}$')
-GENERATORS = ['gen:pluck', 'gen:sine', 'gen:sweep', 'gen:noise', 'gen:impulse']
+GENERATORS = ['gen:pluck', 'gen:sine', 'gen:sweep', 'gen:noise', 'gen:impulse', 'gen:chords']
 
 sample_dirs = []
 make_lock = threading.Lock()  # One build or flash at a time: they share the firmware's build folder
@@ -296,7 +296,12 @@ def resolve_input(source):
     raise ValueError('input is gen:... or sample:<path>')
 
 
+PITCH_WORD = re.compile(r'^[a-z]+=[A-Za-z0-9.+-]+$')
+
+
 def render(req):
+    """Renders an input through a chain. With 'pitch' (PitchConfig settings, name=value words), also runs the
+    pitch detector on the input ('pitch_of': 'in') or the chain's output ('out'), and returns what it found."""
     chain = req.get('chain', '')
     chain_path(chain)
     inp = resolve_input(req.get('input', 'gen:pluck'))
@@ -309,14 +314,27 @@ def render(req):
     for t, c in req.get('at', []):
         args += ['--at', str(float(t)), c]
     args += ['--len', str(float(req.get('len', 4))), '--tail', str(float(req.get('tail', 0)))]
+    pitch = req.get('pitch')
+    if pitch is not None:
+        words = pitch.split()
+        if not all(PITCH_WORD.match(w) for w in words):
+            raise ValueError('pitch settings are name=value words')
+        args += ['--pitch', ' '.join(words), '--pitch-of', 'out' if req.get('pitch_of') == 'out' else 'in']
 
     key = hashlib.sha1(json.dumps([args, inp, os.path.getmtime(inp) if os.path.isfile(inp) else 0]).encode()).hexdigest()[:16]
     os.makedirs(CACHE, exist_ok=True)
     dry, wet = os.path.join(CACHE, key + '-dry.wav'), os.path.join(CACHE, key + '-wet.wav')
-    r = run(args + ['--dry', dry, inp, wet])
+    out = []
+    if pitch is not None:
+        found = os.path.join(CACHE, key + '-pitch.json')
+        out = ['--pitch-out', found]
+    r = run(args + out + ['--dry', dry, inp, wet])
     if r['ok']:
         r['dry'] = '/cache/' + os.path.basename(dry)
         r['wet'] = '/cache/' + os.path.basename(wet)
+        if pitch is not None:
+            with open(found) as f:
+                r['pitch'] = json.load(f)
     return r
 
 

@@ -11,6 +11,7 @@ import { GraphEditor } from './grapheditor.js';
 import { check, generate, parseSetup, parseEnvelope, TEMPLATES } from './chaingen.js';
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
+import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, props = {}, ...children) => {
@@ -49,6 +50,7 @@ for (const b of document.querySelectorAll('.tab')) {
     document.querySelectorAll('.tab-page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
     if (b.dataset.tab === 'render') redrawPlots();
     if (b.dataset.tab === 'env') drawEnvCurves();
+    if (b.dataset.tab === 'pitch') showPitchTab();
   });
 }
 
@@ -1725,6 +1727,7 @@ async function doRender() {
     });
     if (!r.ok) throw new Error((r.err || r.error || 'render failed').trim());
     await livePlayer.stop();
+    pitchPlayer.stop();
     const buffers = await player.load(r.dry, r.wet);
     renderResult = { buffers, specs: { dry: spectrum(buffers.dry), wet: spectrum(buffers.wet) } };
     const a = levels(buffers.dry), b = levels(buffers.wet);
@@ -1756,6 +1759,7 @@ $('render-go').addEventListener('click', doRender);
 $('play').addEventListener('click', () => {
   if (player.playing) { player.stop(); return; }
   livePlayer.stop();
+  pitchPlayer.stop();
   player.play();
 });
 player.addEventListener('state', () => { $('play').textContent = player.playing ? '■ Stop' : '▶ Play'; redrawPlots(); });
@@ -1780,6 +1784,171 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'a' || e.key === 'b') ab(player.which === 'dry' ? 'wet' : 'dry');
 });
 window.addEventListener('resize', redrawPlots);
+
+// ---- Pitch: runs the pitch detector (pedal/lib/pitch) in the render tool, and shows what it found ----
+
+const pitchPlayer = new ABPlayer();
+let pitchResult = null;  // {data (the detector's frames), mode, low, high, roll}
+let pitchDirty = true;   // Redraw the keyboard and fretboard at the next frame
+const PITCH_KEY = 'pedal.pitch';
+const PITCH_FIELDS = {
+  algo: 'pitch-algo', rate: 'pitch-rate', low: 'pitch-low', high: 'pitch-high', thresh: 'pitch-thresh',
+  polythresh: 'pitch-polythresh', maxnotes: 'pitch-maxnotes', window: 'pitch-window', pick: 'pitch-pick',
+  gate: 'pitch-gate', hop: 'pitch-hop', steady: 'pitch-steady', of: 'pitch-of',
+};
+const segValue = (id) => $(id).querySelector('button.on').dataset.v;
+const setSeg = (id, v) => { for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === v); };
+
+for (const sel of [$('pitch-low'), $('pitch-high')]) {
+  for (let m = 12; m <= 108; m++) sel.append(h('option', { value: m, textContent: `${noteName(m)} (${noteHz(m).toFixed(m < 60 ? 1 : 0)} Hz)` }));
+}
+$('pitch-low').value = 23;
+$('pitch-high').value = 88;
+{
+  const saved = JSON.parse(localStorage.getItem(PITCH_KEY) || '{}');
+  for (const [k, id] of Object.entries(PITCH_FIELDS)) if (saved[k] != null) $(id).value = saved[k];
+  if (saved.mode) setSeg('pitch-mode', saved.mode);
+  if (saved.instrument) setSeg('pitch-instrument', saved.instrument);
+}
+
+function pitchSettingsChanged() {
+  const saved = { mode: segValue('pitch-mode'), instrument: segValue('pitch-instrument') };
+  for (const [k, id] of Object.entries(PITCH_FIELDS)) saved[k] = $(id).value;
+  localStorage.setItem(PITCH_KEY, JSON.stringify(saved));
+  $('pitch-settings').classList.toggle('poly', saved.mode === 'poly');
+  $('pitch-thresh-v').textContent = (+saved.thresh).toFixed(2);
+  $('pitch-polythresh-v').textContent = (+saved.polythresh).toFixed(2);
+  pitchDirty = true;
+}
+for (const id of Object.values(PITCH_FIELDS)) $(id).addEventListener('input', pitchSettingsChanged);
+for (const id of ['pitch-mode', 'pitch-instrument']) {
+  $(id).addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    setSeg(id, b.dataset.v);
+    pitchSettingsChanged();
+  });
+}
+for (const b of document.querySelectorAll('.pitch-presets button')) {
+  b.addEventListener('click', () => {
+    [$('pitch-low').value, $('pitch-high').value] = b.dataset.range.split(',');
+    pitchSettingsChanged();
+  });
+}
+pitchSettingsChanged();
+
+// The settings as the detector takes them (PitchConfig::Set): name=value words
+function pitchConfig() {
+  let low = +$('pitch-low').value, high = +$('pitch-high').value;
+  if (low > high) [low, high] = [high, low];
+  return {
+    low, high, mode: segValue('pitch-mode'),
+    text: [`mode=${segValue('pitch-mode')}`, `algo=${$('pitch-algo').value}`, `rate=${$('pitch-rate').value}`,
+      `low=${low}`, `high=${high}`, `thresh=${$('pitch-thresh').value}`, `pick=${$('pitch-pick').value}`,
+      `gate=${$('pitch-gate').value}`, `hop=${$('pitch-hop').value}`, `steady=${$('pitch-steady').value}`,
+      `maxnotes=${$('pitch-maxnotes').value}`, `polythresh=${$('pitch-polythresh').value}`,
+      `window=${$('pitch-window').value}`].join(' '),
+  };
+}
+
+function showPitchTab() {
+  let what;
+  try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Render tab)'; }
+  $('pitch-input').textContent = what;
+  if (pitchResult) pitchResult.roll = renderRoll($('pitch-roll'), pitchResult.data, pitchResult.low, pitchResult.high);
+  pitchDirty = true;
+}
+
+async function detectPitch() {
+  const msg = $('pitch-msg');
+  msg.classList.remove('err');
+  try {
+    const input = currentInput();
+    const cfg = pitchConfig();
+    const of = $('pitch-of').value;
+    $('pitch-input').textContent = input.replace(/^sample:/, '');
+    msg.textContent = 'detecting…';
+    const r = await api('render', {
+      chain: state.chain, input, commands: state.dump(), at: [], len: +$('gen-len').value, tail: 0,
+      pitch: cfg.text, pitch_of: of,
+    });
+    if (!r.ok) throw new Error((r.err || r.error || 'detection failed').trim());
+    await livePlayer.stop();
+    player.stop();
+    const buffers = await pitchPlayer.load(r.dry, r.wet);
+    pitchPlayer.select(of === 'out' ? 'wet' : 'dry');
+    const data = r.pitch;
+    data.duration = buffers.wet.duration;
+    pitchResult = { data, mode: cfg.mode, low: cfg.low, high: cfg.high, roll: null };
+    pitchResult.roll = renderRoll($('pitch-roll'), data, cfg.low, cfg.high);
+    const mops = data.ops / 1e6;
+    $('pitch-stats').textContent = `Analysed at ${(data.rate / 1000).toFixed(1)} kHz: ${(data.window * 1000).toFixed(0)} ms ` +
+      `window, a reading every ${(data.hop * 1000).toFixed(0)} ms, each describing about ${(data.delay * 1000).toFixed(0)} ms ` +
+      `back (plus the steady readings). Work: about ${mops < 10 ? mops.toFixed(1) : mops.toFixed(0)} million ` +
+      `multiply-adds a second; the pedal's processor runs 280 million cycles a second, for everything.`;
+    $('pitch-play').disabled = false;
+    msg.textContent = `${data.frames.length} readings, ${r.seconds} s`;
+    pitchDirty = true;
+    pitchPlayer.play(0);
+  } catch (e) {
+    msg.textContent = e.message;
+    msg.classList.add('err');
+  }
+}
+
+function showPitchAt(t) {
+  const r = pitchResult;
+  const f = r ? frameAt(r.data.frames, t) : null;
+  const held = f ? f[4] : [], main = f ? f[2] : -1;
+  drawKeyboard($('pitch-keys'), r?.low ?? +$('pitch-low').value, r?.high ?? +$('pitch-high').value, held, main);
+  drawFretboard($('pitch-frets'), INSTRUMENTS[segValue('pitch-instrument')], held, main);
+  if (!held.length) {
+    $('pitch-chord').textContent = '–';
+    $('pitch-notes').textContent = f ? `${f[1].toFixed(0)} dBFS` : '';
+  } else if (r.mode === 'mono') {
+    const [m, clarity] = held[0];
+    const cents = Math.round((m - Math.round(m)) * 100);
+    $('pitch-chord').textContent = noteName(m);
+    $('pitch-notes').textContent = `${noteHz(m).toFixed(1)} Hz · ${cents >= 0 ? '+' : ''}${cents} cents · clarity ${clarity.toFixed(2)}`;
+  } else {
+    const c = chordName(held);
+    $('pitch-chord').textContent = c.name;
+    $('pitch-notes').textContent = c.detail;
+  }
+  drawRoll($('pitch-roll'), r?.roll, r ? t : null);
+}
+
+function animatePitch() {
+  if ($('tab-pitch').classList.contains('active') && (pitchDirty || pitchPlayer.playing)) {
+    pitchDirty = false;
+    showPitchAt(pitchPlayer.position);
+  }
+  requestAnimationFrame(animatePitch);
+}
+requestAnimationFrame(animatePitch);
+
+$('pitch-go').addEventListener('click', detectPitch);
+$('pitch-play').addEventListener('click', () => {
+  if (pitchPlayer.playing) { pitchPlayer.stop(); return; }
+  livePlayer.stop();
+  player.stop();
+  pitchPlayer.play();
+});
+pitchPlayer.addEventListener('state', () => { $('pitch-play').textContent = pitchPlayer.playing ? '■ Stop' : '▶ Play'; pitchDirty = true; });
+$('pitch-loop').addEventListener('change', (e) => { pitchPlayer.loop = e.target.checked; if (pitchPlayer.playing) pitchPlayer.play(pitchPlayer.position); });
+$('pitch-volume').addEventListener('input', (e) => pitchPlayer.setVolume(+e.target.value));
+$('pitch-roll').addEventListener('click', (e) => {
+  if (!pitchResult?.roll) return;
+  const rect = e.target.getBoundingClientRect();
+  const { left, dur } = pitchResult.roll;
+  pitchPlayer.seek(Math.max(0, (e.clientX - rect.left - left) / (rect.width - left)) * dur);
+  pitchDirty = true;
+});
+document.addEventListener('keydown', (e) => {
+  if (!$('tab-pitch').classList.contains('active') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
+  if (e.code === 'Space' && pitchResult) { e.preventDefault(); $('pitch-play').click(); }
+});
+window.addEventListener('resize', () => { if ($('tab-pitch').classList.contains('active')) showPitchTab(); });
 
 // ---- Live listening ----
 

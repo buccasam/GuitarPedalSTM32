@@ -217,8 +217,17 @@ cd software/tools/render
 `--cmd "<command>"` runs any UART command before starting, `--set "<id> <value>"` is short for `--cmd "set ..."`, and
 `--at <seconds> "<command>"` runs one part-way through. The knobs and switches start at 0 and do nothing until a
 `source` command moves them; knob routes then use soft takeover, as on the pedal. Inputs can be a WAV (16/24/32-bit,
-first channel used) or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `gen:noise`, `gen:impulse`. See the top of
+first channel used), an MP3 or FLAC, or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `gen:noise`,
+`gen:impulse`, `gen:chords` (strummed C, Am, F, G7, Cmaj7, Em, D, E7, one a second). See the top of
 [render.cpp](software/tools/render/render.cpp) for all options.
+
+The pitch detector (`lib/pitch`) runs in the render tool too, over the input (or with `--pitch-of out`, the
+chain's output), and writes the notes it finds as JSON:
+
+```bash
+./render.sh rectifier --pitch "mode=poly rate=12000 polythresh=0.3" --pitch-out notes.json gen:chords out.wav
+./render.sh rectifier --pitch "mode=mono algo=yin low=40 high=88" --pitch-out notes.json my_scale.mp3 out.wav
+```
 
 ### Web app
 
@@ -294,6 +303,17 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     settings in place now; **Save** / **Save as…** here write the current ones. Each chain starts with the file it names (the chain editor's **Envelope**
     picker), so a saved change reaches the pedal at that chain's next Build + flash. Presets keep only the routes
     from the envelopes (what they move), and skip any envelope settings an older preset has.
+- **Pitch** tab: try the pitch detector on the Render tab's input. It isn't wired to any effect yet.
+  - **Settings** (left): one note (YIN or autocorrelation) or chords (harmonic summation), the analysis sample rate,
+    the lowest and highest note expected (presets for bass and guitar), the threshold, which note leads (lowest or
+    strongest), the gate, how often it updates and how many steady readings a note needs. Remembered in the
+    browser. **Detect** runs it through the render tool; the line under it says what it costs.
+  - **Display:** a keyboard and a fretboard (guitar or 5-string bass) light up the notes at the play position,
+    the lead note in amber, with the chord name above. Underneath, every reading over time; click it to jump
+    there. Play / loop plays the input in step with it.
+  - **Chord names** come from [tonal](https://github.com/tonaljs/tonal) (MIT), vendored as
+    `software/tools/web/vendor/tonal/tonal.min.js` (v6.19.1). The detector only reports notes and strengths; the
+    page names the chord, dropping the one or two weakest notes if tonal can't name them all.
 - **Tap tempo** (Play, top right): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
   light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate
   turns sync off again.
@@ -420,7 +440,10 @@ The state of the work, for whoever picks it up next. Branch `arch/split-main`; s
 
 - **Done and tested on the PC:**
   - Steps 1–7 and 7b of the roadmap.
-  - The web app (Play, Envelope, Chain editor, Render, Listen).
+  - The web app (Play, Envelope, Pitch, Chain editor, Render, Listen).
+  - The pitch detector (`lib/pitch`), in the render tool and the Pitch tab only. It compiles into the firmware but
+    nothing calls it yet. On `gen:chords` (chord mode, threshold 0.3) the page names 7 of 8 chords (a stray
+    harmonic turns Em into EmMaj7); octave doublings are often reported as one note.
   - Every chain builds at about 84–89 KB of flash; flinch also uses about 470 KB of RAM for its buffers.
   - Renders with no modulation are bit-identical to the effects alone.
 - **Not yet checked on the hardware:**

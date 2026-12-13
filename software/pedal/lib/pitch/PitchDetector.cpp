@@ -1,0 +1,472 @@
+#include "lib/pitch/PitchDetector.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+
+namespace {
+
+constexpr size_t kMask = PitchDetector::kMaxBuf - 1;
+constexpr float  kFamilyTolerance = 0.1f;  // A family's representative: within this clarity of its best
+constexpr float  kMultipleTolerance = 0.03f;  // Periods within 3% of a whole multiple are one family
+constexpr int    kMaxHarmonics = 20;
+constexpr float  kPartialTolerance = 0.0145f;  // A harmonic matches a peak within 25 cents (2^(1/48) - 1)
+constexpr int    kMaxMultiple = 8;  // Poly: a high note at up to 8x a found note is that note's harmonic
+constexpr int    kHighNote = 72;    // Poly: C5. Above it, notes on a found note's harmonics are dropped
+constexpr float  kOctaveBelow = 0.8f;  // Poly: a note an octave lower scoring this much of it is the real one
+
+float NoteHz(float midi) { return 440.0f * powf(2.0f, (midi - 69.0f) / 12.0f); }
+float HzNote(float hz) { return 69.0f + 12.0f * log2f(hz / 440.0f); }
+
+// Sub-sample position and value of an extremum at b, from its neighbours a and c (parabola through the three)
+void Parabola(float a, float b, float c, float *shift, float *value)
+{
+    float den = a - 2.0f * b + c;
+    *shift = den != 0.0f ? 0.5f * (a - c) / den : 0.0f;
+    if (*shift > 0.5f || *shift < -0.5f) *shift = 0.0f;
+    *value = b - 0.25f * (a - c) * *shift;
+}
+
+}  // namespace
+
+bool PitchConfig::Set(const char *key, const char *value)
+{
+    float v = (float) atof(value);
+    if (strcmp(key, "mode") == 0) {
+        if (strcmp(value, "mono") == 0) poly = false;
+        else if (strcmp(value, "poly") == 0) poly = true;
+        else return false;
+    } else if (strcmp(key, "algo") == 0) {
+        if (strcmp(value, "yin") == 0) yin = true;
+        else if (strcmp(value, "acf") == 0) yin = false;
+        else return false;
+    } else if (strcmp(key, "pick") == 0) {
+        if (strcmp(value, "lowest") == 0) strongest = false;
+        else if (strcmp(value, "strongest") == 0) strongest = true;
+        else return false;
+    } else if (strcmp(key, "rate") == 0) {
+        if (v < 4000.0f || v > 48000.0f) return false;
+        rate = (int) v;
+    } else if (strcmp(key, "low") == 0) {
+        if (v < 12.0f || v > 120.0f) return false;
+        lowNote = (int) v;
+    } else if (strcmp(key, "high") == 0) {
+        if (v < 12.0f || v > 120.0f) return false;
+        highNote = (int) v;
+    } else if (strcmp(key, "thresh") == 0) {
+        if (v < 0.0f || v > 1.0f) return false;
+        threshold = v;
+    } else if (strcmp(key, "gate") == 0) {
+        if (v < -120.0f || v > 0.0f) return false;
+        gateDb = v;
+    } else if (strcmp(key, "hop") == 0) {
+        if (v < 1.0f || v > 200.0f) return false;
+        hopMs = v;
+    } else if (strcmp(key, "steady") == 0) {
+        if (v < 1.0f || v > 20.0f) return false;
+        steady = (int) v;
+    } else if (strcmp(key, "maxnotes") == 0) {
+        if (v < 1.0f || v > PitchDetector::kMaxNotes) return false;
+        maxNotes = (int) v;
+    } else if (strcmp(key, "polythresh") == 0) {
+        if (v < 0.0f || v > 1.0f) return false;
+        polyThreshold = v;
+    } else if (strcmp(key, "window") == 0) {
+        if (v < 10.0f || v > 1000.0f) return false;
+        windowMs = v;
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void PitchDetector::Init(float inputRate, const PitchConfig &config)
+{
+    cfg_ = config;
+    if (cfg_.highNote < cfg_.lowNote) cfg_.highNote = cfg_.lowNote;
+    inRate_ = inputRate;
+    dec_ = (int) lroundf(inputRate / (float) cfg_.rate);
+    if (dec_ < 1) dec_ = 1;
+    aRate_ = inputRate / (float) dec_;
+    decPhase_ = 0;
+    if (dec_ > 1) antiAlias_.Set(FilterType::Lowpass, 0.4f * aRate_, 0.7071f, 4, inputRate);
+    antiAlias_.Reset();
+
+    double frameOps;
+    if (cfg_.poly) {
+        size_t want = (size_t) (cfg_.windowMs * aRate_ / 1000.0f);
+        n_ = 16;
+        while (n_ < want && n_ < kMaxBuf) n_ <<= 1;
+        fft_.Init(n_);
+        for (size_t i = 0; i < n_; i++) win_[i] = 0.5f - 0.5f * cosf(6.2831853f * (float) i / (float) n_);
+        tauMin_ = tauMax_ = 0;
+        // FFT (n/2 log2 n butterflies, 4 multiplies each), then each round scores every note in range
+        frameOps = 2.0 * (double) n_ * log2((double) n_) +
+                   (double) cfg_.maxNotes * (cfg_.highNote - cfg_.lowNote + 1) * kMaxHarmonics * 4.0;
+    } else {
+        size_t lo = (size_t) floorf(aRate_ / NoteHz((float) cfg_.highNote + 0.5f));
+        size_t hi = (size_t) ceilf(aRate_ / NoteHz((float) cfg_.lowNote - 0.5f));
+        tauMin_ = lo < 2 ? 2 : lo;
+        tauMax_ = hi > kMaxBuf / 2 - 2 ? kMaxBuf / 2 - 2 : hi;
+        if (tauMax_ < tauMin_ + 2) tauMax_ = tauMin_ + 2;
+        n_ = 2 * tauMax_ + 2;  // Two periods of the lowest note
+        frameOps = cfg_.yin ? (double) (n_ - tauMax_) * tauMax_ : (double) n_ * tauMax_;
+    }
+    hop_ = (size_t) lroundf(cfg_.hopMs * aRate_ / 1000.0f);
+    if (hop_ < 1) hop_ = 1;
+    ops_ = (dec_ > 1 ? inputRate * 4.0 * 5.0 : 0.0) + frameOps * aRate_ / (double) hop_;
+
+    sinceHop_ = filled_ = write_ = 0;
+    memset(ring_, 0, sizeof(ring_));
+    raw_ = Frame();
+    held_ = Frame();
+    memset(seen_, 0, sizeof(seen_));
+    memset(missed_, 0, sizeof(missed_));
+    memset(on_, 0, sizeof(on_));
+}
+
+bool PitchDetector::Push(float x)
+{
+    if (dec_ > 1) {
+        x = antiAlias_.Process(x);
+        if (++decPhase_ < dec_) return false;
+        decPhase_ = 0;
+    }
+    ring_[write_] = x;
+    write_ = (write_ + 1) & kMask;
+    if (filled_ < n_) filled_++;
+    if (++sinceHop_ < hop_ || filled_ < n_) return false;
+    sinceHop_ = 0;
+    Analyse();
+    return true;
+}
+
+void PitchDetector::Analyse()
+{
+    size_t start = (write_ - n_) & kMask;
+    double sum = 0.0;
+    for (size_t i = 0; i < n_; i++) {
+        float v = ring_[(start + i) & kMask];
+        x_[i] = v;
+        sum += (double) v * v;
+    }
+    raw_ = Frame();
+    raw_.levelDb = sum > 0.0 ? 10.0f * (float) log10(sum / (double) n_) : -120.0f;
+    if (raw_.levelDb >= cfg_.gateDb) {
+        if (cfg_.poly) AnalysePoly();
+        else AnalyseMono();
+    }
+    UpdateHeld();
+}
+
+// YIN: d'(tau) = d(tau) / mean(d(1..tau)), d = sum of (x[j] - x[j+tau])^2 over the window
+int PitchDetector::Yin(Candidate *out)
+{
+    size_t w = n_ - tauMax_;
+    float *d = work_;
+    d[0] = 1.0f;
+    double total = 0.0;
+    for (size_t tau = 1; tau <= tauMax_; tau++) {
+        float s = 0.0f;
+        for (size_t j = 0; j < w; j++) {
+            float diff = x_[j] - x_[j + tau];
+            s += diff * diff;
+        }
+        total += s;
+        d[tau] = total > 0.0 ? (float) (s * (double) tau / total) : 1.0f;
+    }
+    int count = 0;
+    for (size_t tau = tauMin_; tau < tauMax_ && count < kMaxCandidates; tau++) {
+        if (!(d[tau] < d[tau - 1] && d[tau] <= d[tau + 1])) continue;
+        float shift, value;
+        Parabola(d[tau - 1], d[tau], d[tau + 1], &shift, &value);
+        float clarity = 1.0f - value;
+        if (clarity > 1.0f) clarity = 1.0f;
+        if (clarity >= cfg_.threshold) out[count++] = {(float) tau + shift, clarity};
+    }
+    return count;
+}
+
+// McLeod: n(tau) = 2 r(tau) / m(tau), r the autocorrelation, m the energy of both overlapping parts.
+// Candidates: the highest peak of each positive lobe, after the first dip below zero
+int PitchDetector::Autocorr(Candidate *out)
+{
+    float *nsdf = work_;
+    double m = 0.0;
+    for (size_t j = 0; j < n_; j++) m += 2.0 * (double) x_[j] * x_[j];
+    nsdf[0] = 1.0f;
+    for (size_t tau = 1; tau <= tauMax_; tau++) {
+        m -= (double) x_[tau - 1] * x_[tau - 1] + (double) x_[n_ - tau] * x_[n_ - tau];
+        float r = 0.0f;
+        for (size_t j = 0; j + tau < n_; j++) r += x_[j] * x_[j + tau];
+        nsdf[tau] = m > 1e-12 ? (float) (2.0 * r / m) : 0.0f;
+    }
+    int count = 0;
+    bool started = false, inLobe = false;
+    size_t best = 0;
+    auto record = [&](size_t t) {
+        if (t < tauMin_ || t < 1 || t >= tauMax_ || count >= kMaxCandidates) return;
+        float shift, value;
+        Parabola(nsdf[t - 1], nsdf[t], nsdf[t + 1], &shift, &value);
+        if (value > 1.0f) value = 1.0f;
+        if (value >= cfg_.threshold) out[count++] = {(float) t + shift, value};
+    };
+    for (size_t tau = 1; tau < tauMax_; tau++) {
+        if (!started) {
+            started = nsdf[tau] < 0.0f;
+            continue;
+        }
+        if (nsdf[tau] > 0.0f) {
+            if (!inLobe || nsdf[tau] > nsdf[best]) best = tau;
+            inLobe = true;
+        } else if (inLobe) {
+            record(best);
+            inLobe = false;
+        }
+    }
+    return count;
+}
+
+void PitchDetector::AnalyseMono()
+{
+    Candidate c[kMaxCandidates];
+    int count = cfg_.yin ? Yin(c) : Autocorr(c);
+    // Shortest period first (they come out that way)
+    bool used[kMaxCandidates] = {};
+    Note notes[kMaxCandidates];
+    int found = 0;
+    for (int i = 0; i < count; i++) {
+        if (used[i]) continue;
+        used[i] = true;
+        int family[kMaxCandidates], size = 0;
+        family[size++] = i;
+        float best = c[i].clarity;
+        for (int j = i + 1; j < count; j++) {
+            if (used[j]) continue;
+            float ratio = c[j].tau / c[i].tau;
+            long k = lroundf(ratio);
+            if (k >= 2 && fabsf(ratio / (float) k - 1.0f) < kMultipleTolerance) {
+                used[j] = true;
+                family[size++] = j;
+                if (c[j].clarity > best) best = c[j].clarity;
+            }
+        }
+        int rep = family[0];
+        for (int f = 0; f < size; f++) {
+            if (c[family[f]].clarity >= best - kFamilyTolerance) {
+                rep = family[f];
+                break;
+            }
+        }
+        float midi = HzNote(aRate_ / c[rep].tau);
+        if (midi >= (float) cfg_.lowNote - 0.5f && midi <= (float) cfg_.highNote + 0.5f) {
+            notes[found++] = {midi, c[rep].clarity};
+        }
+    }
+    int pick = Pick(notes, found);
+    if (pick < 0) return;
+    raw_.count = 1;
+    raw_.notes[0] = notes[pick];
+    raw_.main = 0;
+}
+
+void PitchDetector::AnalysePoly()
+{
+    size_t half = n_ / 2;
+    for (size_t i = 0; i < n_; i++) {
+        x_[i] *= win_[i];
+        work_[i] = 0.0f;
+    }
+    fft_.Forward(x_, work_);
+    // Spectral whitening (Klapuri): divide each bin by the spectrum's local level to the power 0.67, so the
+    // spectrum's broad shape (loud lows, quiet highs) no longer decides which notes win, only its peaks.
+    // "Local" is +-(50 Hz + 20%): like the ear's critical bands, wide enough at the bottom to hold several
+    // harmonics, so a low peak isn't measured mostly against itself. Running sums keep it one pass
+    const float binHz = aRate_ / (float) n_;
+    float *power = resid_;
+    for (size_t k = 0; k < half; k++) power[k] = x_[k] * x_[k] + work_[k] * work_[k];
+    double *cum = cum_;
+    cum[0] = 0.0;
+    for (size_t k = 0; k < half; k++) cum[k + 1] = cum[k] + power[k];
+    for (size_t k = 0; k < half; k++) {
+        float width = (50.0f / binHz) + 0.2f * (float) k;
+        long lo = (long) ((float) k - width), hi = (long) ((float) k + width) + 1;
+        if (lo < 1) lo = 1;
+        if (hi > (long) half) hi = (long) half;
+        if (hi <= lo) hi = lo + 1;
+        float mean = (float) ((cum[hi] - cum[lo]) / (double) (hi - lo));
+        mag_[k] = mean > 1e-20f ? sqrtf(power[k]) * powf(mean, -0.335f) : 0.0f;  // |X| / rms^0.67
+    }
+    // The spectrum's peaks, each at its exact frequency (a parabola through the log magnitudes of the
+    // peak bin and its neighbours), lowest first. Harmonics are matched to these, not to bins: at low
+    // frequencies a semitone is narrower than a bin, and a bin-wide search would let a note's neighbour
+    // claim its peaks
+    const float top = 0.45f * aRate_;
+    peaks_ = 0;
+    for (size_t k = 2; k + 2 < half && peaks_ < (int) (kMaxBuf / 4); k++) {
+        if (!(mag_[k] > mag_[k - 1] && mag_[k] >= mag_[k + 1]) || mag_[k] <= 0.0f) continue;
+        float a = logf(mag_[k - 1] + 1e-12f), b = logf(mag_[k]), cc = logf(mag_[k + 1] + 1e-12f);
+        float shift, value;
+        Parabola(a, b, cc, &shift, &value);
+        peakHz_[peaks_] = ((float) k + shift) * binHz;
+        peakAmp_[peaks_] = expf(value);
+        peaks_++;
+    }
+    // The peak nearest hz, if it's within 25 cents; -1 if none. Tighter than half a semitone, so a low
+    // note's out-of-tune harmonics (the 7th is 31 cents flat) don't count as notes of their own
+    auto nearest = [&](float hz) {
+        int lo = 0, hi = peaks_ - 1;
+        if (hi < 0) return -1;
+        while (lo < hi) {
+            int mid = (lo + hi) / 2;
+            if (peakHz_[mid] < hz) lo = mid + 1;
+            else hi = mid;
+        }
+        int best = lo;
+        if (lo > 0 && fabsf(peakHz_[lo - 1] - hz) < fabsf(peakHz_[lo] - hz)) best = lo - 1;
+        return fabsf(peakHz_[best] / hz - 1.0f) < kPartialTolerance ? best : -1;
+    };
+    // Score of a note: Klapuri's weighted sum of the (remaining) peaks at its harmonics
+    auto score = [&](int midi) {
+        float f0 = NoteHz((float) midi), s = 0.0f;
+        for (int h = 1; h <= kMaxHarmonics && (float) h * f0 < top; h++) {
+            int p = nearest((float) h * f0);
+            if (p >= 0) s += (f0 + 27.0f) / ((float) h * f0 + 320.0f) * peakAmp_[p];
+        }
+        return s;
+    };
+    bool taken[128] = {};
+
+    Note notes[kMaxNotes];
+    int found = 0;
+    float first = 0.0f;
+    while (found < cfg_.maxNotes) {
+        int best = -1;
+        float bestScore = 0.0f;
+        for (int m = cfg_.lowNote; m <= cfg_.highNote; m++) {
+            if (m < 0 || m > 127 || taken[m]) continue;
+            float s = score(m);
+            if (s > bestScore) {
+                bestScore = s;
+                best = m;
+            }
+        }
+        if (best < 0 || bestScore <= 0.0f) break;
+        // A note's harmonics include every harmonic of the note an octave up (and an octave and a fifth
+        // up, its 3rd harmonic), so those can score about as well. If the note that far below scores
+        // nearly as well as the winner, it's the real note (a real note up there leaves most of the lower
+        // one's harmonics empty: it scores far less)
+        for (bool moved = true; moved;) {
+            moved = false;
+            static const int kBelow[] = {12, 19};
+            for (int down : kBelow) {
+                if (best - down < cfg_.lowNote || taken[best - down]) continue;
+                float below = score(best - down);
+                if (below < kOctaveBelow * bestScore) continue;
+                best -= down;
+                bestScore = below > bestScore ? below : bestScore;
+                moved = true;
+                break;
+            }
+        }
+        if (found == 0) first = bestScore;
+        else if (bestScore < cfg_.polyThreshold * first) break;
+        taken[best] = true;
+        notes[found++] = {(float) best, bestScore / first};
+
+        // Take its harmonics out, each only as far as its neighbours suggest (spectral smoothness), so a
+        // harmonic it shares with another note keeps that note's part
+        float f0 = NoteHz((float) best), amp[kMaxHarmonics] = {};
+        int at[kMaxHarmonics], hs = 0;
+        for (int h = 1; h <= kMaxHarmonics && (float) h * f0 < top; h++, hs++) {
+            at[hs] = nearest((float) h * f0);
+            amp[hs] = at[hs] >= 0 ? peakAmp_[at[hs]] : 0.0f;
+        }
+        for (int i = 0; i < hs; i++) {
+            if (at[i] < 0 || amp[i] <= 0.0f) continue;
+            float prev = i > 0 ? amp[i - 1] : amp[i], next = i + 1 < hs ? amp[i + 1] : amp[i];
+            float smooth = (prev + amp[i] + next) / 3.0f;
+            peakAmp_[at[i]] -= smooth < amp[i] ? smooth : amp[i];
+        }
+    }
+    // Lowest first
+    for (int i = 1; i < found; i++) {
+        for (int j = i; j > 0 && notes[j].midi < notes[j - 1].midi; j--) {
+            Note t = notes[j];
+            notes[j] = notes[j - 1];
+            notes[j - 1] = t;
+        }
+    }
+    // A high note (C5 up) on a whole multiple (2x to 8x) of a lower note found is most likely that note's
+    // harmonic, left over because the removal takes out only part of each (A3's 3rd harmonic reads as E5).
+    // It goes, whichever was found first. Lower down, real chord tones sit on multiples all the time (B3 is
+    // 3x E2 in an E chord), so there only octave doublings go (C4 over C3): they don't change the chord
+    raw_.count = 0;
+    for (int j = 0; j < found; j++) {
+        bool harmonic = false;
+        for (int i = 0; i < raw_.count && !harmonic; i++) {
+            float ratio = NoteHz(notes[j].midi) / NoteHz(raw_.notes[i].midi);
+            long k = lroundf(ratio);
+            bool octave = k == 2 || k == 4 || k == 8;
+            harmonic = k >= 2 && k <= kMaxMultiple && (octave || notes[j].midi >= (float) kHighNote) &&
+                       fabsf(ratio / (float) k - 1.0f) < kPartialTolerance;
+        }
+        if (!harmonic) raw_.notes[raw_.count++] = notes[j];
+    }
+    raw_.main = Pick(raw_.notes, raw_.count);
+}
+
+int PitchDetector::Pick(const Note *notes, int count) const
+{
+    int pick = -1;
+    for (int i = 0; i < count; i++) {
+        if (pick < 0) pick = i;
+        else if (cfg_.strongest ? notes[i].strength > notes[pick].strength : notes[i].midi < notes[pick].midi) pick = i;
+    }
+    return pick;
+}
+
+void PitchDetector::UpdateHeld()
+{
+    bool present[128] = {};
+    for (int i = 0; i < raw_.count; i++) {
+        long k = lroundf(raw_.notes[i].midi);
+        if (k < 0 || k > 127) continue;
+        present[k] = true;
+        lastMidi_[k] = raw_.notes[i].midi;
+        lastStrength_[k] = raw_.notes[i].strength;
+    }
+    int arrived = -1;
+    for (int k = 0; k < 128; k++) {
+        if (present[k]) {
+            if (seen_[k] < 255) seen_[k]++;
+            missed_[k] = 0;
+            if (!on_[k] && seen_[k] >= cfg_.steady) {
+                on_[k] = true;
+                arrived = k;
+            }
+        } else {
+            seen_[k] = 0;
+            if (on_[k] && ++missed_[k] >= cfg_.steady) {
+                on_[k] = false;
+                missed_[k] = 0;
+            }
+        }
+    }
+    if (!cfg_.poly && arrived >= 0) {
+        for (int k = 0; k < 128; k++) on_[k] = k == arrived;  // One note: a new one replaces the old
+    }
+
+    held_ = Frame();
+    held_.levelDb = raw_.levelDb;
+    for (int k = 0; k < 128 && held_.count < kMaxNotes; k++) {
+        if (on_[k]) held_.notes[held_.count++] = {lastMidi_[k], lastStrength_[k]};
+    }
+    if (raw_.main >= 0) {
+        long k = lroundf(raw_.notes[raw_.main].midi);
+        for (int i = 0; i < held_.count; i++) {
+            if (lroundf(held_.notes[i].midi) == k) held_.main = i;
+        }
+    }
+    if (held_.main < 0) held_.main = Pick(held_.notes, held_.count);
+}

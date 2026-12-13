@@ -13,6 +13,7 @@
     <button class="tab" data-tab="chain">Chain editor</button>
     <button class="tab active" data-tab="play">Play</button>
     <button class="tab" data-tab="env">Envelope</button>
+    <button class="tab" data-tab="pitch">Pitch</button>
     <button class="tab" data-tab="render">Render</button>
   </nav>
   <label class="chain-pick" title="The chain every tab works on. With the virtual pedal it restarts on the new chain; a connected pedal runs the chain flashed on it">Chain <select id="chain"></select></label>
@@ -193,6 +194,75 @@
     </div>
   </section>
 
+  <!-- ===== Pitch: the pitch detector's settings, and the notes and chords it finds ===== -->
+  <section id="tab-pitch" class="tab-page">
+    <div class="col pitch-set-col">
+      <div class="panel">
+        <div class="panel-head"><h2>Pitch detection</h2></div>
+        <p class="hint">Finds the notes in the Render tab's input: <b id="pitch-input"></b>. Not wired to any
+          effect yet: this is for choosing the detector and its settings.</p>
+        <div class="pitch-grid" id="pitch-settings">
+          <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
+          <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
+
+          <label>Algorithm</label>
+          <select id="pitch-algo" class="mono-only" title="YIN: how well the signal matches itself shifted by each period (de Cheveigné and Kawahara). Autocorrelation: the McLeod pitch method, autocorrelation scaled so a perfect repeat scores 1">
+            <option value="yin">YIN</option><option value="acf">Autocorrelation (McLeod)</option></select>
+          <select class="poly-only" disabled title="YIN and autocorrelation only ever find one period. Chords use harmonic summation (Klapuri): each note scores its harmonics in the spectrum, the best is taken out, repeat">
+            <option>Harmonic summation (FFT)</option></select>
+
+          <label title="The input is filtered and decimated to this rate before the analysis. The highest note (E6, 1.3 kHz) needs far less than 48 kHz, and each step down cuts the work">Sample rate</label>
+          <select id="pitch-rate"><option value="48000">48 kHz</option><option value="24000">24 kHz</option>
+            <option value="16000">16 kHz</option><option value="12000" selected>12 kHz</option><option value="8000">8 kHz</option></select>
+
+          <label>Lowest note</label><select id="pitch-low"></select>
+          <label>Highest note</label><select id="pitch-high"></select>
+          <span></span>
+          <span class="pitch-presets"><button data-range="23,88" title="5-string bass low B to the guitar's 24th fret high E">B0–E6 bass + guitar</button><button data-range="40,88">E2–E6 guitar</button><button data-range="23,67">B0–G4 bass</button></span>
+
+          <label class="mono-only" title="How clearly the signal has to repeat (0..1) for a period to count. Higher misses more notes; lower finds more wrong ones">Clarity threshold</label>
+          <span class="mono-only range-val"><input id="pitch-thresh" type="range" min="0.5" max="0.99" step="0.01" value="0.85"><span id="pitch-thresh-v"></span></span>
+
+          <label class="poly-only" title="A note has to score at least this much of the strongest note's score">Note threshold</label>
+          <span class="poly-only range-val"><input id="pitch-polythresh" type="range" min="0.05" max="0.8" step="0.01" value="0.3"><span id="pitch-polythresh-v"></span></span>
+          <label class="poly-only">Most notes</label><input class="poly-only" id="pitch-maxnotes" type="number" min="1" max="6" value="6">
+          <label class="poly-only" title="FFT length: longer tells close low notes apart better, but reacts slower">Window (ms)</label>
+          <input class="poly-only" id="pitch-window" type="number" min="20" max="680" step="10" value="170">
+
+          <label title="When several notes pass: in mono, the note it reports; with chords, the one shown in amber (the one an effect would follow)">Lead note</label>
+          <select id="pitch-pick"><option value="lowest">Lowest</option><option value="strongest">Strongest</option></select>
+          <label title="Below this level (RMS of the window) nothing is detected">Gate (dBFS)</label>
+          <input id="pitch-gate" type="number" min="-100" max="0" step="1" value="-50">
+          <label title="A new reading this often">Update every (ms)</label>
+          <input id="pitch-hop" type="number" min="1" max="100" step="1" value="10">
+          <label title="A note shows once it's been found this many readings in a row, and goes once it's been missing as many: stops flicker, adds delay">Steady readings</label>
+          <input id="pitch-steady" type="number" min="1" max="20" step="1" value="2">
+          <label title="Find the notes in the input, or in what the chain (top bar) makes of it: try the rectifier's octaves">Listen to</label>
+          <select id="pitch-of"><option value="in">The input</option><option value="out">The chain's output</option></select>
+        </div>
+        <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
+        <p class="hint" id="pitch-stats"></p>
+      </div>
+    </div>
+    <div class="col pitch-view-col">
+      <div class="panel pitch-now">
+        <div class="transport">
+          <button id="pitch-play" disabled>▶ Play</button>
+          <label><input id="pitch-loop" type="checkbox" checked> loop</label>
+          <label>Volume <input id="pitch-volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+          <span class="seg" id="pitch-instrument"><button data-v="guitar" class="on">Guitar</button><button data-v="bass5">5-string bass</button></span>
+        </div>
+        <div class="pitch-readout"><span id="pitch-chord">–</span><span id="pitch-notes" class="hint"></span></div>
+        <canvas id="pitch-keys"></canvas>
+        <canvas id="pitch-frets"></canvas>
+      </div>
+      <div class="panel pitch-roll-panel">
+        <div class="panel-head"><h2>Notes over time</h2><span class="hint">Click to jump there. Faint blue: each reading; teal: the notes shown (amber: the lead note)</span></div>
+        <canvas id="pitch-roll"></canvas>
+      </div>
+    </div>
+  </section>
+
   <!-- ===== Render ===== -->
   <section id="tab-render" class="tab-page">
     <div class="render-grid">
@@ -206,6 +276,7 @@
             <option value="sweep">sweep 20 Hz-20 kHz</option>
             <option value="noise">white noise</option>
             <option value="impulse">impulse</option>
+            <option value="chords">chords (strummed guitar)</option>
           </select>
           <label>Hz <input id="gen-freq" type="number" value="110" min="20" max="20000" size="6"></label>
           <label>Length s <input id="gen-len" type="number" value="4" min="0.5" max="60" step="0.5" size="4"></label>
@@ -252,6 +323,7 @@
 <div id="toasts"></div>
 <div id="modal" hidden><div class="modal-box"><button id="modal-close">Close</button><pre id="modal-text"></pre></div></div>
 
+<script src="vendor/tonal/tonal.min.js"></script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>
