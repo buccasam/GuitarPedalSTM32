@@ -27,7 +27,7 @@ ifeq ($(origin CC),default)
 CC       := gcc
 endif
 CXX      ?= g++
-CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -DPEDAL_BENCH -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
+CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -DPEDAL_BENCH_PITCH -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
 CFLAGS   := -O2 -g -MMD -MP -isystem $(MINIAUDIO)
 
 # Every .cpp under a folder (make's own wildcard: see tools/render/Makefile)

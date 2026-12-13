@@ -25,6 +25,14 @@ public:
 
     int Channels() const { return channels_; }
 
+    bool BenchRun(float *buf, size_t frames) override
+    {
+        const float *in[kMaxChannels];
+        for (int c = 0; c < channels_; c++) in[c] = buf;
+        Process(in, buf, frames);
+        return true;
+    }
+
     // in[c] for each channel (nullptr: nothing on that input). out may be one of the inputs.
     void Process(const float *const *in, float *out, size_t frames);
     // Two channels, A and B. out may be a or b.

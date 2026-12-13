@@ -105,8 +105,6 @@ void Remote_HandleLine(const char *line)
         Console_Write("ok\n");
         return;
     }
-#ifdef PEDAL_BENCH
-    if (Bench_Command(line)) return;  // make BENCH=1
-#endif
+    if (Bench_Command(line)) return;  // bench fx (bench pitch with make BENCH=1)
     Commands_Run(line, Console_Write);
 }

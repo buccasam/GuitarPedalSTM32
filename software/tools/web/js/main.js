@@ -1493,7 +1493,10 @@ function buildPalette() {
     b.addEventListener('click', onClick);
     pal.append(b);
   };
-  for (const m of modules) add(m.cls, m.kind, () => editor.addNode(m.kind, m), m.desc);
+  for (const m of modules) {
+    const c = cpuOf(m.cls);
+    add(m.cls, m.kind + (c ? ` · ${pct(c.cycles).toFixed(1)}% CPU${c.measured ? '' : ' ≈'}` : ''), () => editor.addNode(m.kind, m), m.desc);
+  }
   add('× Multiply', 'block: A × B (ring mod)', () => editor.addNode('multiply'));
   pal.append(h('p', { className: 'hint', textContent: 'Drag from an output (right) to an input (left). An output can feed several inputs. Delete removes the selection.' }));
 }
@@ -1519,12 +1522,100 @@ function showChain() {
   }
 }
 
+// ---- CPU: what each module costs on the pedal (tools/bench/cpu.json), added up for the chain being edited ----
+
+let cpu = null;  // cpu.json: {clockHz, pc: {factor, base, ...}, pedalBase, modules: {cls: {pc, pedal, ...}}}
+const CPU_BUDGET_KEY = 'pedal.cpuBudget';
+const cpuBudget = () => +(localStorage.getItem(CPU_BUDGET_KEY) || 50);
+const pct = (cycles) => 100 * cycles / (cpu?.clockHz || 280e6);
+// A module's worst case on the pedal: measured there if it has been, else estimated from this PC
+function cpuOf(cls) {
+  const e = cpu?.modules?.[cls];
+  if (e?.pedal != null) return { cycles: e.pedal, measured: true, worst: e.pedalWorst, from: `measured on the pedal (${e.pedalChain}, ${e.pedalDate})` };
+  if (e?.pc != null) return { cycles: e.pc, measured: false, worst: e.pcWorst, from: `estimated from this PC (${cpu.pc?.date})` };
+  return null;
+}
+const cpuBase = () => cpu?.pedalBase?.cycles ?? cpu?.pc?.base ?? 0;
+function chainCpu(graph) {
+  const rows = graph.nodes.filter((n) => n.cls).map((n) => ({ n, c: cpuOf(n.cls) }));
+  const total = cpuBase() + rows.reduce((s, r) => s + (r.c?.cycles ?? 0), 0);
+  return { rows, total, unknown: rows.filter((r) => !r.c).length };
+}
+editor.costText = (n) => { const c = n.cls && cpuOf(n.cls); return c ? ` · ${pct(c.cycles).toFixed(1)}%` : ''; };
+
+function cpuBox() {
+  const { rows, total, unknown } = chainCpu(editor.graph);
+  const budget = cpuBudget();
+  const used = pct(total);
+  const box = h('div', { className: 'cpu-box' });
+  const head = h('div', { className: 'cpu-head' },
+    h('b', { textContent: `CPU ~${used.toFixed(1)}%` }),
+    h('span', { className: 'hint', textContent: ` of ${budget}% budget · ${Math.max(0, budget - used).toFixed(1)}% left` }));
+  const bar = h('div', { className: 'cpu-bar', title: 'Each module at its worst settings, plus the base every chain has. The line is the budget' });
+  bar.append(h('div', { className: 'cpu-fill' + (used > budget ? ' over' : '') }), h('div', { className: 'cpu-mark' }));
+  bar.firstChild.style.width = `${Math.min(100, used)}%`;
+  bar.lastChild.style.left = `${budget}%`;
+  const list = h('div', { className: 'cpu-list' });
+  list.append(h('div', { title: 'The mod matrix, LFOs, envelopes: every chain has these' },
+    h('span', { textContent: 'base' }), h('span', { className: 'hint', textContent: 'every chain' }),
+    h('span', { textContent: `${pct(cpuBase()).toFixed(1)}%` + (cpu?.pedalBase ? '' : ' ≈') })));
+  for (const { n, c } of rows) {
+    list.append(h('div', { title: c ? `${c.from}; worst with ${c.worst}` : 'Not measured yet: Estimate on this PC' },
+      h('span', { textContent: n.name }), h('span', { className: 'hint', textContent: n.cls }),
+      h('span', { textContent: c ? `${pct(c.cycles).toFixed(1)}%${c.measured ? '' : ' ≈'}` : '?' })));
+  }
+  const budgetIn = h('input', { type: 'number', min: 5, max: 100, step: 5, value: budget, title: 'How much of the CPU the chain may use: room is left for the rest (the pitch detector, the UI)' });
+  budgetIn.addEventListener('change', () => { localStorage.setItem(CPU_BUDGET_KEY, String(+budgetIn.value || 50)); showInspector(); });
+  const pcBtn = h('button', { textContent: 'Estimate on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). Scaled to the pedal by a factor calibrated against a chain the pedal measured' });
+  pcBtn.addEventListener('click', async () => {
+    pcBtn.disabled = true; pcBtn.textContent = 'Measuring…';
+    try { cpu = await api('cpu/pc', {}); editor.draw(); buildPalette(); showInspector(); }
+    catch (e) { log(e.message, 'err'); pcBtn.disabled = false; pcBtn.textContent = 'Estimate on this PC'; }
+  });
+  const real = link.connected && !link.virtual;
+  const pedalBtn = h('button', { textContent: 'Measure on pedal', disabled: !real || editorChain !== state.chain,
+    title: real ? (editorChain === state.chain ? 'Run bench fx on the pedal: every module of its chain at its worst settings (the audio clicks while it runs)' : 'Open the chain the pedal runs to measure it')
+      : 'Connect the pedal (not the virtual one) to measure the modules of the chain flashed on it' });
+  pedalBtn.addEventListener('click', () => measureOnPedal(pedalBtn));
+  box.append(head, bar, list,
+    h('div', { className: 'row-controls small' }, h('label', {}, 'Budget ', budgetIn, ' %'), pcBtn, pedalBtn),
+    h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not measured yet. ` : '')
+      + '≈: estimated from this PC; measure on the pedal to be sure. Each module at its worst settings, so the real load is usually less.' }));
+  return box;
+}
+
+async function measureOnPedal(btn) {
+  btn.disabled = true; btn.textContent = 'Measuring…';
+  try {
+    const r = await link.command('bench fx', { timeout: 30000 });
+    if (!r.ok) throw new Error('bench fx: ' + (r.error || 'failed') + ' (firmware from before bench fx? rebuild and flash)');
+    const clsOf = new Map(editor.graph.nodes.filter((n) => n.cls).map((n) => [n.name, n.cls]));
+    const fx = {};
+    let base = null;
+    for (const line of r.lines) {
+      let m = line.match(/^\s*fx (\S+) max [\d.]+% \((\d+) cycles\/s, (.*)\)/);
+      if (m && clsOf.has(m[1])) {
+        const cls = clsOf.get(m[1]);
+        if (!fx[cls] || fx[cls][0] < +m[2]) fx[cls] = [+m[2], m[3]];
+      }
+      m = line.match(/^\s*base [\d.]+% \((\d+) cycles\/s\)/);
+      if (m) base = +m[1];
+    }
+    cpu = await api('cpu/pedal', { chain: state.chain, base, fx });
+    log(`Measured ${Object.keys(fx).length} module(s) on the pedal`);
+    editor.draw();
+    buildPalette();
+  } catch (e) { log(e.message, 'err'); }
+  showInspector();
+}
+
 function showInspector() {
   const box = $('inspector');
   box.innerHTML = '';
   const problems = check(editor.graph, modules);
   if (problems.length) box.append(h('div', { className: 'problems' }, ...problems.map((p) => h('div', { textContent: '⚠ ' + p }))));
   else box.append(h('div', { className: 'hint', textContent: '✓ Ready to build' }));
+  box.append(cpuBox());
   const n = editor.selectedNode();
   if (!n?.cls) {
     box.append(h('p', { className: 'hint', textContent: 'Click a module, then click it again or just type to rename it '
@@ -2317,6 +2408,7 @@ async function start() {
   setOnline(false);
   try {
     [chains, modules, envelopes] = await Promise.all([api('chains'), api('modules'), api('envelopes')]);
+    cpu = await api('cpu').catch(() => null);
   } catch (e) {
     log('The helper is not running: start software/tools/web/serve.py', 'err');
   }

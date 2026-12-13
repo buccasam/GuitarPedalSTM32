@@ -7,7 +7,8 @@ then open http://localhost:8000 in Chrome or Edge (Web Serial needs one of them)
 
 The page talks to the pedal itself, over Web Serial. This helper only:
   - lists, reads and writes chain files (app/chains/<name>.cpp) and envelope files (app/envelopes/<name>.cpp)
-  - lists the modules a chain can use (found in the effects' headers)
+  - lists the modules a chain can use (found in the effects' headers), and what each costs on the pedal's CPU
+    (tools/bench/cpu.json: measured with bench fx on the pedal, or estimated from this PC)
   - builds and flashes the firmware (make / make flash CHAIN=<name>)
   - renders audio through a chain with the PC render tool, and lists sample files (WAV, MP3, FLAC) to render
   - runs a live render for listening while you play with the settings: the render tool keeps running, the
@@ -49,6 +50,7 @@ if os.name == 'nt':
     os.environ['PATH'] = GIT_USR_BIN + os.pathsep + os.environ.get('PATH', '')
     RENDER_CMD = [os.path.join(GIT_USR_BIN, 'sh.exe'), RENDER]
 VPEDAL_DIR = os.path.join(SOFTWARE, 'tools', 'vpedal')  # The virtual pedal: the firmware app on this PC's sound card
+BENCH_DIR = os.path.join(SOFTWARE, 'tools', 'bench')  # What each module costs on the pedal's CPU (bench.py, cpu.json)
 CACHE = os.path.join(HERE, 'cache')  # Rendered WAVs, served as /cache/...; safe to delete
 
 GRAPH_MARK = '// graph: '  # First line of a chain made by the chain editor
@@ -229,6 +231,27 @@ def modules():
         if k and (not needs_more or cls == 'Mixer'):  # Mixer's channel count has a default
             out.append({'cls': cls, 'kind': k, 'header': header, 'desc': desc})
     return out
+
+
+# ---- CPU cost of each module (tools/bench) ----
+
+def bench_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('pedal_bench', os.path.join(BENCH_DIR, 'bench.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+bench_lock = threading.Lock()
+
+
+def cpu_measure_pc():
+    with bench_lock:
+        try:
+            return bench_module().measure_pc(modules(), log=lambda s: None)
+        except RuntimeError as e:
+            raise ValueError(str(e)) from e
 
 
 # ---- Build, flash, render ----
@@ -624,6 +647,14 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'ok': True})
             if route == ('GET', '/api/modules'):
                 return self.send_json(modules())
+            if route == ('GET', '/api/cpu'):
+                return self.send_json(bench_module().load())
+            if route == ('POST', '/api/cpu/pc'):
+                return self.send_json(cpu_measure_pc())
+            if route == ('POST', '/api/cpu/pedal'):
+                with bench_lock:
+                    return self.send_json(bench_module().store_pedal(body.get('chain', ''), body.get('base'),
+                                                                     body.get('fx', {})))
             if route == ('GET', '/api/info'):
                 return self.send_json(chain_info(q.get('chain', '')))
             if route == ('POST', '/api/build'):

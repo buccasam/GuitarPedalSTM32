@@ -1,7 +1,8 @@
 # Command-line build for the STM32H7B0 guitar pedal (mirrors the CubeIDE Debug config).
 #   make            build build/pedal.elf/.hex/.bin
-#   make BENCH=1    also build in the "bench" console command (app/Bench.h): measures what the pitch detector
-#                   costs on this chip. It adds ~34 KB, about a quarter of the 128 KB flash, so it's off by default
+#   make BENCH=1    also build in "bench pitch" (app/Bench.h): measures what the pitch detector costs on this
+#                   chip. It adds ~34 KB, about a quarter of the 128 KB flash, so it's off by default.
+#                   ("bench fx", what each effect costs, is always there)
 #   make flash      build and program via ST-LINK (OpenOCD)
 #   make clean
 
@@ -41,7 +42,7 @@ MCU  := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard
 DEFS := -DDEBUG -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H7B0xx
 BENCH ?= 0
 ifeq ($(BENCH),1)
-DEFS += -DPEDAL_BENCH
+DEFS += -DPEDAL_BENCH_PITCH
 endif
 INCS := -ICore/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc/Legacy \
         -IDrivers/CMSIS/Device/ST/STM32H7xx/Include -IDrivers/CMSIS/Include \
@@ -69,10 +70,10 @@ $(BUILD)/%.s.o: %.s ; @mkdir -p $(@D); $(CC) $(MCU) -x assembler-with-cpp -c $< 
 # Marks which chain the last link used, so switching CHAIN always relinks
 CHAIN_STAMP := $(BUILD)/chain.$(CHAIN)
 $(CHAIN_STAMP): ; @mkdir -p $(@D); rm -f $(BUILD)/chain.*; touch $@
-# The same for BENCH: the console (Remote.cpp) is built with or without the bench command
+# The same for BENCH: app/Bench.cpp is built with or without bench pitch
 BENCH_STAMP := $(BUILD)/bench.$(BENCH)
 $(BENCH_STAMP): ; @mkdir -p $(@D); rm -f $(BUILD)/bench.*; touch $@
-$(call obj,$(PEDAL)/app/Remote.cpp): $(BENCH_STAMP)
+$(call obj,$(PEDAL)/app/Bench.cpp): $(BENCH_STAMP)
 
 $(BUILD)/$(TARGET).elf: $(OBJS) $(CHAIN_STAMP)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@

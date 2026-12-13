@@ -1,0 +1,64 @@
+{
+ "clockHz": 280000000.0,
+ "modules": {
+  "Bpf": {
+   "pc": 10463912,
+   "pcWorst": "all at max"
+  },
+  "Chorus": {
+   "pc": 35893822,
+   "pcWorst": "all at max"
+  },
+  "Detune": {
+   "pc": 21367710,
+   "pcWorst": "at its defaults"
+  },
+  "Flanger": {
+   "pc": 15400971,
+   "pcWorst": "shape at max"
+  },
+  "Flinch": {
+   "pc": 12604369,
+   "pcWorst": "all at max"
+  },
+  "Gain": {
+   "pc": 2528738,
+   "pcWorst": "gain at max"
+  },
+  "Hpf": {
+   "pc": 6750673,
+   "pcWorst": "all at max"
+  },
+  "Lpf": {
+   "pc": 6716268,
+   "pcWorst": "all at max"
+  },
+  "Mixer": {
+   "pc": 3673919,
+   "pcWorst": "all at max"
+  },
+  "Oscillator": {
+   "pc": 7711544,
+   "pcWorst": "at its defaults"
+  },
+  "Rectifier": {
+   "pc": 19996442,
+   "pcWorst": "all at max"
+  },
+  "SoftClip": {
+   "pc": 25420080,
+   "pcWorst": "bias at min"
+  },
+  "Tremolo": {
+   "pc": 7143868,
+   "pcWorst": "shape at max"
+  }
+ },
+ "pc": {
+  "base": 6160000,
+  "baseFactor": 3.721,
+  "calibration": "the pedal's cpu command (commit ff1c9c1): playground all off 2.2 %, fully on (clip hardness 5, tremolo, HPF/BPF/LPF at 48 dB/oct) 18.4 %",
+  "date": "2026-12-13",
+  "factor": 19.66
+ }
+}

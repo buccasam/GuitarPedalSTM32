@@ -48,6 +48,10 @@ public:
     virtual const ParamDesc *CommonParams(size_t &count) const { count = 0; return nullptr; }
     virtual void UpdateCommon(const float *) {}
 
+    // For the CPU bench (app/Bench.h): process buf once, as a chain would (an effect in place, a source
+    // writing into it, a mixer with buf on every input). False for modules with no audio (LFOs, LEDs).
+    virtual bool BenchRun(float *, size_t) { return false; }
+
 protected:
     ~Module() = default;  // Modules are static objects, never deleted through a base pointer
 
@@ -66,6 +70,7 @@ public:
 
     const ParamDesc *CommonParams(size_t &count) const override;
     void UpdateCommon(const float *params) override;
+    bool BenchRun(float *buf, size_t frames) override { Run(buf, frames); return true; }
 
 protected:
     // Implement this: turn buf (dry input) into the fully wet output, in place.
@@ -83,4 +88,6 @@ public:
 
     // Write frames samples of signal into out.
     virtual void Process(float *out, size_t frames) = 0;
+
+    bool BenchRun(float *buf, size_t frames) override { Process(buf, frames); return true; }
 };

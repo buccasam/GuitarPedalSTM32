@@ -191,10 +191,11 @@ export class GraphEditor extends EventTarget {
     const title = n.type === 'input' ? 'Input' : n.type === 'output' ? 'Output' : n.type === 'multiply' ? '× Multiply' : n.name;
     const sub = n.type === 'input' ? 'guitar in' : n.type === 'output' ? 'to the amp' : n.type === 'multiply' ? 'A × B'
       : n.type === 'mixer' ? `${n.cls}: ${Math.max(1, ...this.graph.wires.filter((w) => w.to === n.id).map((w) => w.port + 1))} ch` : n.cls;
+    const cost = n.cls && this.costText ? this.costText(n) : '';  // The page's CPU estimate, " · 3.1%"
     const indent = INPUTS[n.type] > 1 ? 26 : 14;  // Room for the port labels
     const top = (GraphEditor.height(n) - H) / 2;  // Text in the middle of a tall box
     el('text', { x: indent, y: top + 23 }, g).textContent = title;
-    el('text', { x: indent, y: top + 41, class: 'sub' }, g).textContent = sub;
+    el('text', { x: indent, y: top + 41, class: 'sub' }, g).textContent = sub + cost;
 
     // Moving
     g.addEventListener('pointerdown', (e) => {

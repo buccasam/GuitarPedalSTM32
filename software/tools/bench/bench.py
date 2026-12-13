@@ -1,0 +1,193 @@
+"""What each module costs on the pedal's CPU: the chain editor adds these up to show what fits.
+
+Two sources, kept in cpu.json next to this file:
+
+  pedal  measured on the pedal itself with the console command `bench fx` (the chain editor's "Measure on pedal"
+         button stores them): exact, but only for the modules of the chain flashed at the time.
+  pc     measured here, on this PC, by building every module into one test chain and running the same `bench fx`
+         (python bench.py): every module at once, but a PC isn't the pedal. They're scaled by a factor calibrated
+         against what the pedal measured for a whole chain: the playground chain fully on, less all off. (The
+         engine's own work, the base every chain has, is the pedal's all-off measurement.) The PC runs float maths
+         relatively much faster than the pedal's Cortex-M7 (about 15x, against 3x for the engine's bookkeeping),
+         so one factor for both would be wrong.
+
+Each module is measured at its worst: its defaults, each parameter at its min and max, all at min, all at max.
+
+    python bench.py                 measure every module on this PC, update cpu.json
+    python bench.py --show          print cpu.json's estimates
+"""
+import argparse
+import datetime
+import json
+import os
+import re
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SOFTWARE = os.path.dirname(os.path.dirname(HERE))
+PEDAL = os.path.join(SOFTWARE, 'pedal')
+BUILD = os.path.join(HERE, 'build')
+CPU_JSON = os.path.join(HERE, 'cpu.json')
+EXE = '.exe' if os.name == 'nt' else ''
+
+PEDAL_HZ = 280e6
+
+# What the pedal measured for whole chains (the `cpu` command's average; commit ff1c9c1), and the same set-up for
+# the PC bench: the factor that maps PC nanoseconds to pedal cycles comes from these
+CALIBRATION = {
+    'chain': 'playground',
+    'commands': ['set clip.on 1', 'set clip.hardness 5', 'set trem.on 1', 'set hpf.on 1', 'set bpf.on 1', 'set lpf.on 1',
+                 'set hpf.slope 3', 'set bpf.slope 3', 'set lpf.slope 3'],
+    'pedal_on': 0.184,   # 18.4 % average, everything on at 48 dB/oct
+    'pedal_off': 0.022,  # 2.2 %, everything off: the engine's own work (mod matrix, LFOs, envelopes)
+    'note': "the pedal's cpu command (commit ff1c9c1): playground all off 2.2 %, fully on (clip hardness 5, "
+            "tremolo, HPF/BPF/LPF at 48 dB/oct) 18.4 %",
+}
+RUNS = 5  # Each timing is the quickest of this many: the PC's other work only ever adds time
+
+LINE_FX = re.compile(r'^\s*fx (\S+) max [\d.]+% \((\d+) cycles/s, (.*)\)\s*$')
+LINE_NOW = re.compile(r'^\s*now [\d.]+% \((\d+) cycles/s\)')
+LINE_BASE = re.compile(r'^\s*base [\d.]+% \((\d+) cycles/s\)')
+
+
+def parse(text):
+    """bench fx's output -> {'now': cycles/s, 'base': cycles/s, 'fx': {name: (cycles/s, worst at)}}"""
+    out = {'fx': {}}
+    for line in text.splitlines():
+        m = LINE_FX.match(line)
+        if m:
+            out['fx'][m.group(1)] = (int(m.group(2)), m.group(3))
+        elif LINE_NOW.match(line):
+            out['now'] = int(LINE_NOW.match(line).group(1))
+        elif LINE_BASE.match(line):
+            out['base'] = int(LINE_BASE.match(line).group(1))
+    return out
+
+
+def load():
+    try:
+        with open(CPU_JSON, encoding='utf-8') as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {'clockHz': PEDAL_HZ, 'modules': {}}
+
+
+def save(data):
+    with open(CPU_JSON, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(data, f, indent=1, sort_keys=True)
+        f.write('\n')
+
+
+def all_modules_source(mods):
+    """A chain with one of every module, named m0, m1, ... Chain_Process isn't used by bench fx's module runs."""
+    headers = sorted({m['header'] for m in mods})
+    lines = ['// Written by tools/bench/bench.py: every module once, for bench fx', '#include "app/Chain.h"']
+    lines += [f'#include "{h}"' for h in headers]
+    lines += ['const char *const kChainName = "bench";', 'CHAIN_ENVELOPE(default);',
+              'const char *const kChainSetup[] = {nullptr};']
+    for i, m in enumerate(mods):
+        lines.append(f'static {m["cls"]} m{i}("m{i}");')
+    lines.append('static Module *const kModules[] = {' + ', '.join(f'&m{i}' for i in range(len(mods))) + '};')
+    lines += ['Module *const *Chain_Modules(size_t &count)', '{',
+              '    count = sizeof(kModules) / sizeof(kModules[0]);', '    return kModules;', '}',
+              'void Chain_Process(float *, size_t) {}', '']
+    return '\n'.join(lines)
+
+
+def build_and_run(name, chain_src, commands=()):
+    r = subprocess.run(['make', '-j8', f'NAME={name}', f'CHAIN_SRC={chain_src}'], cwd=HERE, capture_output=True,
+                       text=True, encoding='utf-8', errors='replace')
+    if r.returncode:
+        raise RuntimeError('bench build failed:\n' + (r.stdout + r.stderr)[-3000:])
+    exe = os.path.join(BUILD, f'bench-{name}{EXE}')
+    r = subprocess.run([exe, *commands], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=600)
+    if r.returncode:
+        raise RuntimeError(f'bench-{name} failed: {r.stderr[-2000:]}')
+    return r.stdout
+
+
+def measure_pc(mods=None, log=print):
+    """Every module on this PC, plus the calibration chain: updates and returns cpu.json's data. mods: the
+    chain editor's module list (serve.modules()), found here when not given"""
+    if mods is None:
+        sys.path.insert(0, os.path.join(SOFTWARE, 'tools', 'web'))
+        import serve
+        mods = serve.modules()
+    os.makedirs(BUILD, exist_ok=True)
+    src = os.path.join(BUILD, 'all_modules.cpp')
+    text = all_modules_source(mods)
+    old = open(src, encoding='utf-8').read() if os.path.exists(src) else None
+    if old != text:
+        with open(src, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(text)
+
+    log('building and timing every module on this PC...')
+    runs = [parse(build_and_run('all', 'build/all_modules.cpp')) for _ in range(RUNS)]
+    log('calibrating against the ' + CALIBRATION['chain'] + ' chain...')
+    cal_src = '../../pedal/app/chains/%s.cpp' % CALIBRATION['chain']
+    off = min(parse(build_and_run(CALIBRATION['chain'], cal_src))['now'] for _ in range(RUNS))
+    on = min(parse(build_and_run(CALIBRATION['chain'], cal_src, CALIBRATION['commands']))['now'] for _ in range(RUNS))
+    # Pedal cycles per PC nanosecond, for the effects' own work
+    factor = (CALIBRATION['pedal_on'] - CALIBRATION['pedal_off']) * PEDAL_HZ / max(1, on - off)
+    data = load()
+    data['clockHz'] = PEDAL_HZ
+    data['pc'] = {
+        'date': datetime.date.today().isoformat(),
+        'factor': round(factor, 3),
+        'baseFactor': round(CALIBRATION['pedal_off'] * PEDAL_HZ / max(1, off), 3),  # For comparison only
+        'calibration': CALIBRATION['note'],
+        'base': round(CALIBRATION['pedal_off'] * PEDAL_HZ),
+    }
+    modules = data.setdefault('modules', {})
+    for i, m in enumerate(mods):
+        times = [r['fx'][f'm{i}'] for r in runs if f'm{i}' in r['fx']]
+        if not times:
+            continue
+        best = min(times, key=lambda t: t[0])
+        entry = modules.setdefault(m['cls'], {})
+        entry['pc'] = round(best[0] * factor)
+        entry['pcWorst'] = best[1]
+    save(data)
+    return data
+
+
+def store_pedal(chain, base, fx):
+    """What `bench fx` measured on the pedal: base (cycles/s), fx {class: [cycles/s, worst at]}"""
+    data = load()
+    today = datetime.date.today().isoformat()
+    if base:
+        data['pedalBase'] = {'cycles': int(base), 'chain': chain, 'date': today}
+    for cls, (cycles, worst) in fx.items():
+        e = data.setdefault('modules', {}).setdefault(cls, {})
+        # A module that appears twice in a chain: keep the worse
+        if e.get('pedalDate') == today and e.get('pedalChain') == chain and e.get('pedal', 0) > cycles:
+            continue
+        e.update({'pedal': int(cycles), 'pedalWorst': worst, 'pedalChain': chain, 'pedalDate': today})
+    save(data)
+    return data
+
+
+def show(data):
+    hz = data.get('clockHz', PEDAL_HZ)
+    pc = data.get('pc', {})
+    print(f"PC factor {pc.get('factor')} pedal cycles per PC ns ({pc.get('date')}; {pc.get('calibration')})")
+    base = data.get('pedalBase', {}).get('cycles') or pc.get('base')
+    if base:
+        print(f"{'base (every chain)':24} {100 * base / hz:6.2f} %")
+    for cls, e in sorted(data.get('modules', {}).items()):
+        if 'pedal' in e:
+            print(f"{cls:24} {100 * e['pedal'] / hz:6.2f} %  measured on the pedal ({e.get('pedalWorst', '')})")
+        elif 'pc' in e:
+            print(f"{cls:24} {100 * e['pc'] / hz:6.2f} %  estimated from this PC ({e.get('pcWorst', '')})")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('--show', action='store_true', help="print cpu.json's estimates without measuring")
+    a = ap.parse_args()
+    show(load() if a.show else measure_pc())
+
+
+if __name__ == '__main__':
+    main()

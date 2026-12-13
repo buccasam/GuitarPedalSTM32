@@ -177,6 +177,14 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 #inspector label { display: block; margin: 6px 0; }
 #inspector .problems { color: var(--warn); font-size: 12px; }
 #inspector .mod-title { margin: 12px 0 2px; }
+.cpu-box { margin: 8px 0 12px; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; }
+.cpu-bar { position: relative; height: 8px; background: var(--panel2); border-radius: 4px; margin: 6px 0; }
+.cpu-fill { height: 100%; background: var(--accent); border-radius: 4px; }
+.cpu-fill.over { background: var(--err); }
+.cpu-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--warn); }
+.cpu-list > div { display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; font-size: 12px; }
+.cpu-list .hint { margin: 0; }
+.cpu-box input[type=number] { width: 52px; }
 .param-ref { display: flex; flex-direction: column; gap: 2px; margin-bottom: 6px; }
 .param-ref button { display: grid; grid-template-columns: 1fr auto; gap: 0 8px; text-align: left; padding: 3px 6px; font-size: 12px; }
 .param-ref code { grid-column: 1 / -1; color: var(--accent); }
