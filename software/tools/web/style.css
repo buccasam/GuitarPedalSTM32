@@ -321,3 +321,10 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .pitch-roll-panel { flex: 1; min-height: 200px; display: flex; flex-direction: column; }
 #pitch-roll { flex: 1; min-height: 160px; cursor: pointer; }
 #tab-pitch.live .file-only, #tab-pitch:not(.live) .live-only { display: none; }
+#tab-pitch.poly .mono-view { display: none; }
+#pitch-tuner { height: 54px; width: 100%; }
+.pitch-tuner-panel .panel-head { gap: 10px; align-items: baseline; }
+#tuner-note { font-size: 20px; font-weight: 700; color: var(--warn); margin-left: auto; }
+#tuner-cents { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
+.pitch-rec-row input { flex: 1; min-width: 0; }
+#pitch-rec.recording { background: #a3313a; border-color: #d0444f; color: #fff; }

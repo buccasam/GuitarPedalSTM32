@@ -61,6 +61,47 @@ export function chordName(notes) {
   return { name: pcs.map((p) => NAMES[p]).join(' '), detail };
 }
 
+// ---- Tuner ----
+
+// A strip from -50 to +50 cents with a needle at `cents` (null: no note). Green within 5 cents
+export function drawTuner(canvas, cents) {
+  const { ctx, w, h } = fit(canvas);
+  ctx.clearRect(0, 0, w, h);
+  const pad = 24, mid = w / 2, xOf = (c) => mid + (c / 50) * (mid - pad), base = h - 18;
+  ctx.fillStyle = 'rgba(47,196,178,.18)';
+  ctx.fillRect(xOf(-5), 4, xOf(5) - xOf(-5), base - 4);
+  ctx.font = '10px system-ui';
+  ctx.textAlign = 'center';
+  for (let c = -50; c <= 50; c += 5) {
+    const major = c % 10 === 0;
+    ctx.strokeStyle = c === 0 ? COLORS.text : major ? '#6b7480' : COLORS.line;
+    ctx.lineWidth = c === 0 ? 2 : 1;
+    ctx.beginPath();
+    ctx.moveTo(xOf(c), base - (c === 0 ? base - 4 : major ? 14 : 8));
+    ctx.lineTo(xOf(c), base);
+    ctx.stroke();
+    if (major) {
+      ctx.fillStyle = COLORS.dim;
+      ctx.fillText(c > 0 ? '+' + c : c, xOf(c), h - 4);
+    }
+  }
+  ctx.fillStyle = COLORS.dim;
+  ctx.font = '600 14px system-ui';
+  ctx.fillText('♭', pad / 2, base / 2 + 5);
+  ctx.fillText('♯', w - pad / 2, base / 2 + 5);
+  if (cents == null) return;
+  const c = Math.max(-50, Math.min(50, cents)), a = Math.abs(cents);
+  const color = a <= 5 ? COLORS.held : a <= 15 ? COLORS.main : '#e0605a';
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 4;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(xOf(c), 6);
+  ctx.lineTo(xOf(c), base);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
 // ---- Frames ----
 
 // The frame showing at time t (seconds): the last one at or before it

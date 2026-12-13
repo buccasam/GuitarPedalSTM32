@@ -308,6 +308,11 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     **Live** follows what you play: start 🎸 Virtual pedal (top right), then press **● Listen**. The virtual pedal
     runs the detector on its interface input and sends a reading every hop; changing a setting restarts it with
     the new one. The roll then shows the last 10 seconds.
+  - **⏺ Record** (Live): records the interface input, dry, to `samples/recordings/<name>.wav` (git-ignored; a name
+    already used gets `-2`...), with or without Listen on. Next to it, `<name>.pitch.txt` keeps the settings and
+    every reading the detector showed meanwhile. The recording then shows up as a sample in File mode and the
+    Render tab, for tuning the detector on real playing.
+  - **Tuner** (One note, under the settings): the nearest note and how many cents off it, green within 5.
   - **Settings** (left): one note (YIN or autocorrelation) or chords (harmonic summation), the analysis sample rate,
     the lowest and highest note expected (presets for bass and guitar), the threshold, which note leads (lowest or
     strongest), the gate, how often it updates and how many steady readings a note needs. Remembered in the

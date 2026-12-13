@@ -245,7 +245,17 @@
           <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
         </div>
         <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
+        <div class="row-controls live-only pitch-rec-row">
+          <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
+          <button id="pitch-rec" title="Record the interface's input, dry (what the detector hears), with or without Listen on">⏺ Record</button>
+        </div>
+        <p class="hint live-only">Saves to <b>samples/recordings/&lt;name&gt;.wav</b>, plus what the detector showed meanwhile
+          (<b>&lt;name&gt;.pitch.txt</b>). It then shows up as a sample in File mode and the Render tab.</p>
         <p class="hint" id="pitch-stats"></p>
+      </div>
+      <div class="panel mono-view pitch-tuner-panel" title="How far the note is from the nearest note (A4 = 440 Hz), in cents. Green: within 5">
+        <div class="panel-head"><h2>Tuner</h2><span id="tuner-note">–</span><span id="tuner-cents" class="hint"></span></div>
+        <canvas id="pitch-tuner"></canvas>
       </div>
     </div>
     <div class="col pitch-view-col">

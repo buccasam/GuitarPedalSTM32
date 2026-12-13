@@ -56,6 +56,7 @@ NAME_RE = re.compile(r'^[a-z][a-z0-9_]{0,23}$')
 GENERATORS = ['gen:pluck', 'gen:sine', 'gen:sweep', 'gen:noise', 'gen:impulse', 'gen:chords']
 
 sample_dirs = []
+RECORDINGS = os.path.join(REPO, 'samples', 'recordings')  # The virtual pedal's recordings (Pitch tab, Live): git-ignored
 make_lock = threading.Lock()  # One build or flash at a time: they share the firmware's build folder
 
 
@@ -458,7 +459,8 @@ class VirtualPedal:
     def __init__(self, req):
         exe = vpedal_build(req.get('chain', ''))
         args = [exe, '--channel', str(int(req.get('channel', 1))), '--gain', str(float(req.get('gain', 0))),
-                '--volume', str(float(req.get('volume', 1)))]
+                '--volume', str(float(req.get('volume', 1))), '--rec-dir', RECORDINGS]
+        os.makedirs(RECORDINGS, exist_ok=True)
         if req.get('asio') is not None and int(req['asio']) >= 0:
             args += ['--asio', str(int(req['asio']))]  # One ASIO driver does input and output
         else:
@@ -486,6 +488,9 @@ class VirtualPedal:
             line = prefix + raw.decode('utf-8', errors='replace').rstrip('\r\n')
             if prefix:
                 self.errors.append(line[len(prefix):])
+            elif line.startswith('@pitchrec saved'):
+                global _samples_cache
+                _samples_cache = None  # The new recording shows in the Render tab's samples
             elif line.startswith('audio '):
                 self.audio = line[6:]
                 self.started.set()
@@ -701,6 +706,8 @@ def main():
                          'Default: the repository\'s samples folder and IDMT-SMT-GUITAR_V2 next to the '
                          'repository, those that exist')
     args = ap.parse_args()
+    if not args.samples:
+        os.makedirs(RECORDINGS, exist_ok=True)  # So samples/ exists, and recordings show up as samples
     dirs = args.samples or [os.path.join(REPO, 'samples'), os.path.join(os.path.dirname(REPO), 'IDMT-SMT-GUITAR_V2')]
     sample_dirs.extend(os.path.abspath(d) for d in dirs if os.path.isdir(d))
 

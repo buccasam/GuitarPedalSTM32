@@ -18,6 +18,7 @@
 //                         total a guitar would hear. Turn the speakers down: the clicks are loud
 //   --gain <dB>           input gain before the pedal (default 0): the interface's level isn't the pedal's
 //   --volume <0..2>       output volume (default 1)
+//   --rec-dir <dir>       where "pitch rec <name>" saves recordings of the input (LivePitch.h)
 //
 // stdin and stdout are the pedal's UART console: the same commands and replies, "watch on" and its '@' lines.
 // On top of that, lines from the web app move the hardware, with no reply:
@@ -27,6 +28,7 @@
 //   hw gain <dB>, hw volume <0..2>            input gain, output volume (PC only)
 //   hw bypass <1|0>                           hear the input instead (before/after; PC only)
 //   pitch on <name=value ...>, pitch off      live pitch detection on the input, "@pitch" lines (LivePitch.h)
+//   pitch rec <name>, pitch rec off           record the input to --rec-dir/<name>.wav
 // "quit" or the end of stdin stops it.
 //
 // At start-up each knob and toggle is put where its route's parameter already is, so nothing jumps when the
@@ -67,7 +69,7 @@ void Sleep1ms()
 void Usage()
 {
     fprintf(stderr, "usage: vpedal.sh <chain> [--list-devices] [--asio <n>] [--in <n>] [--out <n>] [--channel <n>] [--period <frames>]\n"
-                    "                         [--shared] [--gain <dB>] [--volume <0..2>] [--measure-latency]\n");
+                    "                         [--shared] [--gain <dB>] [--volume <0..2>] [--rec-dir <dir>] [--measure-latency]\n");
 }
 
 // Where a control must be for its abs route to give the parameter its current value: 0..1
@@ -127,6 +129,7 @@ int main(int argc, char **argv)
         else if (a == "--measure-latency") audio.measure = true;
         else if (a == "--gain") gainDb = (float) atof(next());
         else if (a == "--volume") volume = (float) atof(next());
+        else if (a == "--rec-dir") LivePitch_SetRecordDir(next());
         else {
             Usage();
             return 2;

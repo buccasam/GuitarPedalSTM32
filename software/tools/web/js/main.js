@@ -11,7 +11,7 @@ import { GraphEditor } from './grapheditor.js';
 import { check, generate, parseSetup, parseEnvelope, TEMPLATES } from './chaingen.js';
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
-import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
+import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, props = {}, ...children) => {
@@ -248,6 +248,7 @@ $('connect').addEventListener('click', async () => {
 link.addEventListener('close', async () => {
   if (restartingVirtual) return;  // Switching chains: it comes straight back
   pitchLiveStop(false);
+  pitchRecEnded();
   setOnline(false);
   log('pedal disconnected: working offline', 'info');
   hwTouched.clear();
@@ -305,6 +306,9 @@ link.addEventListener('event', (e) => {
       break;
     case 'pitchinfo':  // Virtual pedal, live pitch: "@pitchinfo <rate> <window s> <hop s> <delay s> <ops/s>"
       pitchLiveInfo(w);
+      break;
+    case 'pitchrec':
+      pitchRecEvent(w);
       break;
     case 'pitch':  // "@pitch <s> <dB> <held main> <n> <midi> <strength>... <n> <midi> <strength>..."
       pitchLiveFrame(w);
@@ -1832,6 +1836,7 @@ function pitchSettingsChanged() {
   $('pitch-thresh-v').textContent = (+saved.thresh).toFixed(2);
   $('pitch-polythresh-v').textContent = (+saved.polythresh).toFixed(2);
   $('tab-pitch').classList.toggle('live', saved.source === 'live');
+  $('tab-pitch').classList.toggle('poly', saved.mode === 'poly');
   if (saved.source !== 'live' && pitchLive.on) pitchLiveStop();
   if (pitchLive.on) {  // Listening live: the virtual pedal restarts the detector with the new settings
     clearTimeout(pitchRestartTimer);
@@ -1907,6 +1912,57 @@ function pitchLiveStart() {
   msg.textContent = 'listening…';
   updatePitchButton();
   pitchDirty = true;
+}
+
+// Recording the interface's input (Live): the virtual pedal writes samples/recordings/<name>.wav
+const pitchRec = { on: false, started: 0, timer: null };
+function pitchRecShow() {
+  const s = Math.floor((performance.now() - pitchRec.started) / 1000);
+  $('pitch-rec').textContent = pitchRec.on ? `■ Stop  ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}` : '⏺ Record';
+  $('pitch-rec').classList.toggle('recording', pitchRec.on);
+}
+function pitchRecEnded() {
+  pitchRec.on = false;
+  clearInterval(pitchRec.timer);
+  pitchRecShow();
+}
+$('pitch-rec').addEventListener('click', () => {
+  const msg = $('pitch-msg');
+  if (!link.virtual) {
+    msg.textContent = 'start 🎸 Virtual pedal first (top right): it records the audio interface';
+    msg.classList.add('err');
+    return;
+  }
+  if (pitchRec.on) { link.post(['pitch rec off']); return; }
+  const stamp = new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '-');
+  const name = $('pitch-rec-name').value.trim().replace(/\s+/g, '-') || 'rec-' + stamp;
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(name)) {
+    msg.textContent = 'name: letters, digits, - _ . only';
+    msg.classList.add('err');
+    return;
+  }
+  link.post([`pitch rec ${name}`]);
+});
+function pitchRecEvent(w) {  // "@pitchrec started <file>", "@pitchrec saved <file> <s>", "@pitchrec error <why>"
+  const msg = $('pitch-msg');
+  if (w[1] === 'started') {
+    pitchRec.on = true;
+    pitchRec.started = performance.now();
+    clearInterval(pitchRec.timer);
+    pitchRec.timer = setInterval(pitchRecShow, 250);
+    pitchRecShow();
+    msg.classList.remove('err');
+    msg.textContent = `recording samples/recordings/${w[2]}…`;
+  } else if (w[1] === 'saved') {
+    pitchRecEnded();
+    msg.classList.remove('err');
+    msg.textContent = `saved samples/recordings/${w[2]} (${w[3]} s)`;
+    log(`recording saved: samples/recordings/${w[2]} (${w[3]} s)`, 'info');
+  } else {
+    pitchRecEnded();
+    msg.textContent = 'recording: ' + w.slice(2).join(' ');
+    msg.classList.add('err');
+  }
 }
 
 function pitchLiveStop(send = true) {
@@ -2004,6 +2060,7 @@ function showPitchAt(t) {
 // One reading on the keyboard, the fretboard and the readout. mode: 'mono' or 'poly'
 function showPitchFrame(f, mode, low, high) {
   const held = f ? f[4] : [], main = f ? f[2] : -1;
+  if (!held.length) tuner.note = null;
   drawKeyboard($('pitch-keys'), low, high, held, main);
   drawFretboard($('pitch-frets'), INSTRUMENTS[segValue('pitch-instrument')], held, main);
   if (!held.length) {
@@ -2012,6 +2069,9 @@ function showPitchFrame(f, mode, low, high) {
   } else if (mode === 'mono') {
     const [m, clarity] = held[0];
     const cents = Math.round((m - Math.round(m)) * 100);
+    tuner.target = (m - Math.round(m)) * 100;
+    if (tuner.note !== Math.round(m)) tuner.at = tuner.target;  // A new note: the needle jumps, then settles
+    tuner.note = Math.round(m);
     $('pitch-chord').textContent = noteName(m);
     $('pitch-notes').textContent = `${noteHz(m).toFixed(1)} Hz · ${cents >= 0 ? '+' : ''}${cents} cents · clarity ${clarity.toFixed(2)}`;
   } else {
@@ -2021,7 +2081,25 @@ function showPitchFrame(f, mode, low, high) {
   }
 }
 
+// The tuner's needle eases toward the latest reading, so it doesn't jitter
+const tuner = { note: null, target: 0, at: 0 };
+function animateTuner() {
+  if (segValue('pitch-mode') !== 'mono') return;
+  if (tuner.note == null) {
+    drawTuner($('pitch-tuner'), null);
+    $('tuner-note').textContent = '–';
+    $('tuner-cents').textContent = '';
+    return;
+  }
+  tuner.at += (tuner.target - tuner.at) * 0.25;
+  drawTuner($('pitch-tuner'), tuner.at);
+  const c = Math.round(tuner.at);
+  $('tuner-note').textContent = noteName(tuner.note);
+  $('tuner-cents').textContent = Math.abs(c) <= 2 ? 'in tune' : `${c > 0 ? '+' : ''}${c} cents`;
+}
+
 function animatePitch() {
+  if ($('tab-pitch').classList.contains('active')) animateTuner();
   if (!$('tab-pitch').classList.contains('active')) {
     // Not shown: nothing to draw
   } else if (pitchLive.on) {
