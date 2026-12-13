@@ -14,13 +14,13 @@
     <button class="tab active" data-tab="play">Play</button>
     <button class="tab" data-tab="env">Envelope</button>
     <button class="tab" data-tab="pitch">Pitch</button>
-    <button class="tab" data-tab="render">Render</button>
+    <button class="tab" data-tab="render">Samples</button>
   </nav>
   <label class="chain-pick" title="The chain every tab works on. With the virtual pedal it restarts on the new chain; a connected pedal runs the chain flashed on it">Chain <select id="chain"></select></label>
   <label class="chain-pick" title="The envelope file in use (app/envelopes/&lt;name&gt;.cpp): picking one puts its detector and envelope settings in place now. Save them from the Envelope tab">Envelope <select id="envfile"></select></label>
   <div class="status">
     <span id="status-audio"></span>
-    <span class="listen" title="Hear the Play tab's chain and settings on this computer, live: the pedal's code runs on the PC (input: Render tab)">
+    <span class="listen" title="Hear the Play tab's chain and settings on this computer, live: the pedal's code runs on the PC (input: Samples tab)">
       <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
       <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
     </span>
@@ -199,12 +199,19 @@
     <div class="col pitch-set-col">
       <div class="panel">
         <div class="panel-head"><h2>Pitch detection</h2></div>
-        <p class="hint file-only">Finds the notes in the Render tab's input: <b id="pitch-input"></b>. Not wired to any
+        <p class="hint file-only">Finds the notes in the Samples tab's input: <b id="pitch-input"></b>. Not wired to any
           effect yet: this is for choosing the detector and its settings.</p>
         <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
           interface's input (start it with 🎸 Virtual pedal, top right). Not wired to any effect yet.</p>
+        <div class="row-controls pitch-preset-row">
+          <label title="Settings for a purpose, chosen with tools/pitch/eval.py on the labelled recordings. Your own are saved with them (tools/pitch/presets.json)">Preset
+            <select id="pitch-preset"></select></label>
+          <button id="pitch-preset-save" title="Save the settings below as a preset">Save as…</button>
+          <button id="pitch-preset-delete" title="Delete this preset (only your own)">✕</button>
+        </div>
+        <p class="hint" id="pitch-preset-info"></p>
         <div class="pitch-grid" id="pitch-settings">
-          <label title="File: the Render tab's input, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
+          <label title="File: the Samples tab's input, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
           <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live">Live</button></div>
           <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
           <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
@@ -228,6 +235,10 @@
           <span class="mono-only clarity-only range-val"><input id="pitch-thresh" type="range" min="0.5" max="0.99" step="0.01" value="0.85"><span id="pitch-thresh-v"></span></span>
           <label class="mono-only peak-only" title="A spectral peak within this many dB of the strongest counts as a note (or one's harmonic). Higher finds quieter low notes, and more noise">Peak range (dB)</label>
           <span class="mono-only peak-only range-val"><input id="pitch-peakdb" type="range" min="6" max="40" step="1" value="15"><span id="pitch-peakdb-v"></span></span>
+          <label class="mono-only peak-only" title="A jump this big in the level (2 ms against the 20 ms before) is a picked note's attack: until a whole window has passed, only what came since is analysed. Faster on picked notes. 0: off">Attack (dB)</label>
+          <input class="mono-only peak-only" id="pitch-onset" type="number" min="0" max="40" step="1" value="9">
+          <label class="mono-only peak-only" title="Where the window peaks: 0.5 the middle; higher counts the newest samples most, so a slurred or hammered note (no attack) takes over sooner">Favour newest</label>
+          <span class="mono-only peak-only range-val"><input id="pitch-skew" type="range" min="0.5" max="0.95" step="0.05" value="0.5"><span id="pitch-skew-v"></span></span>
           <label class="mono-only" title="At least two periods of the lowest note; longer separates the notes of a chord better (for the lowest note), but reacts slower. 50 ms suits guitar">Window (ms)</label>
           <input class="mono-only" id="pitch-mwin" type="number" min="0" max="300" step="5" value="50">
 
@@ -249,12 +260,7 @@
           <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
         </div>
         <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
-        <div class="row-controls live-only pitch-rec-row">
-          <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
-          <button id="pitch-rec" title="Record the interface's input, dry (what the detector hears), with or without Listen on">⏺ Record</button>
-        </div>
-        <p class="hint live-only">Saves to <b>samples/recordings/&lt;name&gt;.wav</b>, plus what the detector showed meanwhile
-          (<b>&lt;name&gt;.pitch.txt</b>). It then shows up as a sample in File mode and the Render tab.</p>
+        <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Samples tab.</p>
         <p class="hint" id="pitch-stats"></p>
       </div>
       <div class="panel mono-view pitch-tuner-panel" title="How far the note is from the nearest note (A4 = 440 Hz), in cents. Green: within 5">
@@ -281,11 +287,13 @@
     </div>
   </section>
 
-  <!-- ===== Render ===== -->
+  <!-- ===== Samples: the input (a sample, a generator, a recording), its waveform and labels, and renders ===== -->
   <section id="tab-render" class="tab-page">
     <div class="render-grid">
       <div class="panel">
-        <h2>Input</h2>
+        <div class="panel-head"><h2>Input</h2>
+          <span><button id="sample-import" title="Copy WAV, MP3 or FLAC files into samples/imported, to render, listen to and label">Import…</button>
+            <input id="sample-file" type="file" accept=".wav,.mp3,.flac,audio/*" hidden multiple></span></div>
         <label><input type="radio" name="render-src" value="gen" checked> Generator</label>
         <div class="indent">
           <select id="gen-kind">
@@ -306,6 +314,13 @@
           <ul id="sample-list"></ul>
           <div id="sample-chosen" class="hint"></div>
         </div>
+        <h3>Record</h3>
+        <div class="row-controls rec-row">
+          <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
+          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch tab, Live), what it showed is saved next to it">⏺ Record</button>
+        </div>
+        <p class="hint">With 🎸 Virtual pedal on: saves <b>samples/recordings/&lt;name&gt;.wav</b> and picks it here, to label.
+          <span id="rec-msg"></span></p>
       </div>
 
       <div class="panel">
@@ -332,7 +347,30 @@
         <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
         <span id="levels" class="hint"></span>
       </div>
-      <canvas id="wave" height="180"></canvas>
+      <div class="row-controls small wave-tools">
+        <button id="wave-out" title="Zoom out (mouse wheel down)">−</button><button id="wave-in" title="Zoom in (mouse wheel up)">+</button>
+        <button id="wave-fit" title="The whole sample">Fit</button>
+        <span class="hint" id="wave-view"></span>
+        <span class="hint">Wheel: zoom · Shift+wheel: scroll · Drag: select · Click: play from there</span>
+      </div>
+      <canvas id="wave"></canvas>
+      <div class="label-tools" id="label-tools">
+        <div class="row-controls small">
+          <b>Labels</b><span class="hint" id="label-what">pick a sample to label it</span>
+        </div>
+        <div class="row-controls small">
+          <label title="The selection: drag on the waveform, or click a label">From <input id="label-on" type="number" step="0.001" min="0"> to
+            <input id="label-end" type="number" step="0.001" min="0"> s</label>
+          <label title="What's played: note names, lowest first (E2 B2 E3; C#4 = the C# above middle C)">Notes <input id="label-notes" size="18" spellcheck="false" placeholder="E2 B2 E3"></label>
+          <label title="Notes that may or may not sound (a string still ringing, a strong harmonic): neither credit nor error">Optional <input id="label-optional" size="10" spellcheck="false"></label>
+          <button id="label-suggest" title="Run the chord detector (preset Chords) over the selection and fill in the notes it found most of the time: check them!">Suggest</button>
+          <button id="label-add" class="primary">Add</button>
+          <button id="label-update" title="Change the chosen label (amber)">Update</button>
+          <button id="label-delete">✕ Delete</button>
+          <button id="label-save" title="Write this sample's labels to tools/pitch/labels.json, which tools/pitch/eval.py scores the detector against">Save labels</button>
+          <span class="hint" id="label-msg"></span>
+        </div>
+      </div>
       <canvas id="spectrum" height="220"></canvas>
     </div>
   </section>

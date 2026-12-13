@@ -191,7 +191,7 @@ export class EnvScope {
     if (!visible.length) {
       g.fillStyle = '#8c96a1';
       g.textAlign = 'center';
-      g.fillText('No input yet: 🎧 Listen (input: Render tab), or connect the pedal and play', (left + right) / 2, h / 2);
+      g.fillText('No input yet: 🎧 Listen (input: Samples tab), or connect the pedal and play', (left + right) / 2, h / 2);
     }
   }
 }

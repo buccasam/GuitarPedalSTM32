@@ -50,6 +50,12 @@ struct PitchConfig {
     float threshold = 0.85f;     // Mono, YIN and autocorrelation: clarity a period needs, 0..1
     float peakDb = 15.0f;        // Mono, peak: a spectral peak within this many dB of the strongest is a note
     float monoWindowMs = 50.0f;  // Mono: the window, at least two periods of the lowest note (0: just that)
+    float onsetDb = 9.0f;        // Mono, peak: a jump this big in the level (over 2 ms, against the loudest 2 ms of the 6-20 ms before) is
+                                 // a picked note's attack: until a whole window has passed, only what came since
+                                 // is analysed, once it holds two periods of the note (0: off, the whole window)
+    float skew = 0.5f;           // Mono, peak: where the window peaks, 0.5 = the middle (Hann); higher favours the newest
+                                 // samples, so a new note (a slur, a hammer-on, no attack) takes over sooner
+    float minClarity = 0.0f;     // Mono, peak: how clearly the note must repeat (YIN, 0..1) to be reported
     bool  strongest = false;     // Which note leads when several pass: the lowest, or the strongest
     float gateDb = -50.0f;       // Window level (RMS, dBFS) below which nothing is detected
     float hopMs = 10.0f;         // How often it analyses
@@ -68,7 +74,7 @@ struct PitchConfig {
                                  // harmonics of (C3 G3 C4 E4 G4 are C2's 2nd to 6th), which isn't played
 
     // One setting by name, as the render tool's --pitch and a console command would give it:
-    // mode mono|poly, algo yin|acf|peak, peakdb, mwin, rate, low, high, thresh, pick lowest|strongest, gate, hop, steady,
+    // mode mono|poly, algo yin|acf|peak, peakdb, mwin, onset, skew, minclarity, rate, low, high, thresh, pick lowest|strongest, gate, hop, steady,
     // maxnotes, polythresh, window, tune, autotune, inharm, octaves, octratio, fund. False if the name or value isn't known.
     bool Set(const char *key, const char *value);
 };
@@ -130,6 +136,12 @@ private:
     size_t fftN_ = 0;           // Mono peak: FFT length (the window, zero-padded)
     size_t tauMin_ = 2, tauMax_ = 2;
     size_t hop_ = 1, sinceHop_ = 0, filled_ = 0, write_ = 0;
+    // Attacks (mono peak): the level in 2 ms blocks, the last 8 of them, and the samples since the last attack
+    static constexpr int kOnsetBlocks = 10;
+    size_t blockLen_ = 24, blockFill_ = 0, sinceOnset_ = 0;
+    double blockAcc_ = 0.0;
+    float  blockE_[kOnsetBlocks] = {};
+    int    blockAt_ = 0;
     double ops_ = 0.0;
 
     float ring_[kMaxBuf] = {};

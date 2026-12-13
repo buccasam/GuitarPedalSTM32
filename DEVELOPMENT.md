@@ -186,6 +186,15 @@ can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
   double precision. The FPU handles doubles in hardware, but they are slower and `sin()`/`pow()` on doubles are much slower than `sinf()`/`powf()`.
 - Do expensive parameter maths, such as filter coefficients and `powf`, in the main loop when a knob changes, not per sample.
 - To measure load, send `cpu` over UART: average and peak since the last `cpu`, in percent of the time available.
+- `bench fx` (always built, ~2.6 KB) times each module of the flashed chain on its own, at its defaults and with each
+  parameter at its min and max, and prints the worst case per module (`fx <name> max X.XX% (... <param> at max)`),
+  plus the whole engine now and with every effect off (`base`). Each timed block runs with interrupts off, so expect clicks while it runs.
+- **Each effect's cost on the PC.** `python3 software/tools/bench/bench.py` builds every module into a PC bench,
+  runs `bench fx` and scales the result to the pedal with the measured playground numbers (2.2% all off, 18.4% all
+  on): about 20 pedal cycles per PC ns for effects, 3x for the engine's base work. It writes
+  `software/tools/bench/cpu.json`, which the chain editor reads. These are estimates (±10-20%); the chain editor's
+  **Measure on pedal** button runs `bench fx` on the connected pedal and stores the real numbers next to them
+  (`bench.py --show` lists both). The budget is 50% by default (an effect plus the pitch detector must fit).
 
 ### Memory
 
@@ -242,8 +251,17 @@ python3 software/tools/pitch/eval.py -c try:"mode=poly polythresh=0.2" --why   #
 
 **Measuring it on the pedal.** `make BENCH=1` adds a `bench pitch [settings]` command on the UART: it runs a second
 of a synthetic chord through the detector with interrupts off and prints the CPU share, the cycles per second of
-audio and the slowest frame. It costs ~34 KB of the 128 KB flash, so it is off by default. The virtual pedal always
+audio and the slowest frame. It costs ~34 KB of the 128 KB flash, so it is off by default, and only a
+single-effect chain fits with it (flinch: 130.5 of 131 KB; playground and softclip don't). The virtual pedal always
 has it (timed on the PC, so only a rough guide).
+
+**Presets.** `tools/pitch/presets.json` holds the settings for each job, with what they scored on the recordings:
+built-in ones (one note fast / light, lowest or strongest note of a chord, chords, chords more complete, tuner) and
+any saved from the Pitch tab. `eval.py` with no `-c` runs the built-in ones plus a few to compare against.
+
+**Labels.** Each recording's segments in `labels.json` are keyed by its path under `samples/` (`recordings/` left
+out): `on`/`end` in seconds, `notes` played, `optional` notes that may ring on (no credit, no error), and `approx: 1`
+for an onset estimated without a clear attack. Add and edit them in the web app's Samples tab.
 
 ### Web app
 
@@ -293,7 +311,7 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   commands, then Save / Build / Build + flash. The side panel shows the selected module: what it does and its
   parameters (once the chain is saved and picked in the top bar); click a parameter to add a `set` line for it to
   the setup commands. It writes `software/pedal/app/chains/<name>.cpp`.
-- **🎧 Listen** (top right): plays the input chosen in the Render tab on a loop through the Play tab's chain and
+- **🎧 Listen** (top right): plays the input chosen in the Samples tab on a loop through the Play tab's chain and
   settings, on this computer, and keeps up with every change you make (about 0.3 s behind). Before/After
   switches instantly. This is the pedal's code running on the PC, not audio from the pedal.
 - **LFOs**: press `~` on a parameter to sweep it with a free LFO (press it again to stop). The slider then
@@ -302,7 +320,7 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   itself be routed from another LFO.
 - Parameter sections fold (click the header; remembered per chain). LEDs are at the bottom, folded.
 - **Envelope** tab: calibrate the two input envelopes (`env1` in yellow, `env2` in red).
-  - **Input:** the graph shows the input level, from 🎧 Listen with a sample (the Render tab's input; the IDMT
+  - **Input:** the graph shows the input level, from 🎧 Listen with a sample (the Samples tab's input; the IDMT
     dataset has real playing) or from the connected pedal.
   - **Lines:** each envelope has a trigger line (drag it) and a dashed re-arm line under it. The level must fall
     below the re-arm line between notes.
@@ -320,14 +338,13 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
     picker), so a saved change reaches the pedal at that chain's next Build + flash. Presets keep only the routes
     from the envelopes (what they move), and skip any envelope settings an older preset has.
 - **Pitch** tab: try the pitch detector. It isn't wired to any effect yet.
-  - **Source:** **File** runs it through the render tool on the Render tab's input (no guitar needed).
+  - **Presets** (top): settings for a job (single notes, the lowest or strongest note of a chord, chords, tuner),
+    with what each scored on the labelled recordings. Pick one, change what you like (the picker then shows
+    "your settings"), **Save as…** to keep it in `tools/pitch/presets.json`; ✕ deletes your own (not the built-in ones).
+  - **Source:** **File** runs it through the render tool on the Samples tab's input (no guitar needed).
     **Live** follows what you play: start 🎸 Virtual pedal (top right), then press **● Listen**. The virtual pedal
     runs the detector on its interface input and sends a reading every hop; changing a setting restarts it with
     the new one. The roll then shows the last 10 seconds.
-  - **⏺ Record** (Live): records the interface input, dry, to `samples/recordings/<name>.wav` (git-ignored; a name
-    already used gets `-2`...), with or without Listen on. Next to it, `<name>.pitch.txt` keeps the settings and
-    every reading the detector showed meanwhile. The recording then shows up as a sample in File mode and the
-    Render tab, for tuning the detector on real playing.
   - **Tuner** (One note, under the settings): the nearest note and how many cents off it, green within 5.
   - **Settings** (left): one note (YIN or autocorrelation) or chords (harmonic summation), the analysis sample rate,
     the lowest and highest note expected (presets for bass and guitar), the threshold, which note leads (lowest or
@@ -342,9 +359,21 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
 - **Tap tempo** (Play, top right): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
   light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate
   turns sync off again.
-- **Render**: renders the Play tab's chain and settings over the chosen input, with optional timed events
-  (`1.5 set flinch.hold 1`), then shows before/after waveforms and spectra. Before/After switches instantly while
-  playing (or press `a`); space plays.
+- **Samples**: the input every tab uses (a generator or a sample), and where samples are recorded, imported and
+  labelled.
+  - **Import…** copies WAV, MP3 or FLAC files into `samples/imported/` (git-ignored).
+  - **● Record** (with 🎸 Virtual pedal on): records the interface input, dry, to `samples/recordings/<name>.wav`
+    (a name already used gets `-2`...). Next to it, `<name>.pitch.txt` keeps the pitch settings and readings shown
+    meanwhile. The recording is then picked, ready to label.
+  - **Render**: the Play tab's chain and settings over the input, with optional timed events
+    (`1.5 set flinch.hold 1`), then before/after waveforms and spectra. Before/After switches instantly while
+    playing (or press `a`); space plays. Picking a sample shows it straight away, before any render.
+  - **Waveform:** the wheel zooms in on the pointer (down to single samples), Shift+wheel scrolls, − / + / Fit;
+    drag to select a span, click to play from there. Zoomed in, the view follows the playhead.
+  - **Labels** (what is played where, for scoring the pitch detector): the sample's labels show as bands on the
+    waveform; click one to edit it. Drag a span, type the notes (`E2 B2 E3`) and any optional ones, **Add**,
+    then **Save labels** (to `tools/pitch/labels.json`). **Suggest** fills in the notes the chord detector holds
+    over most of the span: check them by ear.
 
 The helper only listens on 127.0.0.1. Rendered files go to `software/tools/web/cache/` (ignored by git). If the
 pedal photo changes, run `make_assets.py` (needs Pillow and numpy) to cut the parts out again.

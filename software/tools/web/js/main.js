@@ -1789,6 +1789,7 @@ async function searchSamples() {
       ul.querySelectorAll('li').forEach((x) => x.classList.toggle('chosen', x === li));
       $('sample-chosen').textContent = s;
       if (livePlayer.running) startListening();
+      previewSample(s);
     });
     li.addEventListener('dblclick', () => doRender());
     ul.append(li);
@@ -1796,11 +1797,11 @@ async function searchSamples() {
 }
 $('sample-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(searchSamples, 200); });
 
-// What to play: a generator or the chosen sample (Render tab), for rendering and live listening
+// What to play: a generator or the chosen sample (Samples tab), for rendering and live listening
 function currentInput() {
   const src = document.querySelector('input[name=render-src]:checked').value;
   if (src === 'sample') {
-    if (!chosenSample) throw new Error('pick a sample in the Render tab');
+    if (!chosenSample) throw new Error('pick a sample in the Samples tab');
     return 'sample:' + chosenSample;
   }
   const kind = $('gen-kind').value;
@@ -1831,7 +1832,9 @@ async function doRender() {
     await livePlayer.stop();
     pitchPlayer.stop();
     const buffers = await player.load(r.dry, r.wet);
-    renderResult = { buffers, specs: { dry: spectrum(buffers.dry), wet: spectrum(buffers.wet) } };
+    const sample = input.startsWith('sample:') ? input.slice(7) : null;
+    if (renderResult?.sample !== sample || !sample) waveView = null;  // A new input: show all of it
+    renderResult = { buffers, specs: { dry: spectrum(buffers.dry), wet: spectrum(buffers.wet) }, sample };
     const a = levels(buffers.dry), b = levels(buffers.wet);
     $('levels').textContent = `before: peak ${a.peak} dB, rms ${a.rms} dB · after: peak ${b.peak} dB, rms ${b.rms} dB`;
     msg.textContent = `${chain}: ${buffers.wet.duration.toFixed(2)} s, rendered in ${r.seconds} s`;
@@ -1844,14 +1847,45 @@ async function doRender() {
   }
 }
 
+// ---- The waveform: zoom, play from a point, select a span (to label it) ----
+
+let waveView = null;  // {t0, t1}: the seconds shown; null = all
+let waveSel = null;   // {a, b}: the selection, seconds
+const waveDur = () => renderResult?.buffers.wet.duration ?? 0;
+const viewOf = () => waveView ?? { t0: 0, t1: waveDur() };
+function setView(t0, t1) {
+  const dur = waveDur();
+  const span = Math.min(dur, Math.max(0.005, t1 - t0));
+  t0 = Math.max(0, Math.min(t0, dur - span));
+  waveView = span >= dur - 1e-9 ? null : { t0, t1: t0 + span };
+  const v = viewOf();
+  $('wave-view').textContent = waveView ? `${v.t0.toFixed(3)}–${v.t1.toFixed(3)} s of ${dur.toFixed(2)} s` : '';
+  redrawPlots();
+}
+const zoom = (factor, at) => {
+  const v = viewOf();
+  at ??= (v.t0 + v.t1) / 2;
+  setView(at - (at - v.t0) * factor, at + (v.t1 - at) * factor);
+};
+function waveOpts() {
+  const lab = labelsShown();
+  return {
+    view: waveView, single: !!renderResult?.single, sel: waveSel,
+    labels: lab ? labels.segments.map((s, i) => ({ on: s.on, end: s.end, chosen: i === labels.chosen,
+      text: s.notes.join(' ') + (s.optional?.length ? ` (${s.optional.join(' ')})` : '') })) : [],
+  };
+}
 function redrawPlots() {
-  drawWave($('wave'), renderResult?.buffers, renderResult ? player.position : null);
+  drawWave($('wave'), renderResult?.buffers, renderResult ? player.position : null, waveOpts());
   drawSpectrum($('spectrum'), renderResult?.specs);
 }
 
 function animate() {
   if (player.playing && renderResult && $('tab-render').classList.contains('active')) {
-    drawWave($('wave'), renderResult.buffers, player.position);
+    // Zoomed in: the view follows the playhead
+    const pos = player.position, v = viewOf();
+    if (waveView && (pos > v.t1 || pos < v.t0)) setView(pos, pos + (v.t1 - v.t0));
+    else drawWave($('wave'), renderResult.buffers, pos, waveOpts());
   }
   requestAnimationFrame(animate);
 }
@@ -1874,17 +1908,237 @@ $('ab-dry').addEventListener('click', () => ab('dry'));
 $('ab-wet').addEventListener('click', () => ab('wet'));
 $('loop').addEventListener('change', (e) => { player.loop = e.target.checked; if (player.playing) player.play(player.position); });
 $('volume').addEventListener('input', (e) => player.setVolume(+e.target.value));
-$('wave').addEventListener('click', (e) => {
-  if (!renderResult) return;
-  const rect = e.target.getBoundingClientRect();
-  player.seek((e.clientX - rect.left) / rect.width * player.duration);
-  if (!player.playing) player.play();
+
+const waveTime = (e) => {
+  const r = $('wave').getBoundingClientRect(), v = viewOf();
+  return Math.max(0, Math.min(waveDur(), v.t0 + (e.clientX - r.left) / r.width * (v.t1 - v.t0)));
+};
+$('wave').addEventListener('pointerdown', (e) => {
+  if (!renderResult || e.button !== 0) return;
+  const startX = e.clientX, t = waveTime(e);
+  let dragging = false;
+  $('wave').setPointerCapture(e.pointerId);
+  const move = (ev) => {
+    if (!dragging && Math.abs(ev.clientX - startX) < 4) return;
+    dragging = true;
+    waveSel = { a: t, b: waveTime(ev) };
+    showSelection();
+    redrawPlots();
+  };
+  const up = (ev) => {
+    $('wave').removeEventListener('pointermove', move);
+    $('wave').removeEventListener('pointerup', up);
+    if (dragging) {
+      const a = Math.min(waveSel.a, waveSel.b), b = Math.max(waveSel.a, waveSel.b);
+      waveSel = { a, b };
+      if (labels) labels.chosen = -1;
+      showSelection();
+      redrawPlots();
+      return;
+    }
+    // A click: on a label, choose it; anywhere, play from there
+    const at = waveTime(ev);
+    if (labelsShown()) {
+      const i = labels.segments.findIndex((s) => at >= s.on && at < s.end);
+      chooseLabel(i);
+    }
+    player.seek(at);
+    if (!player.playing) player.play();
+  };
+  $('wave').addEventListener('pointermove', move);
+  $('wave').addEventListener('pointerup', up);
 });
+$('wave').addEventListener('wheel', (e) => {
+  if (!renderResult) return;
+  e.preventDefault();
+  const v = viewOf(), span = v.t1 - v.t0;
+  if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
+    const d = (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY) / 500 * span;
+    setView(v.t0 + d, v.t1 + d);
+  } else {
+    zoom(Math.pow(1.2, e.deltaY / 100), waveTime(e));
+  }
+}, { passive: false });
+$('wave-in').addEventListener('click', () => zoom(0.5, waveSel ? (waveSel.a + waveSel.b) / 2 : undefined));
+$('wave-out').addEventListener('click', () => zoom(2));
+$('wave-fit').addEventListener('click', () => setView(0, waveDur()));
 document.addEventListener('keydown', (e) => {
   if (!$('tab-render').classList.contains('active') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
   if (e.code === 'Space' && renderResult) { e.preventDefault(); $('play').click(); }
-  if (e.key === 'a' || e.key === 'b') ab(player.which === 'dry' ? 'wet' : 'dry');
+  if ((e.key === 'a' || e.key === 'b') && !renderResult?.single) ab(player.which === 'dry' ? 'wet' : 'dry');
 });
+
+// ---- A sample on its own: picked in the list, it shows (and plays) before any render ----
+
+async function previewSample(s) {
+  try {
+    await livePlayer.stop();
+    pitchPlayer.stop();
+    const url = '/api/sample-file?path=' + encodeURIComponent(s);
+    const buffers = await player.load(url, url);
+    waveView = null;
+    waveSel = null;
+    renderResult = { buffers, specs: { dry: spectrum(buffers.dry) }, sample: s, single: true };
+    const a = levels(buffers.dry);
+    $('levels').textContent = `peak ${a.peak} dB, rms ${a.rms} dB · ${buffers.dry.duration.toFixed(2)} s`;
+    $('play').disabled = false;
+    $('wave-view').textContent = '';
+    await loadLabels(s);
+    redrawPlots();
+  } catch (e) { log(`${s}: ${e.message}`, 'err'); }
+}
+
+// ---- Labels: what's played where, for scoring the pitch detector (tools/pitch/labels.json, eval.py) ----
+
+let labels = null;  // {sample, key, segments: [{on, end, notes, optional}], chosen: index or -1, dirty}
+const labelsShown = () => labels && renderResult?.sample === labels.sample;
+const NOTE_WORD = /^[A-Ga-g]#?-?\d$/;
+const noteWords = (text) => text.trim().split(/[\s,]+/).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1));
+function labelMsg(text, err = false) { $('label-msg').textContent = text; $('label-msg').classList.toggle('err', err); }
+async function loadLabels(sample) {
+  try {
+    const r = await api('labels?sample=' + encodeURIComponent(sample));
+    labels = { sample, key: r.key, segments: r.segments, chosen: -1, dirty: false };
+    labelMsg('');
+  } catch (e) {
+    labels = null;
+    labelMsg(e.message, true);
+  }
+  showLabelTools();
+}
+function showLabelTools() {
+  const on = !!labelsShown();
+  for (const el of $('label-tools').querySelectorAll('input, button')) el.disabled = !on;
+  $('label-what').textContent = on
+    ? `${labels.key}: ${labels.segments.length} label${labels.segments.length === 1 ? '' : 's'}${labels.dirty ? ' (not saved)' : ''}`
+    : 'pick a sample (not a generator) to label it';
+  if (on) {
+    $('label-update').disabled = $('label-delete').disabled = labels.chosen < 0;
+    $('label-save').disabled = !labels.dirty;
+  }
+}
+function showSelection() {
+  if (!waveSel) return;
+  $('label-on').value = waveSel.a.toFixed(3);
+  $('label-end').value = waveSel.b.toFixed(3);
+}
+function chooseLabel(i) {
+  labels.chosen = i;
+  if (i >= 0) {
+    const s = labels.segments[i];
+    waveSel = { a: s.on, b: s.end };
+    showSelection();
+    $('label-notes').value = s.notes.join(' ');
+    $('label-optional').value = (s.optional || []).join(' ');
+  }
+  showLabelTools();
+  redrawPlots();
+}
+function labelFromForm() {
+  const on = +$('label-on').value, end = +$('label-end').value;
+  if (!(end > on && on >= 0)) throw new Error('select a span first: drag on the waveform');
+  const notes = noteWords($('label-notes').value), optional = noteWords($('label-optional').value);
+  const bad = [...notes, ...optional].find((w) => !NOTE_WORD.test(w));
+  if (bad) throw new Error(`'${bad}': note names like E2, C#4`);
+  if (!notes.length) throw new Error('the notes played: E2 B2 E3');
+  const s = { on: Math.round(on * 1000) / 1000, end: Math.round(end * 1000) / 1000, notes };
+  if (optional.length) s.optional = optional;
+  return s;
+}
+function labelsChanged() {
+  labels.segments.sort((a, b) => a.on - b.on);
+  labels.dirty = true;
+  showLabelTools();
+  redrawPlots();
+}
+$('label-add').addEventListener('click', () => {
+  try {
+    const s = labelFromForm();
+    labels.segments.push(s);
+    labelsChanged();
+    chooseLabel(labels.segments.indexOf(s));
+    labelMsg('added: Save labels to keep it');
+  } catch (e) { labelMsg(e.message, true); }
+});
+$('label-update').addEventListener('click', () => {
+  if (labels.chosen < 0) return;
+  try {
+    const old = labels.segments[labels.chosen];
+    const s = { ...old, ...labelFromForm() };
+    if (!s.optional || !$('label-optional').value.trim()) delete s.optional;
+    labels.segments[labels.chosen] = s;
+    labelsChanged();
+    chooseLabel(labels.segments.indexOf(s));
+  } catch (e) { labelMsg(e.message, true); }
+});
+$('label-delete').addEventListener('click', () => {
+  if (labels.chosen < 0) return;
+  labels.segments.splice(labels.chosen, 1);
+  labels.chosen = -1;
+  labelsChanged();
+});
+$('label-save').addEventListener('click', async () => {
+  try {
+    const r = await api('labels', { sample: labels.sample, segments: labels.segments });
+    labels.segments = r.segments;
+    labels.dirty = false;
+    labels.chosen = -1;
+    labelMsg(`saved to tools/pitch/labels.json as "${r.key}"`);
+    showLabelTools();
+    redrawPlots();
+  } catch (e) { labelMsg(e.message, true); }
+});
+// The chord detector over the sample (cached by the helper), then the notes held most of the selection
+$('label-suggest').addEventListener('click', async () => {
+  const on = +$('label-on').value, end = +$('label-end').value;
+  if (!(end > on)) { labelMsg('select a span first: drag on the waveform', true); return; }
+  labelMsg('detecting…');
+  try {
+    const r = await api('render', { chain: state.chain, input: 'sample:' + labels.sample, commands: [], at: [], len: 4, tail: 0,
+      pitch: 'mode=poly low=40 high=88' });
+    if (!r.ok) throw new Error((r.err || r.error || 'render failed').trim());
+    const delay = r.pitch.delay;
+    const from = on + Math.min(0.08, (end - on) / 3);  // Past the attack
+    const frames = r.pitch.frames.filter(([t]) => t + delay >= from && t + delay <= end);
+    const count = new Map();
+    for (const f of frames) for (const [m] of f[4]) count.set(Math.round(m), (count.get(Math.round(m)) || 0) + 1);
+    const notes = [...count].filter(([, c]) => c >= frames.length / 2).map(([m]) => m).sort((a, b) => a - b);
+    if (!notes.length) throw new Error('nothing steady there');
+    $('label-notes').value = notes.map(noteName).join(' ');
+    labelMsg(`suggested from ${frames.length} readings: check by ear`);
+  } catch (e) { labelMsg(e.message, true); }
+});
+for (const id of ['label-on', 'label-end']) {
+  $(id).addEventListener('change', () => { waveSel = { a: +$('label-on').value, b: +$('label-end').value }; redrawPlots(); });
+}
+showLabelTools();
+
+// ---- Import: files into samples/imported ----
+
+$('sample-import').addEventListener('click', () => $('sample-file').click());
+$('sample-file').addEventListener('change', async (e) => {
+  let last = null;
+  for (const f of e.target.files) {
+    try {
+      const r = await fetch('/api/sample-import?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.error);
+      last = data.sample;
+      log(`imported samples/${data.sample}`);
+    } catch (err) { log(`${f.name}: ${err.message}`, 'err'); }
+  }
+  e.target.value = '';
+  if (last) await pickSample(last);
+});
+// Shows a sample in the list and picks it (after an import or a recording)
+async function pickSample(rel) {
+  const base = rel.split(/[\\/]/).pop();
+  $('sample-search').value = base.replace(/\.[^.]+$/, '');
+  await searchSamples();
+  const li = [...$('sample-list').children].find((x) => x.textContent.split(/[\\/]/).pop() === base);
+  li?.click();
+}
+
 window.addEventListener('resize', redrawPlots);
 
 // ---- Pitch: runs the pitch detector (pedal/lib/pitch) in the render tool, and shows what it found ----
@@ -1901,6 +2155,12 @@ const PITCH_FIELDS = {
   algo: 'pitch-algo', rate: 'pitch-rate', low: 'pitch-low', high: 'pitch-high', thresh: 'pitch-thresh',
   polythresh: 'pitch-polythresh', maxnotes: 'pitch-maxnotes', window: 'pitch-window', pick: 'pitch-pick',
   gate: 'pitch-gate', hop: 'pitch-hop', steady: 'pitch-steady', of: 'pitch-of', peakdb: 'pitch-peakdb', mwin: 'pitch-mwin',
+  onset: 'pitch-onset', skew: 'pitch-skew',
+};
+// What a preset leaves out is this (PitchConfig's defaults)
+const PITCH_DEFAULTS = {
+  mode: 'mono', algo: 'peak', rate: 12000, low: 23, high: 88, thresh: 0.85, polythresh: 0.3, maxnotes: 6, window: 170,
+  pick: 'lowest', gate: -50, hop: 10, steady: 2, peakdb: 15, mwin: 50, onset: 9, skew: 0.5,
 };
 const segValue = (id) => $(id).querySelector('button.on').dataset.v;
 const setSeg = (id, v) => { for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === v); };
@@ -1926,6 +2186,8 @@ function pitchSettingsChanged() {
   $('pitch-settings').classList.toggle('poly', saved.mode === 'poly');
   $('pitch-settings').classList.toggle('algo-peak', saved.algo === 'peak');
   $('pitch-peakdb-v').textContent = saved.peakdb;
+  $('pitch-skew-v').textContent = (+saved.skew).toFixed(2);
+  if (!applyingPreset) showPresetMatch();
   $('pitch-thresh-v').textContent = (+saved.thresh).toFixed(2);
   $('pitch-polythresh-v').textContent = (+saved.polythresh).toFixed(2);
   $('tab-pitch').classList.toggle('live', saved.source === 'live');
@@ -1953,7 +2215,89 @@ for (const b of document.querySelectorAll('.pitch-presets button')) {
     pitchSettingsChanged();
   });
 }
+
+// ---- Pitch presets: settings for a purpose (tools/pitch/presets.json), built in or saved here ----
+
+let pitchPresets = [];
+let applyingPreset = false;
+const PITCH_PRESET_KEY = 'pedal.pitchPreset';
+// The settings as name=value pairs, the defaults filled in
+function presetValues(settings) {
+  const v = { ...PITCH_DEFAULTS };
+  for (const w of settings.trim().split(/\s+/)) {
+    const [k, val] = w.split('=');
+    if (k in v || k in PITCH_FIELDS) v[k] = val;
+  }
+  return v;
+}
+const currentValues = () => presetValues(pitchConfig().text);
+const sameSettings = (a, b) => Object.keys(PITCH_DEFAULTS).every((k) => String(a[k]) === String(b[k]) || +a[k] === +b[k]);
+function applyPreset(p) {
+  const v = presetValues(p.settings);
+  applyingPreset = true;
+  setSeg('pitch-mode', v.mode);
+  for (const [k, id] of Object.entries(PITCH_FIELDS)) if (k !== 'of' && v[k] != null) $(id).value = v[k];
+  pitchSettingsChanged();
+  applyingPreset = false;
+  localStorage.setItem(PITCH_PRESET_KEY, p.name);
+  showPresetMatch();
+}
+// The picker shows the preset the settings match, or "(changed)"
+function showPresetMatch() {
+  const sel = $('pitch-preset');
+  if (!sel || !pitchPresets.length) return;
+  const now = currentValues();
+  const want = localStorage.getItem(PITCH_PRESET_KEY);
+  const match = pitchPresets.find((p) => p.name === want && sameSettings(presetValues(p.settings), now))
+    ?? pitchPresets.find((p) => sameSettings(presetValues(p.settings), now));
+  sel.value = match ? match.name : '';
+  const p = match;
+  $('pitch-preset-info').textContent = p ? `${p.about || ''}${p.scores ? ' ' + p.scores : ''}` : 'Changed from the preset: Save as… keeps these settings.';
+  $('pitch-preset-delete').disabled = !p || p.builtin;
+}
+function buildPitchPresets() {
+  const sel = $('pitch-preset');
+  sel.innerHTML = '';
+  sel.append(h('option', { value: '', textContent: '(your settings)', disabled: true }));
+  const group = (label, list) => {
+    if (!list.length) return;
+    const g = h('optgroup', { label });
+    for (const p of list) g.append(h('option', { value: p.name, textContent: p.name, title: p.about || '' }));
+    sel.append(g);
+  };
+  group('Built in', pitchPresets.filter((p) => p.builtin));
+  group('Yours', pitchPresets.filter((p) => !p.builtin));
+  showPresetMatch();
+}
+async function loadPitchPresets() {
+  try { pitchPresets = (await api('pitch-presets')).presets || []; } catch { pitchPresets = []; }
+  buildPitchPresets();
+}
+$('pitch-preset').addEventListener('change', (e) => {
+  const p = pitchPresets.find((x) => x.name === e.target.value);
+  if (p) applyPreset(p);
+});
+$('pitch-preset-save').addEventListener('click', async () => {
+  const name = prompt('Name for these settings:', '')?.trim();
+  if (!name) return;
+  if (pitchPresets.some((p) => p.name === name && p.builtin)) { log(`"${name}" is built in: pick another name`, 'err'); return; }
+  if (pitchPresets.some((p) => p.name === name) && !confirm(`Replace your preset "${name}"?`)) return;
+  const about = prompt('What is it for? (optional)', '') ?? '';
+  try {
+    pitchPresets = (await api('pitch-presets', { name, settings: pitchConfig().text, about })).presets;
+    localStorage.setItem(PITCH_PRESET_KEY, name);
+    buildPitchPresets();
+    log(`Saved pitch preset "${name}"`);
+  } catch (e) { log(e.message, 'err'); }
+});
+$('pitch-preset-delete').addEventListener('click', async () => {
+  const name = $('pitch-preset').value;
+  if (!name || !confirm(`Delete the preset "${name}"?`)) return;
+  try { pitchPresets = (await api('pitch-presets/delete', { name })).presets; buildPitchPresets(); } catch (e) { log(e.message, 'err'); }
+});
+
 pitchSettingsChanged();
+loadPitchPresets();
 
 // The settings as the detector takes them (PitchConfig::Set): name=value words
 function pitchConfig() {
@@ -1965,7 +2309,8 @@ function pitchConfig() {
       `low=${low}`, `high=${high}`, `thresh=${$('pitch-thresh').value}`, `pick=${$('pitch-pick').value}`,
       `gate=${$('pitch-gate').value}`, `hop=${$('pitch-hop').value}`, `steady=${$('pitch-steady').value}`,
       `maxnotes=${$('pitch-maxnotes').value}`, `polythresh=${$('pitch-polythresh').value}`,
-      `window=${$('pitch-window').value}`, `peakdb=${$('pitch-peakdb').value}`, `mwin=${$('pitch-mwin').value}`].join(' '),
+      `window=${$('pitch-window').value}`, `peakdb=${$('pitch-peakdb').value}`, `mwin=${$('pitch-mwin').value}`,
+      `onset=${$('pitch-onset').value}`, `skew=${$('pitch-skew').value}`].join(' '),
   };
 }
 
@@ -2021,7 +2366,7 @@ function pitchRecEnded() {
   pitchRecShow();
 }
 $('pitch-rec').addEventListener('click', () => {
-  const msg = $('pitch-msg');
+  const msg = $('rec-msg');
   if (!link.virtual) {
     msg.textContent = 'start 🎸 Virtual pedal first (top right): it records the audio interface';
     msg.classList.add('err');
@@ -2038,7 +2383,7 @@ $('pitch-rec').addEventListener('click', () => {
   link.post([`pitch rec ${name}`]);
 });
 function pitchRecEvent(w) {  // "@pitchrec started <file>", "@pitchrec saved <file> <s>", "@pitchrec error <why>"
-  const msg = $('pitch-msg');
+  const msg = $('rec-msg');
   if (w[1] === 'started') {
     pitchRec.on = true;
     pitchRec.started = performance.now();
@@ -2052,6 +2397,7 @@ function pitchRecEvent(w) {  // "@pitchrec started <file>", "@pitchrec saved <fi
     msg.classList.remove('err');
     msg.textContent = `saved samples/recordings/${w[2]} (${w[3]} s)`;
     log(`recording saved: samples/recordings/${w[2]} (${w[3]} s)`, 'info');
+    pickSample(w[2]);
   } else {
     pitchRecEnded();
     msg.textContent = 'recording: ' + w.slice(2).join(' ');
@@ -2105,7 +2451,7 @@ function showPitchLive() {
 
 function showPitchTab() {
   let what;
-  try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Render tab)'; }
+  try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Samples tab)'; }
   $('pitch-input').textContent = what;
   if (pitchResult) pitchResult.roll = renderRoll($('pitch-roll'), pitchResult.data, pitchResult.low, pitchResult.high);
   updatePitchButton();

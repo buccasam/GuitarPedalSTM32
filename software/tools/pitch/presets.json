@@ -1,0 +1,54 @@
+{
+  "_about": "Pitch detector settings, by what they're for. The built-in ones were chosen with eval.py on the labelled recordings (labels.json); 'scores' says how they did. The web app's Pitch tab loads and saves these (your own are added with \"builtin\": false); eval.py scores the built-in ones by default. CPU is the eval's estimate for the STM32H7B0.",
+  "presets": [
+    {
+      "name": "Single notes, fast",
+      "builtin": true,
+      "settings": "mode=mono algo=peak low=40 high=88 pick=strongest steady=1 hop=2 skew=0.85",
+      "about": "Melodies and leads, one note at a time, as fast as it goes. Strongest: a note just played is louder than the one still ringing under it.",
+      "scores": "Open strings: right 88% (the rest: decayed under the gate), 42 ms. Fast runs: the new note 75%, 63 ms. ~16% CPU."
+    },
+    {
+      "name": "Single notes, light",
+      "builtin": true,
+      "settings": "mode=mono algo=peak low=40 high=88 pick=strongest steady=1 hop=5 skew=0.85",
+      "about": "As 'Single notes, fast', updating every 5 ms instead of 2: less than half the CPU, a little slower.",
+      "scores": "Open strings: 51 ms. Fast runs: the new note 75%, 70 ms. ~7% CPU."
+    },
+    {
+      "name": "Lowest note of a chord",
+      "builtin": true,
+      "settings": "mode=mono algo=peak low=40 high=88 pick=lowest steady=3 hop=5",
+      "about": "The bass note of whatever is played: an octaver or a synth bass under chords. Steadier (3 readings) so it doesn't jump between strings as a strum rings in.",
+      "scores": "Chords and two-note shapes: the lowest note 69-100% (99% two notes; power chords lower), wrong 3%, 45 ms. ~7% CPU."
+    },
+    {
+      "name": "Strongest note of a chord",
+      "builtin": true,
+      "settings": "mode=mono algo=peak low=40 high=88 pick=strongest steady=2 hop=5 skew=0.85",
+      "about": "The loudest note: usually the one just picked, or the top of a chord played harder.",
+      "scores": "Chords: a played note 76% of the time (the strongest isn't labelled), wrong 4%, 40 ms. ~7% CPU."
+    },
+    {
+      "name": "Chords",
+      "builtin": true,
+      "settings": "mode=poly low=40 high=88",
+      "about": "Every note of a chord, favouring being right over being complete.",
+      "scores": "Notes: precision 0.86, recall 0.69, F1 0.76; pitch classes F1 0.89; whole chord exact 23% of frames. ~5% CPU."
+    },
+    {
+      "name": "Chords, more complete",
+      "builtin": true,
+      "settings": "mode=poly low=40 high=88 polythresh=0.2",
+      "about": "As 'Chords' with a lower note threshold: finds more of each chord, and a few more wrong notes.",
+      "scores": "Notes: precision 0.82, recall 0.74, F1 0.78; whole chord exact 36%; reaches the full chord in 11 of 13 strums. ~5% CPU."
+    },
+    {
+      "name": "Tuner",
+      "builtin": true,
+      "settings": "mode=mono algo=peak low=40 high=88 pick=strongest steady=3 hop=10 mwin=80",
+      "about": "One string at a time, steady rather than fast: a longer window reads the cents more evenly.",
+      "scores": "Open strings: right 88% (100% while ringing), 84 ms. ~4% CPU."
+    }
+  ]
+}

@@ -34,6 +34,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SOFTWARE = os.path.dirname(os.path.dirname(HERE))
 REPO = os.path.dirname(SOFTWARE)
 RECORDINGS = os.path.join(REPO, 'samples', 'recordings')
+SAMPLES = os.path.join(REPO, 'samples')
+
+
+def sample_path(key):
+    """labels.json's keys: a name in samples/recordings, or a path in samples/ (imported/x.wav)"""
+    return os.path.join(SAMPLES, key) if '/' in key else os.path.join(RECORDINGS, key)
 RENDER_DIR = os.path.join(SOFTWARE, 'tools', 'render')
 CHAIN = 'rectifier'  # Any chain: only the input is analysed
 CACHE = os.path.join(HERE, 'cache')
@@ -49,15 +55,21 @@ def cpu_text(ops):
 NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 
 # The configurations compared by default: name -> settings (PitchConfig::Set words)
-STANDARD = {
-    'mono-peak': 'mode=mono algo=peak',
-    'mono-peak-guitar': 'mode=mono algo=peak low=40',
-    'mono-peak-fast': 'mode=mono algo=peak low=40 steady=1 hop=5',
+# Scored when no -c is given: the built-in presets (presets.json, what the web app offers), then the older
+# algorithms for comparison
+COMPARE = {
     'mono-yin': 'mode=mono algo=yin',
     'mono-acf': 'mode=mono algo=acf',
-    'poly': 'mode=poly',
     'poly-before': 'mode=poly autotune=0 inharm=0 octaves=0 fund=0',
 }
+
+
+def standard():
+    with open(os.path.join(HERE, 'presets.json'), encoding='utf-8') as f:
+        presets = json.load(f)['presets']
+    out = {p['name'].replace(' ', '-').replace(',', '').lower(): p['settings'] for p in presets if p.get('builtin')}
+    out.update(COMPARE)
+    return out
 
 
 def midi(name):
@@ -185,10 +197,10 @@ def main():
     ap.add_argument('--json', default='', help='write the scores here')
     args = ap.parse_args()
 
-    configs = dict(c.split(':', 1) for c in args.config) if args.config else dict(STANDARD)
+    configs = dict(c.split(':', 1) for c in args.config) if args.config else standard()
     with open(os.path.join(HERE, 'labels.json')) as f:
         labels = json.load(f)['recordings']
-    labels = {k: v for k, v in labels.items() if args.only in k and os.path.exists(os.path.join(RECORDINGS, k))}
+    labels = {k: v for k, v in labels.items() if args.only in k and os.path.exists(sample_path(k))}
     if not labels:
         sys.exit('no labelled recordings found in ' + RECORDINGS)
     exe = render_binary()
@@ -199,7 +211,7 @@ def main():
         total, lat, ops = None, [], 0.0
         rows = []
         for wav, segments in labels.items():
-            data = detect(exe, os.path.join(RECORDINGS, wav), settings)
+            data = detect(exe, sample_path(wav), settings)
             ops = data['ops']
             sc, ls = (score_poly if poly else score_mono)(data, segments)
             lat += ls

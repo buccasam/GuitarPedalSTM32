@@ -50,6 +50,10 @@ if os.name == 'nt':
     os.environ['PATH'] = GIT_USR_BIN + os.pathsep + os.environ.get('PATH', '')
     RENDER_CMD = [os.path.join(GIT_USR_BIN, 'sh.exe'), RENDER]
 VPEDAL_DIR = os.path.join(SOFTWARE, 'tools', 'vpedal')  # The virtual pedal: the firmware app on this PC's sound card
+PITCH_PRESETS = os.path.join(SOFTWARE, 'tools', 'pitch', 'presets.json')
+LABELS = os.path.join(SOFTWARE, 'tools', 'pitch', 'labels.json')  # What's played in each sample, for eval.py
+SAMPLES_HOME = os.path.join(REPO, 'samples')        # The repository's own sample folder: git-ignored
+IMPORTED = os.path.join(SAMPLES_HOME, 'imported')  # Files added with the Samples tab's Import  # Pitch detector settings, built in and saved
 BENCH_DIR = os.path.join(SOFTWARE, 'tools', 'bench')  # What each module costs on the pedal's CPU (bench.py, cpu.json)
 CACHE = os.path.join(HERE, 'cache')  # Rendered WAVs, served as /cache/...; safe to delete
 
@@ -231,6 +235,146 @@ def modules():
         if k and (not needs_more or cls == 'Mixer'):  # Mixer's channel count has a default
             out.append({'cls': cls, 'kind': k, 'header': header, 'desc': desc})
     return out
+
+
+# ---- Sample labels (tools/pitch/labels.json): the notes played, for scoring the pitch detector ----
+
+labels_lock = threading.Lock()
+NOTE_RE = re.compile(r'^[A-G]#?-?\d$')
+AUDIO_TYPES = {'.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.flac': 'audio/flac'}
+
+
+def label_key(rel):
+    """A sample's key in labels.json: its path in samples/, or just the name for one in samples/recordings"""
+    path = resolve_sample(rel)
+    home = os.path.realpath(SAMPLES_HOME)
+    if not path.startswith(home + os.sep):
+        raise ValueError('labels are kept for files in the samples folder only')
+    key = os.path.relpath(path, home).replace(os.sep, '/')
+    return key[len('recordings/'):] if key.startswith('recordings/') and key.count('/') == 1 else key
+
+
+def read_labels():
+    with open(LABELS, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def write_labels(data):
+    """One line per segment, as the file was written by hand"""
+    seg = lambda s: json.dumps(s, separators=(', ', ': '), ensure_ascii=False)
+    lines = ['{', '  "_about": ' + json.dumps(data.get('_about', ''), ensure_ascii=False) + ',', '  "recordings": {']
+    items = list(data['recordings'].items())
+    for i, (name, segs) in enumerate(items):
+        comma = ',' if i < len(items) - 1 else ''
+        if len(segs) == 1:
+            lines.append('    %s: [%s]%s' % (json.dumps(name), seg(segs[0]), comma))
+        else:
+            lines.append('    %s: [' % json.dumps(name))
+            lines += ['      ' + seg(s) + (',' if j < len(segs) - 1 else '') for j, s in enumerate(segs)]
+            lines.append('    ]' + comma)
+    lines += ['  }', '}', '']
+    tmp = LABELS + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(lines))
+    os.replace(tmp, LABELS)
+
+
+def clean_segment(s):
+    on, end = float(s['on']), float(s['end'])
+    if not 0 <= on < end:
+        raise ValueError('a segment ends after it starts')
+    notes = [n for n in s.get('notes', []) if NOTE_RE.match(n)]
+    optional = [n for n in s.get('optional', []) if NOTE_RE.match(n)]
+    if not notes or len(notes) != len(s.get('notes', [])) or len(optional) != len(s.get('optional', [])):
+        raise ValueError('notes are names like E2, C#4 (at least one)')
+    out = {'on': round(on, 3), 'end': round(end, 3), 'notes': notes}
+    if optional:
+        out['optional'] = optional
+    for k in ('approx', 'strums'):  # Kept from labels made by hand
+        if k in s:
+            out[k] = s[k]
+    return out
+
+
+def set_labels(rel, segments):
+    key = label_key(rel)
+    segs = sorted((clean_segment(s) for s in segments), key=lambda s: s['on'])
+    with labels_lock:
+        data = read_labels()
+        if segs:
+            data['recordings'][key] = segs
+        else:
+            data['recordings'].pop(key, None)
+        write_labels(data)
+    return {'key': key, 'segments': segs}
+
+
+def import_sample(name, data):
+    base = re.sub(r'[^A-Za-z0-9._ -]+', '_', os.path.basename(name)).strip(' .')
+    root, ext = os.path.splitext(base)
+    if ext.lower() not in AUDIO_TYPES or not root:
+        raise ValueError('a WAV, MP3 or FLAC file')
+    os.makedirs(IMPORTED, exist_ok=True)
+    path, n = os.path.join(IMPORTED, base), 2
+    while os.path.exists(path):
+        path = os.path.join(IMPORTED, '%s-%d%s' % (root, n, ext))
+        n += 1
+    with open(path, 'wb') as f:
+        f.write(data)
+    global _samples_cache
+    _samples_cache = None
+    if os.path.realpath(SAMPLES_HOME) not in map(os.path.realpath, sample_dirs):
+        raise ValueError('saved to %s, but the server is not offering that folder (--samples)' % path)
+    return {'ok': True, 'sample': os.path.relpath(path, SAMPLES_HOME).replace(os.sep, '/')}
+
+
+# ---- Pitch detector presets (tools/pitch/presets.json) ----
+
+presets_lock = threading.Lock()
+SETTINGS_RE = re.compile(r'^[a-z]+=[A-Za-z0-9.\-]+( [a-z]+=[A-Za-z0-9.\-]+)*$')
+
+
+def pitch_presets():
+    with open(PITCH_PRESETS, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def save_pitch_preset(name, settings, about):
+    name, settings = name.strip(), ' '.join(settings.split())
+    if not name or len(name) > 60:
+        raise ValueError('a name, up to 60 characters')
+    if not SETTINGS_RE.match(settings):
+        raise ValueError('settings are name=value words')
+    with presets_lock:
+        data = pitch_presets()
+        old = next((p for p in data['presets'] if p['name'] == name), None)
+        if old and old.get('builtin'):
+            raise ValueError(f'"{name}" is built in: save under another name')
+        entry = {'name': name, 'builtin': False, 'settings': settings, 'about': about.strip()[:300]}
+        if old:
+            data['presets'][data['presets'].index(old)] = entry
+        else:
+            data['presets'].append(entry)
+        write_json(PITCH_PRESETS, data)
+    return data
+
+
+def delete_pitch_preset(name):
+    with presets_lock:
+        data = pitch_presets()
+        if any(p['name'] == name and p.get('builtin') for p in data['presets']):
+            raise ValueError('built-in presets stay')
+        data['presets'] = [p for p in data['presets'] if p['name'] != name]
+        write_json(PITCH_PRESETS, data)
+    return data
+
+
+def write_json(path, data):
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    os.replace(tmp, path)
 
 
 # ---- CPU cost of each module (tools/bench) ----
@@ -513,7 +657,7 @@ class VirtualPedal:
                 self.errors.append(line[len(prefix):])
             elif line.startswith('@pitchrec saved'):
                 global _samples_cache
-                _samples_cache = None  # The new recording shows in the Render tab's samples
+                _samples_cache = None  # The new recording shows in the Samples tab's list
             elif line.startswith('audio '):
                 self.audio = line[6:]
                 self.started.set()
@@ -608,11 +752,34 @@ class Handler(SimpleHTTPRequestHandler):
         url = urllib.parse.urlparse(self.path)
         q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
         body = {}
+        route = (method, url.path)
+        if route == ('POST', '/api/sample-import'):  # The file itself, not JSON
+            n = int(self.headers.get('Content-Length', 0))
+            if n > 500 * 1024 * 1024:
+                return self.send_json({'error': 'too big (500 MB at most)'}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self.send_json(import_sample(q.get('name', ''), self.rfile.read(n)))
+            except (ValueError, OSError) as e:
+                return self.send_json({'error': str(e)}, HTTPStatus.BAD_REQUEST)
         if method == 'POST':
             n = int(self.headers.get('Content-Length', 0))
             body = json.loads(self.rfile.read(n) or b'{}')
-        route = (method, url.path)
         try:
+            if route == ('GET', '/api/sample-file'):
+                path = resolve_sample(q.get('path', ''))
+                with open(path, 'rb') as f:
+                    data = f.read()
+                self.send_response(HTTPStatus.OK)
+                self.send_header('Content-Type', AUDIO_TYPES.get(os.path.splitext(path)[1].lower(), 'application/octet-stream'))
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return None
+            if route == ('GET', '/api/labels'):
+                key = label_key(q.get('sample', ''))
+                return self.send_json({'key': key, 'segments': read_labels()['recordings'].get(key, [])})
+            if route == ('POST', '/api/labels'):
+                return self.send_json(set_labels(body.get('sample', ''), body.get('segments', [])))
             if route == ('GET', '/api/chains'):
                 return self.send_json([{'name': c['name'], 'generated': c['graph'] is not None, 'envelope': c['envelope'],
                                         'preset': c['preset']} for c in map(read_chain, chain_names())])
@@ -647,6 +814,12 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'ok': True})
             if route == ('GET', '/api/modules'):
                 return self.send_json(modules())
+            if route == ('GET', '/api/pitch-presets'):
+                return self.send_json(pitch_presets())
+            if route == ('POST', '/api/pitch-presets'):
+                return self.send_json(save_pitch_preset(body.get('name', ''), body.get('settings', ''), body.get('about', '')))
+            if route == ('POST', '/api/pitch-presets/delete'):
+                return self.send_json(delete_pitch_preset(body.get('name', '')))
             if route == ('GET', '/api/cpu'):
                 return self.send_json(bench_module().load())
             if route == ('POST', '/api/cpu/pc'):

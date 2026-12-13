@@ -297,13 +297,23 @@ after `steady` frames in a row and goes after as many missed).
   string stiffness (`inharm`), the tuning follows the guitar (`autotune`, `tune`), a note whose fundamental is weak
   next to its harmonics is rejected (`fund`), and octaves of a found note are kept (`octaves`). About 9 M a second;
   F1 0.79 on the recordings (0.68 before these), the pitch classes 0.91.
+- **Onsets** (`onset`, peak only): a 2 ms block more than `onset` dB above the loudest of the 4-18 ms before it
+  starts a new note, and the peak analysis then looks only at the samples since (from 6 ms), not at the old
+  note's tail in the window. Melodies: a new note is found ~10-15 ms sooner. `onset=0` turns it off.
+- **Skew** (`skew`, peak only): the analysis window's peak, 0.5 (Hann) to 0.95 (weighted to the newest samples).
+  0.85 follows fast playing better (new note found 72 -> 75% of the time, 80 -> 70 ms).
+- **Out of tune.** One note reports a fractional MIDI number and rounds it, so a string up to ±50 cents off still
+  reads as its note; the tuner shows the cents. Chords follow the guitar's overall tuning (`autotune`, within 50 cents of
+  `tune`); strings out by up to ~15 cents from each other still match. The recorded guitar is 5-17 cents sharp,
+  and each note's attack starts up to 25 cents sharper (a real glide: the high E starts near 400 Hz for ~17 ms).
 - **CPU.** `PitchDetector::FrameOps()` estimates the work per frame; `bench pitch` (firmware built with
   `BENCH=1`) measures it. The analysis runs once a hop (10 ms), so on the pedal it belongs outside the audio
   interrupt. The detector is ~230 KB of RAM: create it with placement new in a zeroed buffer, as `app/Bench.cpp`
   does, or its defaults put the whole object in flash.
 - **Settings** are a `PitchConfig`, set by name (`PitchConfig::Set`): mode, algo, rate, low, high, thresh, pick,
-  gate, hop, steady, maxnotes, polythresh, window, peakdb, mwin, tune, autotune, inharm, octaves, octratio,
-  fund. The header has the details.
+  gate, hop, steady, maxnotes, polythresh, window, peakdb, mwin, onset, skew, minclarity, tune, autotune,
+  inharm, octaves, octratio, fund. The header has the details. Settings for each job are in
+  `tools/pitch/presets.json` (see DEVELOPMENT.md).
 - **Chord names are not the detector's job.** It reports notes and strengths; an effect decides what to do with
   them. The web app names chords with the tonal library ([tonaljs/tonal](https://github.com/tonaljs/tonal)).
 
@@ -446,6 +456,9 @@ files, run `make`/`make flash`, and run the render tool.
 - **Chain editor**: a node graph (modules, ×, mixers; an output can feed several inputs) that generates
   `app/chains/<name>.cpp`, with the graph saved in its first line so it opens again. Build and flash from the page.
   The module list comes from the effects' headers, so a new effect shows up without changing the page.
+  Each module shows its worst-case CPU share and the inspector the chain's total against a budget (50% by
+  default), from `tools/bench/cpu.json`: estimated on the PC (`tools/bench/bench.py`) or measured on the pedal
+  (`bench fx`, the **Measure on pedal** button). The pedal's numbers win where both exist.
 - **Listen** (header): hear the Play tab's chain and settings live on the computer. The helper keeps the render
   tool running (`--live`); the page fetches ~43 ms of audio at a time, about 0.25 s ahead, and every change made
   in the page goes along with the next request, so it's heard within ~0.3 s. LFO meters and swept parameters
@@ -454,8 +467,10 @@ files, run `make`/`make flash`, and run the render tool.
   and env2 (red): their outputs, draggable trigger lines and dashed re-arm lines. It's fed by Listen (a point
   per ms) or by the pedal's `@env` (a point per 50 ms). Alongside: the detector window, each envelope's settings
   with a shape preview, and the routes from the envelopes (⇄ inverts one). `js/envelope.js` draws it.
-- **Render**: the Play tab's chain and settings over a generator or a sample WAV (e.g. the IDMT-SMT-GUITAR
-  dataset), plus timed events; before/after playback, waveform and spectrum.
+- **Samples** (the tab `render` in the code): the input (a generator or a sample: the IDMT-SMT-GUITAR dataset,
+  recordings, imports), recording from the virtual pedal, importing, and labelling for `tools/pitch/labels.json`
+  over a zoomable waveform (`drawWave` in `js/audio.js`); the Play tab's chain and settings rendered over it, plus
+  timed events; before/after playback, waveform and spectrum.
 - **Play extras**:
   - A Tap tempo panel: BPM, a tap button or the T key, which switch taps, and a beat light.
   - `~` on a parameter sweeps it with a free LFO or an envelope (one sweep per parameter). Its slider then

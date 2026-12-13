@@ -169,38 +169,79 @@ function setup(canvas) {
 
 const COLORS = { dry: 'rgba(154,163,173,0.75)', wet: 'rgba(47,196,178,0.85)', grid: '#262c33', text: '#7c8792' };
 
-export function drawWave(canvas, buffers, position = null) {
+// The waveform: before (grey) and after (teal), or one sample alone (opts.single). opts.view: {t0, t1}, the
+// seconds shown (zoom); opts.labels: [{on, end, text, chosen}] shaded under it; opts.sel: {a, b}, a selection
+const peaks = new WeakMap();  // AudioBuffer -> its peak, for a scale that doesn't change while zooming
+function peakOf(buf) {
+  if (!peaks.has(buf)) { let p = 1e-6; for (const v of buf.getChannelData(0)) p = Math.max(p, Math.abs(v)); peaks.set(buf, p); }
+  return peaks.get(buf);
+}
+export function drawWave(canvas, buffers, position = null, opts = {}) {
   const { g, w, h } = setup(canvas);
   if (!buffers) return;
-  const mid = h / 2;
+  const dur = buffers.wet.duration;
+  const t0 = opts.view?.t0 ?? 0, t1 = opts.view?.t1 ?? dur, span = Math.max(1e-6, t1 - t0);
+  const xOf = (t) => (t - t0) / span * w;
+  const top = 16, mid = top + (h - top - 14) / 2, half = (h - top - 14) / 2;
+  // Labels: shaded spans, their notes along the top
+  for (const [i, l] of (opts.labels ?? []).entries()) {
+    const a = xOf(l.on), b = xOf(l.end);
+    if (b < 0 || a > w) continue;
+    g.fillStyle = l.chosen ? 'rgba(240,176,74,0.22)' : i % 2 ? 'rgba(79,140,255,0.10)' : 'rgba(79,140,255,0.17)';
+    g.fillRect(a, 0, b - a, h - 14);
+    g.fillStyle = l.chosen ? '#f0b04a' : '#8fb3ff';
+    g.fillRect(a, 0, 1, h - 14);
+    g.save(); g.beginPath(); g.rect(a, 0, Math.max(0, b - a), top); g.clip();
+    g.fillText(l.text, a + 3, 11);
+    g.restore();
+  }
+  if (opts.sel) {
+    const a = xOf(Math.min(opts.sel.a, opts.sel.b)), b = xOf(Math.max(opts.sel.a, opts.sel.b));
+    g.fillStyle = 'rgba(255,255,255,0.13)';
+    g.fillRect(a, 0, Math.max(1, b - a), h - 14);
+  }
   g.strokeStyle = COLORS.grid;
   g.beginPath(); g.moveTo(0, mid); g.lineTo(w, mid); g.stroke();
-  const dur = buffers.wet.duration;
+  // Time marks: a round step giving 6 to 15 of them
+  const steps = [0.001, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2, 5, 10, 20, 30, 60, 120];
+  const step = steps.find((s) => span / s <= 15) ?? 300;
+  const digits = step < 0.01 ? 3 : step < 0.1 ? 2 : step < 1 ? 1 : 0;
   g.fillStyle = COLORS.text;
-  for (let s = 0; s <= dur; s += dur > 20 ? 5 : 1) {
-    const x = s / dur * w;
-    g.fillRect(x, h - 4, 1, 4);
-    g.fillText(`${s}s`, x + 3, h - 4);
+  for (let s = Math.ceil(t0 / step) * step; s <= t1 + 1e-9; s += step) {
+    const x = xOf(s);
+    g.fillRect(x, h - 14, 1, 4);
+    g.fillText(`${s.toFixed(digits)}s`, x + 3, h - 3);
   }
   // Scale to the louder of the two, so quiet DI recordings fill the view
-  let peak = 1e-6;
-  for (const k of ['dry', 'wet']) for (const v of buffers[k].getChannelData(0)) peak = Math.max(peak, Math.abs(v));
-  const scale = mid * 0.95 / peak;
-  for (const k of ['dry', 'wet']) {
-    const x = buffers[k].getChannelData(0);
-    const per = x.length / w;
+  const kinds = opts.single ? ['dry'] : ['dry', 'wet'];
+  const scale = half * 0.95 / Math.max(...kinds.map((k) => peakOf(buffers[k])));
+  for (const k of kinds) {
+    const x = buffers[k].getChannelData(0), rate = buffers[k].sampleRate;
+    const i0 = t0 * rate, per = span * rate / w;
     g.fillStyle = COLORS[k];
+    g.strokeStyle = COLORS[k];
+    if (per < 2) {
+      // Zoomed in to the samples: a line through them
+      g.lineWidth = 1.2;
+      g.beginPath();
+      for (let i = Math.max(0, Math.floor(i0)); i <= Math.min(x.length - 1, Math.ceil(i0 + span * rate)); i++) {
+        const px = (i - i0) / per, py = mid - x[i] * scale;
+        if (i === Math.max(0, Math.floor(i0))) g.moveTo(px, py); else g.lineTo(px, py);
+      }
+      g.stroke();
+      continue;
+    }
     for (let px = 0; px < w; px++) {
       let lo = 0, hi = 0;
-      const end = Math.min(x.length, Math.floor((px + 1) * per));
-      for (let i = Math.floor(px * per); i < end; i++) { if (x[i] < lo) lo = x[i]; if (x[i] > hi) hi = x[i]; }
-      g.fillRect(px, mid - hi * scale, 1, Math.max(1, (hi - lo) * scale));
+      const a = Math.max(0, Math.floor(i0 + px * per)), end = Math.min(x.length, Math.floor(i0 + (px + 1) * per));
+      for (let i = a; i < end; i++) { if (x[i] < lo) lo = x[i]; if (x[i] > hi) hi = x[i]; }
+      if (end > a) g.fillRect(px, mid - hi * scale, 1, Math.max(1, (hi - lo) * scale));
     }
   }
-  legend(g, w);
-  if (position !== null) {
+  if (!opts.single) legend(g, w);
+  if (position !== null && position >= t0 && position <= t1) {
     g.fillStyle = '#fff';
-    g.fillRect(position / dur * w, 0, 1.5, h);
+    g.fillRect(xOf(position), 0, 1.5, h);
   }
 }
 
@@ -222,6 +263,7 @@ export function drawSpectrum(canvas, specs) {
   }
   for (const k of ['dry', 'wet']) {
     const s = specs[k];
+    if (!s) continue;  // One sample alone: just its own
     g.strokeStyle = COLORS[k];
     g.lineWidth = 1.5;
     g.beginPath();

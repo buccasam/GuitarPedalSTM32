@@ -44,6 +44,15 @@ bool PitchConfig::Set(const char *key, const char *value)
     } else if (strcmp(key, "mwin") == 0) {
         if (v < 0.0f || v > 300.0f) return false;
         monoWindowMs = v;
+    } else if (strcmp(key, "onset") == 0) {
+        if (v < 0.0f || v > 40.0f) return false;
+        onsetDb = v;
+    } else if (strcmp(key, "skew") == 0) {
+        if (v < 0.5f || v > 0.95f) return false;
+        skew = v;
+    } else if (strcmp(key, "minclarity") == 0) {
+        if (v < 0.0f || v > 1.0f) return false;
+        minClarity = v;
     } else if (strcmp(key, "peakdb") == 0) {
         if (v < 3.0f || v > 60.0f) return false;
         peakDb = v;
@@ -141,7 +150,12 @@ void PitchDetector::Init(float inputRate, const PitchConfig &config)
             while (fftN_ < 2 * n_ && fftN_ < kMaxBuf / 2) fftN_ <<= 1;
             if (n_ > fftN_) n_ = fftN_;
             fft_.Init(fftN_);
-            for (size_t i = 0; i < n_; i++) win_[i] = 0.5f - 0.5f * cosf(6.2831853f * (float) i / (float) n_);
+            // Hann, or two half-Hanns meeting at skew (a later peak: the newest samples count most)
+            for (size_t i = 0; i < n_; i++) {
+                float u = (float) i / (float) n_, k = cfg_.skew;
+                float phase = u < k ? 0.5f * u / k : 0.5f + 0.5f * (u - k) / (1.0f - k);
+                win_[i] = 0.5f - 0.5f * cosf(6.2831853f * phase);
+            }
             // FFT, then YIN over +-3% of one period
             frameOps = 2.0 * (double) fftN_ * log2((double) fftN_) + (double) (n_ - tauMax_) * 0.06 * (double) tauMax_;
         } else {
@@ -154,6 +168,13 @@ void PitchDetector::Init(float inputRate, const PitchConfig &config)
 
     tune_ = cfg_.tuneCents;
     sinceHop_ = filled_ = write_ = 0;
+    blockLen_ = (size_t) lroundf(0.002f * aRate_);
+    if (blockLen_ < 1) blockLen_ = 1;
+    blockFill_ = 0;
+    blockAcc_ = 0.0;
+    blockAt_ = 0;
+    memset(blockE_, 0, sizeof(blockE_));
+    sinceOnset_ = kMaxBuf;
     memset(ring_, 0, sizeof(ring_));
     raw_ = Frame();
     held_ = Frame();
@@ -171,6 +192,26 @@ bool PitchDetector::Push(float x)
     }
     ring_[write_] = x;
     write_ = (write_ + 1) & kMask;
+    if (sinceOnset_ < kMaxBuf) sinceOnset_++;
+    if (cfg_.onsetDb > 0.0f && !cfg_.poly) {
+        // An attack: this block's level well over the quietest of the last few, and above the gate
+        blockAcc_ += (double) x * x;
+        if (++blockFill_ >= blockLen_) {
+            // Against the loudest block from 6 to 20 ms ago: that spans a whole period of a low E, so a note's own
+            // wave (quiet near its zero crossings) doesn't look like an attack
+            float e = (float) (blockAcc_ / (double) blockLen_), before = 0.0f;
+            for (int b = 2; b < kOnsetBlocks; b++) {
+                float v = blockE_[(blockAt_ - b + kOnsetBlocks) % kOnsetBlocks];
+                if (v > before) before = v;
+            }
+            const float jump = powf(10.0f, cfg_.onsetDb / 10.0f), gate = powf(10.0f, cfg_.gateDb / 10.0f);
+            if (e > gate && e > jump * before) sinceOnset_ = blockLen_;
+            blockE_[blockAt_] = e;
+            blockAt_ = (blockAt_ + 1) % kOnsetBlocks;
+            blockFill_ = 0;
+            blockAcc_ = 0.0;
+        }
+    }
     if (filled_ < n_) filled_++;
     if (++sinceHop_ < hop_ || filled_ < n_) return false;
     sinceHop_ = 0;
@@ -310,10 +351,19 @@ void PitchDetector::AnalyseMono()
 
 void PitchDetector::AnalysePeak()
 {
+    // Just after an attack, only what came since: the window's older part is silence or the last note. At least
+    // 6 ms of it (and two periods of the note, below)
+    size_t len = n_;
+    if (cfg_.onsetDb > 0.0f && sinceOnset_ < n_) {
+        len = sinceOnset_;
+        if (len < (size_t) (0.006f * aRate_)) return;
+    }
+    const float *xs = x_ + (n_ - len);
     // The window's spectrum, zero-padded: mag_ holds the real part, then the magnitude; resid_ the imaginary
     float *re = mag_, *im = resid_;
     for (size_t i = 0; i < fftN_; i++) {
-        re[i] = i < n_ ? x_[i] * win_[i] : 0.0f;
+        float w = len == n_ ? win_[i] : 0.5f - 0.5f * cosf(6.2831853f * (float) i / (float) len);
+        re[i] = i < len ? xs[i] * w : 0.0f;
         im[i] = 0.0f;
     }
     fft_.Forward(re, im);
@@ -362,38 +412,71 @@ void PitchDetector::AnalysePeak()
         }
     }
     if (pick < 0) return;
-    // The exact period: YIN's difference, normalized by both parts' energy (1 = no match), within 3%
-    float period = aRate_ / peakHz_[pick];
-    size_t lo = (size_t) floorf(period / 1.03f), hi = (size_t) ceilf(period * 1.03f);
-    if (lo < 2) lo = 2;
-    if (hi > tauMax_) hi = tauMax_;
-    if (hi < lo + 2) return;
-    size_t w = n_ - tauMax_;
-    float *d = work_;
-    for (size_t tau = lo - 1; tau <= hi + 1; tau++) {
-        double s = 0.0, e = 0.0;
-        for (size_t j = 0; j < w; j++) {
-            float diff = x_[j] - x_[j + tau];
-            s += (double) diff * diff;
-            e += (double) x_[j] * x_[j] + (double) x_[j + tau] * x_[j + tau];
+    // The exact period: YIN's difference, normalized by both parts' energy (1 = no match), within 3%. A dip
+    // inside the range: the exact period, and how clear (1 - the dip). None (other notes blur the difference
+    // function): the peak's own frequency, which the interpolation already puts within a few cents. False when
+    // the window doesn't hold two periods yet
+    auto refine = [&](float period, float *midi, float *clarity) {
+        size_t lo = (size_t) floorf(period / 1.03f), hi = (size_t) ceilf(period * 1.03f);
+        if (lo < 2) lo = 2;
+        if (hi > tauMax_) hi = tauMax_;
+        if (hi + 2 > len / 2 || hi < lo + 2) return false;
+        // Room for the range to grow by 15 % (below): the overlap is the window less the longest period
+        size_t far = (size_t) ceilf(period * 1.15f) + 1;
+        if (far > tauMax_ + 1) far = tauMax_ + 1;
+        if (far + 2 > len / 2) far = len / 2 - 2;
+        size_t w = len == n_ ? n_ - tauMax_ : len - far - 1;
+        float *d = work_;
+        auto diff = [&](size_t tau) {
+            double s = 0.0, e = 0.0;
+            for (size_t j = 0; j < w; j++) {
+                float v = xs[j] - xs[j + tau];
+                s += (double) v * v;
+                e += (double) xs[j] * xs[j] + (double) xs[j + tau] * xs[j + tau];
+            }
+            d[tau] = e > 0.0 ? (float) (s / e) : 1.0f;
+        };
+        for (size_t tau = lo - 1; tau <= hi + 1; tau++) diff(tau);
+        size_t best = lo;
+        for (size_t tau = lo; tau <= hi; tau++) {
+            if (d[tau] < d[best]) best = tau;
         }
-        d[tau] = e > 0.0 ? (float) (s / e) : 1.0f;
+        // The lowest point at an edge: the peak was off (a short window places it roughly). Follow the slope
+        // down, up to 15 % (a short window's peak can be that far out; not so far as another note of a chord)
+        const size_t lowest = (size_t) floorf(period / 1.15f) > 2 ? (size_t) floorf(period / 1.15f) : 2;
+        while (best == lo && lo > lowest && d[lo - 1] < d[lo]) {
+            lo--;
+            best = lo;
+            diff(lo - 1);
+        }
+        while (best == hi && hi + 1 < far && d[hi + 1] < d[hi]) {
+            hi++;
+            best = hi;
+            diff(hi + 1);
+        }
+        float shift = 0.0f, value = d[best];
+        if (best > lo && best < hi) {
+            Parabola(d[best - 1], d[best], d[best + 1], &shift, &value);
+            *midi = HzNote(aRate_ / ((float) best + shift));
+        } else {
+            *midi = HzNote(aRate_ / period);
+        }
+        *clarity = value < 1.0f ? 1.0f - value : 0.0f;
+        return true;
+    };
+    float period = aRate_ / peakHz_[pick], midi, clarity;
+    if (!refine(period, &midi, &clarity)) return;
+    // A note with a weak fundamental (a low string's attack) can look like its own octave: if the period twice
+    // as long repeats much more clearly, that's the note
+    float midi2, clarity2;
+    if (clarity < 0.6f && HzNote(0.5f * peakHz_[pick]) >= (float) cfg_.lowNote - 0.5f &&
+        refine(2.0f * period, &midi2, &clarity2) && clarity2 > clarity + 0.25f) {
+        midi = midi2;
+        clarity = clarity2;
     }
-    size_t best = lo;
-    for (size_t tau = lo; tau <= hi; tau++) {
-        if (d[tau] < d[best]) best = tau;
-    }
-    // A dip inside the range: the exact period. None (other notes blur the difference function): the peak's
-    // own frequency, which the interpolation already puts within a few cents
-    float shift = 0.0f, value = d[best], midi;
-    if (best > lo && best < hi) {
-        Parabola(d[best - 1], d[best], d[best + 1], &shift, &value);
-        midi = HzNote(aRate_ / ((float) best + shift));
-    } else {
-        midi = HzNote(peakHz_[pick]);
-    }
+    if (clarity < cfg_.minClarity) return;
     raw_.count = 1;
-    raw_.notes[0] = {midi, value < 1.0f ? 1.0f - value : 0.0f};
+    raw_.notes[0] = {midi, clarity};
     raw_.main = 0;
 }
 
