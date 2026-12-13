@@ -161,6 +161,7 @@ void App_Loop()
     }
     Relay_Update(now);
     Remote_Poll(now);
+    Engine::PitchUpdate();  // The chain's pitch detector, if it has one (a few ms each hop, outside the interrupt)
 
     char line[64];
     if (Console_ReadLine(line, sizeof(line))) {

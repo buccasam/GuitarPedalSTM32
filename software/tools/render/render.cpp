@@ -300,6 +300,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
         for (size_t at = 0, block = 0; at < frames; at += kBlock, block++) {
             Engine::ControlUpdate((uint32_t) ((played + at) * 1000 / (uint64_t) audio.sampleRate), nullptr);
             Engine::Process(&wet[at], &wet[at], std::min(kBlock, frames - at));
+            Engine::PitchUpdate();  // The chain's pitch detector, if any, in step with the audio
             if (block % 4 == 3 || at + kBlock >= frames) {
                 snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) Engine::LevelDb());
                 lvl += num;
@@ -444,6 +445,7 @@ int main(int argc, char **argv)
         Engine::ControlUpdate((uint32_t) (now * 1000.0), nullptr);  // Taps aren't timed here: use "bpm"
         size_t n = std::min(kBlock, s.size() - pos);
         Engine::Process(&s[pos], &s[pos], n);
+        Engine::PitchUpdate();
     }
 
     if (!WriteWav(files[1], audio, error)) {

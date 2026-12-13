@@ -159,7 +159,7 @@ the roadmap; this is where things are today.
 |--------|------|------|
 | [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
 | [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
-| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Rectifier, Gain, Oscillator, filters | No hardware: builds on a PC |
+| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Rectifier, Gain, Oscillator, Synth, filters | No hardware: builds on a PC |
 | [`app/`](software/pedal/app/) | `chains/` (one file per build), `envelopes/` (input envelope settings a chain starts with), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
 | `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
@@ -194,7 +194,7 @@ can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
   on): about 20 pedal cycles per PC ns for effects, 3x for the engine's base work. It writes
   `software/tools/bench/cpu.json`, which the chain editor reads. These are estimates (±10-20%); the chain editor's
   **Measure on pedal** button runs `bench fx` on the connected pedal and stores the real numbers next to them
-  (`bench.py --show` lists both). The budget is 50% by default (an effect plus the pitch detector must fit).
+  (`bench.py --show` lists both). The budget is 80% by default (the rest is headroom for the main loop and spikes).
 - **The hardware the budget is for** (chain editor, **For**): v3.x (STM32H7B0, 280 MHz, the pedal as built),
   v4.0 (GD32H7, 600 MHz: the same Cortex-M7 core, so taken to need the same cycles; estimates until there is a
   board) or this laptop (the virtual pedal, one core). Each has its own budget. The pitch detector's share is
@@ -318,9 +318,17 @@ python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders
   - **LFOs / Envelopes** (toolbar): how many the chain has, up to 8 and 4 (4 and 2 by default). Only those are
     built into the firmware: unused ones take no flash, RAM or CPU (no envelopes: no level detector either,
     10 KB of RAM). A setup line using one the chain doesn't have is flagged.
-  - **Pitch** (toolbar): the pitch detector preset the chain runs with (Pitch tab presets), or Off. Its CPU counts
-    in the budget, and the Pitch tab offers it as "Chain <name>". The pedal doesn't run the detector yet: the
-    chain file only declares the settings.
+  - **Pitch** (toolbar): the pitch detector preset the chain runs with (Pitch tab presets), or Off. With one, the
+    chain gets a pitch detector for a **Synth** to follow; Off builds none in. Its CPU counts in the budget, and
+    the Pitch tab offers it as "Chain <name>".
+  - **Synth** (palette, a source like the Oscillator: mix it with the input through a Mixer): plays the notes
+    found. One note (a mono preset) gives it one voice, following the note's exact pitch; chords (a poly preset)
+    a voice per note, up to the preset's Most notes. Settings: wave (sine, triangle, square, saw up / down), octave
+    (-2..+2), gain (each voice's level is its note's strength from the detector, times this), and the envelope:
+    **own** (attack, hold after the note goes, release) or an input envelope (env1...) from the Envelope tab, so
+    it follows the guitar's own level; then attack, hold and release grey out in Play. ~1.5% of the STM32H7B0 per
+    voice. On v3.x a Synth chain is about 115 KB of the 128 KB flash (the detector is ~16 KB): room for a mixer and
+    a few small effects.
   - **CPU** (side panel): each module's worst case and the total, for the hardware picked under **For**.
 - **🎧 Listen** (top right): plays the input chosen in the Samples tab on a loop through the Play tab's chain and
   settings, on this computer, and keeps up with every change you make (about 0.3 s behind). Before/After

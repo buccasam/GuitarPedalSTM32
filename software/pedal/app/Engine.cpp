@@ -46,6 +46,7 @@ size_t        dropped = 0;  // Modules that didn't fit in the registry
 namespace Engine {
 
 size_t DroppedModules() { return dropped; }
+void   PitchUpdate() { Chain_Pitch().Update(); }
 int    LfoCount() { return Chain_Modulation().LfoCount(); }
 int    EnvelopeCount() { return Chain_Modulation().EnvelopeCount(); }
 float  LevelDb() { return Chain_Modulation().LevelDb(); }
@@ -70,6 +71,7 @@ void Init(float sampleRate, float bpm)
     for (size_t i = 0; i < count; i++) add(*modules[i]);
     add(leds);
     Chain_Modulation().Register(add);  // The chain's LFOs, then its level detector and envelopes
+    Chain_Pitch().Init(sampleRate, kChainPitch);
     registry.InitAll(sampleRate);
     matrix.Init(&registry);
 
@@ -86,7 +88,9 @@ void ControlUpdate(uint32_t nowMs, ModMatrix::TriggerHandler onTapTempo)
 void Process(const float *in, float *out, size_t frames)
 {
     tempoClock.Advance(frames);
-    Context ctx = {engineSampleRate, tempoClock.Bpm(), tempoClock.BeatPhase(), frames};
+    Chain_Pitch().Push(in, frames);  // The detector itself runs in the main loop (PitchUpdate)
+    Context ctx = {engineSampleRate, tempoClock.Bpm(), tempoClock.BeatPhase(), frames, matrix.Sources(),
+                   Chain_Pitch().Follow()};
 
     matrix.ComputeOffsets(offsets, registry.Count());
     float blockMs = 1000.0f * (float) frames / engineSampleRate;

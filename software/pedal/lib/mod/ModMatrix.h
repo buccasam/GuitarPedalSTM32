@@ -77,6 +77,7 @@ public:
     // ---- Sources (main loop) ----
     void  SetSource(ModSource s, float value);  // Raw reading; footswitches 0/1
     float SourceValue(ModSource s) const { return out_[(int) s]; }
+    const volatile float *Sources() const { return out_; }  // Every source's value, by ModSource
     void  SetLatch(ModSource fs, bool latch);   // Footswitch momentary (false) or latching (true)
     bool  Latch(ModSource fs) const { return latch_[(int) fs]; }
     void  SetExpRange(float heel, float toe);

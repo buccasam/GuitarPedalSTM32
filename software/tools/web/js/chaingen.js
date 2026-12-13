@@ -19,6 +19,16 @@ const CPP_WORDS = new Set(['and', 'auto', 'bool', 'break', 'case', 'char', 'clas
   'struct', 'switch', 'this', 'union', 'void', 'while', 'xor']);
 
 // Problems that stop the graph from becoming a chain; [] when it's fine
+// Module classes that follow the chain's pitch detector (CHAIN_PITCH)
+export const FOLLOWS_PITCH = new Set(['Synth']);
+
+// Voices a Synth gets from the chain's pitch settings: 1 for one note, maxnotes (6 unless set) for chords
+export function pitchVoices(settings) {
+  if (!/(^| )mode=poly( |$)/.test(settings || '')) return 1;
+  const m = (settings.match(/(?:^| )maxnotes=(\d+)/) || [])[1];
+  return Math.max(1, Math.min(6, m ? +m : 6));
+}
+
 export function check(graph, modules) {
   const problems = [];
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
@@ -48,9 +58,15 @@ export function check(graph, modules) {
   for (const w of graph.wires) {
     if (!byId.has(w.from) || !byId.has(w.to)) problems.push('a wire ends nowhere');
   }
-  // The pedal's registry holds 32 modules, 8 of them its own (LEDs, LFOs, detector, envelopes)
+  // The pedal's registry holds 32 modules, some of them its own: the LEDs, the LFOs, the level detector and envelopes
+  const { lfos, envelopes, pitch } = chainExtras(graph);
+  const room = 32 - 1 - lfos - (envelopes ? envelopes + 1 : 0);
   const modulesUsed = graph.nodes.filter((n) => ['effect', 'source', 'mixer'].includes(n.type)).length;
-  if (modulesUsed > 24) problems.push(`${modulesUsed} modules: a chain can have up to 24`);
+  if (modulesUsed > room) problems.push(`${modulesUsed} modules: with ${lfos} LFOs and ${envelopes} envelopes a chain can have up to ${room}`);
+  // Modules that play the notes found need the chain's pitch detector
+  for (const n of graph.nodes.filter((x) => FOLLOWS_PITCH.has(x.cls))) {
+    if (!pitch) problems.push(`${label(n)}: plays the notes the pitch detector finds: pick Pitch in the toolbar`);
+  }
   if (!problems.length && order(graph) === null) problems.push('the wiring has a loop');
   return problems;
 }
@@ -174,7 +190,7 @@ export function generate(name, graph, modules) {
     '',
     `#define CHAIN_LFOS ${lfos}       // LFOs lfoA... (up to 8)`,
     `#define CHAIN_ENVELOPES ${envelopes}  // Input envelopes env1... (up to 4)`,
-    ...(pitch ? [`#define CHAIN_PITCH ${cString(pitch)}  // The pitch detector's settings (declared only, for now)`] : []),
+    ...(pitch ? [`#define CHAIN_PITCH ${cString(pitch)}  // The pitch detector's settings (a Synth follows it)`] : []),
     '',
     '#include <algorithm>',
     '',

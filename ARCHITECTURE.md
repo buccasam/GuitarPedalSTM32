@@ -80,7 +80,7 @@ Anything with parameters is a **Module** ([lib/Module.h](software/pedal/lib/Modu
 | Kind | Signal | Examples |
 |---|---|---|
 | `Effect` | 1 in → 1 out, in place | Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Rectifier, Gain, Lpf/Hpf/Bpf |
-| `Source` | 0 in → 1 out | Oscillator (ring-mod carrier) |
+| `Source` | 0 in → 1 out | Oscillator (ring-mod carrier), Synth (plays the notes the pitch detector finds) |
 | `Mixer` | up to 8 in → 1 out | sums up to eight signals (channels A-H) with a gain each; the chain sets how many: `Mixer mix("mix", 4)` (default 2) |
 
 ```cpp
@@ -281,10 +281,15 @@ per-sample levels.
 
 ## Pitch detection
 
-`lib/pitch/PitchDetector` finds the notes being played, for effects to follow later. Nothing uses it on the
-pedal yet: it runs in the render tool (`--pitch`) and in the virtual pedal (`tools/vpedal/LivePitch`: `pitch on
-<settings>` / `pitch off` on stdin, a `@pitch` line per frame back, on its own thread so the audio never waits),
-and the web app's Pitch tab shows what it finds, from a file or live. It takes one
+`lib/pitch/PitchDetector` finds the notes being played. A chain with pitch settings (`CHAIN_PITCH`) gets one
+(`app/ChainPitch.h`, made in the chain's file like its LFOs): the audio interrupt only queues the input in an
+85 ms ring; the main loop (`Engine::PitchUpdate`, from `App_Loop`; the render tool calls it after each block)
+runs the analysis and publishes each frame's steady notes, which effects read through `Context::pitch`
+(`lib/pitch/PitchFollow.h`). The **Synth** (`effects/synth`) plays them: one voice for a mono preset, one per note up
+to `maxnotes` for a poly one, its level from each note's strength, its envelope its own or an input envelope
+(`Context::sources`). Separately, the detector runs in the render tool (`--pitch`) and in the virtual pedal
+(`tools/vpedal/LivePitch`: `pitch on <settings>` / `pitch off` on stdin, a `@pitch` line per frame back, on its
+own thread) for the web app's Pitch tab, from a file or live. It takes one
 input sample at a time and reports a frame every hop (10 ms by default): up to six notes, each a MIDI number and a
 strength, the lead note, and the level. `Raw()` is what this frame found; `Held()` is that, steadied (a note shows
 after `steady` frames in a row and goes after as many missed).
@@ -311,6 +316,9 @@ after `steady` frames in a row and goes after as many missed).
   reads as its note; the tuner shows the cents. Chords follow the guitar's overall tuning (`autotune`, within 50 cents of
   `tune`); strings out by up to ~15 cents from each other still match. The recorded guitar is 5-17 cents sharp,
   and each note's attack starts up to 25 cents sharper (a real glide: the high E starts near 400 Hz for ~17 ms).
+- **Flash.** On the STM32H7B0 the detector and FFT are ~16 KB. To keep them in, nothing in the pitch path uses
+  double maths or `atof` (each pulls several KB of libm/libc in), and set-up code is `PEDAL_COLD` (built for size,
+  `lib/Module.h`).
 - **CPU.** `PitchDetector::FrameOps()` estimates the work per frame; `bench pitch` (firmware built with
   `BENCH=1`) measures it. The analysis runs once a hop (10 ms), so on the pedal it belongs outside the audio
   interrupt. The detector is ~230 KB of RAM: create it with placement new in a zeroed buffer, as `app/Bench.cpp`
@@ -461,7 +469,7 @@ files, run `make`/`make flash`, and run the render tool.
 - **Chain editor**: a node graph (modules, ×, mixers; an output can feed several inputs) that generates
   `app/chains/<name>.cpp`, with the graph saved in its first line so it opens again. Build and flash from the page.
   The module list comes from the effects' headers, so a new effect shows up without changing the page.
-  Each module shows its worst-case CPU share and the inspector the chain's total against a budget (50% by
+  Each module shows its worst-case CPU share and the inspector the chain's total against a budget (80% by
   default), from `tools/bench/cpu.json`: estimated on the PC (`tools/bench/bench.py`) or measured on the pedal
   (`bench fx`, the **Measure on pedal** button). The pedal's numbers win where both exist. **For** picks the
   hardware: v3.x (STM32H7B0, 280 MHz), v4.0 (GD32H7, 600 MHz, same cycles assumed) or this laptop; the pitch

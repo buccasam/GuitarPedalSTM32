@@ -17,8 +17,14 @@
 
 #include "lib/params/ParamDesc.h"
 
+// Marks a function that seldom runs (set-up, once a block or less): GCC builds it for size, not speed. Flash is
+// the pedal's tightest resource (128 KB); keep it off anything run per sample.
+#define PEDAL_COLD __attribute__((cold))
+
 // Largest block any Process() call gets. The pedal uses 12 frames.
 constexpr size_t kMaxBlockFrames = 64;
+
+struct PitchFollow;  // lib/pitch/PitchFollow.h
 
 // Filled in by the engine once per block.
 struct Context {
@@ -26,6 +32,8 @@ struct Context {
     float bpm;        // From the one TempoClock
     float beatPhase;  // 0..1 within the current beat
     size_t frames;    // Frames in the block about to be processed
+    const volatile float *sources = nullptr;  // The mod sources' values, by ModSource (lib/mod/ModMatrix.h): env1...
+    const PitchFollow    *pitch = nullptr;    // The notes played, if the chain has a pitch detector (CHAIN_PITCH)
 };
 
 class Module {

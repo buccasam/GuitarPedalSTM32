@@ -1,5 +1,8 @@
 #include "lib/pitch/PitchDetector.h"
 
+#include "lib/Module.h"  // PEDAL_COLD
+#include "lib/params/ParamText.h"
+
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -29,9 +32,10 @@ void Parabola(float a, float b, float c, float *shift, float *value)
 
 }  // namespace
 
-bool PitchConfig::Set(const char *key, const char *value)
+PEDAL_COLD bool PitchConfig::Set(const char *key, const char *value)
 {
-    float v = (float) atof(value);
+    float v = 0.0f;
+    ParseNumber(value, &v);  // Not atof: that pulls ~3 KB of strtod into the pedal's flash
     if (strcmp(key, "mode") == 0) {
         if (strcmp(value, "mono") == 0) poly = false;
         else if (strcmp(value, "poly") == 0) poly = true;
@@ -113,7 +117,7 @@ bool PitchConfig::Set(const char *key, const char *value)
     return true;
 }
 
-void PitchDetector::Init(float inputRate, const PitchConfig &config)
+PEDAL_COLD void PitchDetector::Init(float inputRate, const PitchConfig &config)
 {
     cfg_ = config;
     if (cfg_.highNote < cfg_.lowNote) cfg_.highNote = cfg_.lowNote;
@@ -229,7 +233,7 @@ void PitchDetector::Analyse()
         sum += (double) v * v;
     }
     raw_ = Frame();
-    raw_.levelDb = sum > 0.0 ? 10.0f * (float) log10(sum / (double) n_) : -120.0f;
+    raw_.levelDb = sum > 0.0 ? 10.0f * log10f((float) (sum / (double) n_)) : -120.0f;
     if (raw_.levelDb >= cfg_.gateDb) {
         if (cfg_.poly) AnalysePoly();
         else if (cfg_.monoAlgo == 2) AnalysePeak();

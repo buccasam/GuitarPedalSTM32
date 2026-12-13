@@ -12,6 +12,7 @@
 #include <cstddef>
 
 #include "app/Envelopes.h"
+#include "app/ChainPitch.h"
 #include "app/Modulation.h"
 #include "lib/Module.h"
 
@@ -29,8 +30,8 @@ extern const char *const kChainName;
 //     #define CHAIN_LFOS 2
 //     #define CHAIN_ENVELOPES 1
 //     #define CHAIN_PITCH "mode=mono algo=peak low=40 high=88"
-// The pitch settings are only declared for now: `list` reports them and the web app uses them (the chain
-// editor's CPU budget, the Pitch tab); the pedal doesn't run the detector yet.
+// With pitch settings the chain gets a pitch detector (app/ChainPitch.h), for effects that follow the notes
+// (Synth); `list` reports them and the web app uses them (the chain editor's CPU budget, the Pitch tab).
 #ifndef CHAIN_LFOS
 #define CHAIN_LFOS 4
 #endif
@@ -44,10 +45,13 @@ extern const char *const kChainEnvelopeName;
 extern const char *const *const kChainEnvelope;
 extern const char *const kChainPitch;
 ChainModulation &Chain_Modulation();  // The chain's LFOs and envelopes
+ChainPitch      &Chain_Pitch();       // Its pitch detector, if it declares pitch settings
 #define CHAIN_ENVELOPE(name)                                                         \
     ENVELOPE_DECLARE(name);                                                          \
     static ChainModulationOf<CHAIN_LFOS, CHAIN_ENVELOPES> chainModulation_;          \
     ChainModulation &Chain_Modulation() { return chainModulation_; }                 \
+    static ChainPitchOf<(sizeof(CHAIN_PITCH) > 1)> chainPitch_;                      \
+    ChainPitch &Chain_Pitch() { return chainPitch_; }                                \
     const char *const kChainPitch = CHAIN_PITCH;                                     \
     const char *const kChainEnvelopeName = #name;                                    \
     const char *const *const kChainEnvelope = kEnvelope_##name

@@ -27,6 +27,10 @@ void ControlUpdate(uint32_t nowMs, ModMatrix::TriggerHandler onTapTempo);
 // chain. frames <= kMaxBlockFrames. in and out may be the same buffer.
 void Process(const float *in, float *out, size_t frames);
 
+// Main loop: runs the chain's pitch detector on the input the audio side has queued (nothing without one).
+// Call it at least every 80 ms; the render tool calls it after each block.
+void PitchUpdate();
+
 ParamRegistry &Params();
 ModMatrix     &Matrix();
 TempoClock    &Tempo();

@@ -138,7 +138,7 @@
       <label title="The envelope file (calibration and shape) the chain starts with: app/envelopes/&lt;name&gt;.cpp, made in the Envelope tab">Envelope <select id="chain-envelope"></select></label>
       <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
       <label title="How many input envelopes the chain has (env1, env2...): up to 4. They share one level detector">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
-      <label title="The pitch detector the chain runs with: a preset from the Pitch tab. Its CPU counts in the budget. Declared in the chain file only for now: the pedal doesn't run it yet">Pitch <select id="chain-pitch"></select></label>
+      <label title="The pitch detector the chain runs with (a preset from the Pitch tab), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
       <button id="chain-code">Show code</button>
       <button id="chain-save">Save</button>
       <button id="chain-build">Build</button>

@@ -7,9 +7,9 @@ bool Fft::Init(size_t n)
     if (n < 16 || n > kMax || (n & (n - 1)) != 0) return false;
     n_ = n;
     for (size_t k = 0; k < n / 2; k++) {
-        double a = -2.0 * M_PI * (double) k / (double) n;
-        cos_[k] = (float) cos(a);
-        sin_[k] = (float) sin(a);
+        float a = -2.0f * (float) M_PI * (float) k / (float) n;  // Float: double sin/cos cost ~5 KB of the pedal's flash
+        cos_[k] = cosf(a);
+        sin_[k] = sinf(a);
     }
     return true;
 }

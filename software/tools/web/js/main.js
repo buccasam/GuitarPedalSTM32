@@ -8,7 +8,7 @@ import { PedalLink } from './serial.js';
 import { PedalState, SOURCES, PRESS_MODES, toPos, fromPos, fmt, display, routeCommand, hasEnds, controlPos, controlFor } from './state.js';
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
-import { check, generate, parseSetup, parseEnvelope, chainExtras, missingSources, TEMPLATES } from './chaingen.js';
+import { check, generate, parseSetup, parseEnvelope, chainExtras, missingSources, pitchVoices, FOLLOWS_PITCH, TEMPLATES } from './chaingen.js';
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
@@ -952,7 +952,29 @@ function paramRow(p, { routable = true } = {}) {
   row.append(fixed ? h('span') : routeChip(p, row));
   if (!fixed && editingRoute === p.id) wrap.append(routeEditor(p));
   addRow(p.id, update);
+  onlyWhen(p, wrap);
   return wrap;
+}
+
+// Settings that only count while another of the module's settings has a certain value: the Synth's attack, hold
+// and release are for its own envelope, not when it follows an input envelope (env1...). They grey out.
+const ONLY_WHEN = [
+  { keys: ['attack', 'hold', 'release'], on: 'env', first: 'own', why: 'only with Envelope: own (an input envelope shapes it now)' },
+];
+function onlyWhen(p, wrap) {
+  for (const rule of ONLY_WHEN) {
+    if (!rule.keys.includes(p.key)) continue;
+    const dep = state.byId.get(`${p.module}.${rule.on}`);
+    if (!dep?.labels || dep.labels[0] !== rule.first) continue;
+    const apply = () => {
+      const active = Math.round(dep.value - dep.min) === 0;
+      wrap.classList.toggle('inactive', !active);
+      for (const el of wrap.querySelectorAll('input, select')) el.disabled = !active;
+      wrap.title = active ? '' : `${p.name}: ${rule.why}`;
+    };
+    addRow(dep.id, apply);
+    apply();
+  }
 }
 
 // A parameter with a route that has ends: two handles. A sweep (range) starts at one (the LFO at -1, the envelope
@@ -1561,7 +1583,7 @@ const TARGETS = {
 const TARGET_KEY = 'pedal.cpuTarget';
 const target = () => TARGETS[localStorage.getItem(TARGET_KEY)] ? localStorage.getItem(TARGET_KEY) : 'v3';
 const CPU_BUDGET_KEY = 'pedal.cpuBudget';
-const cpuBudget = () => +(localStorage.getItem(`${CPU_BUDGET_KEY}.${target()}`) || localStorage.getItem(CPU_BUDGET_KEY) || 50);
+const cpuBudget = () => +(localStorage.getItem(`${CPU_BUDGET_KEY}.${target()}`) || 80);
 const pcFactor = () => cpu?.pc?.factor || 20;  // Pedal cycles per PC ns, for effects
 // A cost ({cycles, ns}) as a share of the target's CPU, in percent
 function share(c, t = target()) {
@@ -1612,13 +1634,21 @@ function pitchCpu(settings) {
 }
 const presetNameOf = (settings) => pitchPresets.find((p) => p.settings.trim() === settings)?.name;
 
+// A node's cost: its class's worst case, and for a Synth only the voices the chain's pitch settings allow (it
+// was timed with all six sounding)
+function nodeCpu(n, graph) {
+  const c = cpuOf(n.cls);
+  if (!c || !FOLLOWS_PITCH.has(n.cls)) return c;
+  const voices = pitchVoices(chainExtras(graph).pitch);
+  return { ...c, cycles: c.cycles * voices / 6, ns: c.ns * voices / 6, approx: true, worst: `${voices} voice${voices > 1 ? 's' : ''}, ${c.worst}` };
+}
 function chainCpu(graph) {
-  const rows = graph.nodes.filter((n) => n.cls).map((n) => ({ n, c: cpuOf(n.cls) }));
+  const rows = graph.nodes.filter((n) => n.cls).map((n) => ({ n, c: nodeCpu(n, graph) }));
   const pitch = pitchCpu(chainExtras(graph).pitch);
   const total = share(cpuBase()) + rows.reduce((s, r) => s + share(r.c), 0) + (pitch?.pending ? 0 : share(pitch));
   return { rows, total, pitch, unknown: rows.filter((r) => !r.c).length };
 }
-editor.costText = (n) => { const c = n.cls && cpuOf(n.cls); return c ? ` · ${pctText(c)}` : ''; };
+editor.costText = (n) => { const c = n.cls && nodeCpu(n, editor.graph); return c ? ` · ${pctText(c)}` : ''; };
 
 function cpuBox() {
   const { rows, total, pitch, unknown } = chainCpu(editor.graph);
@@ -1652,18 +1682,18 @@ function cpuBox() {
       h('span', { textContent: pitch.pending ? '…' : pctText(pitch) + ' ≈' })));
   }
   for (const { n, c } of rows) {
-    list.append(h('div', { title: c ? `${c.from}; worst with ${c.worst}` : 'Not measured yet: Estimate on this PC' },
+    list.append(h('div', { title: c ? `${c.from}; worst with ${c.worst}` : 'Not measured yet: Measure on this PC' },
       h('span', { textContent: n.name }), h('span', { className: 'hint', textContent: n.cls }),
       h('span', { textContent: c ? pctText(c) + (c.approx ? ' ≈' : '') : '?' })));
   }
   const budgetIn = h('input', { type: 'number', min: 5, max: 100, step: 5, value: budget, title: `How much of ${TARGETS[t].short}'s CPU the chain may use: room is left for the rest (the UI, control, spikes)` });
-  budgetIn.addEventListener('change', () => { localStorage.setItem(`${CPU_BUDGET_KEY}.${t}`, String(+budgetIn.value || 50)); showInspector(); });
-  const pcBtn = h('button', { textContent: 'Time on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). '
+  budgetIn.addEventListener('change', () => { localStorage.setItem(`${CPU_BUDGET_KEY}.${t}`, String(+budgetIn.value || 80)); showInspector(); });
+  const pcBtn = h('button', { textContent: 'Measure on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). '
     + 'For the pedals, scaled by factors calibrated against what the pedal measured (playground all off and all on)' });
   pcBtn.addEventListener('click', async () => {
-    pcBtn.disabled = true; pcBtn.textContent = 'Timing…';
+    pcBtn.disabled = true; pcBtn.textContent = 'Measuring…';
     try { cpu = await api('cpu/pc', {}); editor.draw(); buildPalette(); showInspector(); }
-    catch (e) { log(e.message, 'err'); pcBtn.disabled = false; pcBtn.textContent = 'Time on this PC'; }
+    catch (e) { log(e.message, 'err'); pcBtn.disabled = false; pcBtn.textContent = 'Measure on this PC'; }
   });
   const real = link.connected && !link.virtual;
   const pedalBtn = h('button', { textContent: 'Measure on pedal', disabled: !real || editorChain !== state.chain,
@@ -1672,7 +1702,7 @@ function cpuBox() {
   pedalBtn.addEventListener('click', () => measureOnPedal(pedalBtn));
   box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, list,
     h('div', { className: 'row-controls small' }, h('label', {}, 'Budget ', budgetIn, ' %'), pcBtn, pedalBtn),
-    h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not timed yet. ` : '')
+    h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not measured yet. ` : '')
       + `Shares of ${TARGETS[t].short}'s CPU. ≈: an estimate${t === 'v3' ? ' (from this PC); Measure on pedal to be sure' : ''}. `
       + 'Each module at its worst settings, so the real load is usually less.' }));
   return box;

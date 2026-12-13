@@ -21,6 +21,18 @@ bool ParseNumber(const char *s, float *out)
             }
         } else if (*s == '.' && !point) {
             point = true;
+        } else if ((*s == 'e' || *s == 'E') && digits) {  // An exponent: 1e-4
+            s++;
+            bool down = (*s == '-');
+            if (*s == '-' || *s == '+') s++;
+            if (!*s) return false;
+            int e = 0;
+            for (; *s; s++) {
+                if (*s < '0' || *s > '9' || e > 38) return false;
+                e = e * 10 + (*s - '0');
+            }
+            for (; e > 0; e--) value = down ? value * 0.1f : value * 10.0f;
+            break;
         } else {
             return false;
         }

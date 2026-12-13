@@ -1,5 +1,5 @@
-// PitchDetector: finds the notes being played, a frame at a time, for effects to follow later (not wired to
-// any yet). Fed one input sample at a time, like the rest of the pedal's audio.
+// PitchDetector: finds the notes being played, a frame at a time, for effects to follow (the Synth, through
+// app/ChainPitch.h). Fed one input sample at a time, like the rest of the pedal's audio.
 //
 // The input is low-passed and decimated to the analysis rate first (12 kHz is plenty: the highest note,
 // E6 at 1319 Hz, is far below 6 kHz, and every step costs a quarter of what it would at 48 kHz). Every hop
