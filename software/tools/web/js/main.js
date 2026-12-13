@@ -1809,7 +1809,7 @@ const PITCH_KEY = 'pedal.pitch';
 const PITCH_FIELDS = {
   algo: 'pitch-algo', rate: 'pitch-rate', low: 'pitch-low', high: 'pitch-high', thresh: 'pitch-thresh',
   polythresh: 'pitch-polythresh', maxnotes: 'pitch-maxnotes', window: 'pitch-window', pick: 'pitch-pick',
-  gate: 'pitch-gate', hop: 'pitch-hop', steady: 'pitch-steady', of: 'pitch-of',
+  gate: 'pitch-gate', hop: 'pitch-hop', steady: 'pitch-steady', of: 'pitch-of', peakdb: 'pitch-peakdb', mwin: 'pitch-mwin',
 };
 const segValue = (id) => $(id).querySelector('button.on').dataset.v;
 const setSeg = (id, v) => { for (const b of $(id).querySelectorAll('button')) b.classList.toggle('on', b.dataset.v === v); };
@@ -1833,6 +1833,8 @@ function pitchSettingsChanged() {
   for (const [k, id] of Object.entries(PITCH_FIELDS)) saved[k] = $(id).value;
   localStorage.setItem(PITCH_KEY, JSON.stringify(saved));
   $('pitch-settings').classList.toggle('poly', saved.mode === 'poly');
+  $('pitch-settings').classList.toggle('algo-peak', saved.algo === 'peak');
+  $('pitch-peakdb-v').textContent = saved.peakdb;
   $('pitch-thresh-v').textContent = (+saved.thresh).toFixed(2);
   $('pitch-polythresh-v').textContent = (+saved.polythresh).toFixed(2);
   $('tab-pitch').classList.toggle('live', saved.source === 'live');
@@ -1872,7 +1874,7 @@ function pitchConfig() {
       `low=${low}`, `high=${high}`, `thresh=${$('pitch-thresh').value}`, `pick=${$('pitch-pick').value}`,
       `gate=${$('pitch-gate').value}`, `hop=${$('pitch-hop').value}`, `steady=${$('pitch-steady').value}`,
       `maxnotes=${$('pitch-maxnotes').value}`, `polythresh=${$('pitch-polythresh').value}`,
-      `window=${$('pitch-window').value}`].join(' '),
+      `window=${$('pitch-window').value}`, `peakdb=${$('pitch-peakdb').value}`, `mwin=${$('pitch-mwin').value}`].join(' '),
   };
 }
 
@@ -1892,7 +1894,8 @@ function pitchStatsText(info) {
   return `Analysed at ${(info.rate / 1000).toFixed(1)} kHz: ${(info.window * 1000).toFixed(0)} ms ` +
     `window, a reading every ${(info.hop * 1000).toFixed(0)} ms, each describing about ${(info.delay * 1000).toFixed(0)} ms ` +
     `back (plus the steady readings). Work: about ${mops < 10 ? mops.toFixed(1) : mops.toFixed(0)} million ` +
-    `multiply-adds a second; the pedal's processor runs 280 million cycles a second, for everything.`;
+    `multiply-adds a second: roughly ${Math.round(info.ops * 1.75 / 2.8e6)}% of the pedal's STM32 (280 MHz), ` +
+    `${Math.round(info.ops * 1.75 / 6e6)}% of a 600 MHz GD32H7 (estimates; "bench pitch" on the pedal measures it).`;
 }
 
 function pitchLiveStart() {

@@ -328,3 +328,4 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 #tuner-cents { min-width: 64px; text-align: right; font-variant-numeric: tabular-nums; }
 .pitch-rec-row input { flex: 1; min-width: 0; }
 #pitch-rec.recording { background: #a3313a; border-color: #d0444f; color: #fff; }
+#pitch-settings.algo-peak .clarity-only, #pitch-settings:not(.algo-peak) .peak-only { display: none; }

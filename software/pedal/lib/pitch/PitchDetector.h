@@ -14,6 +14,12 @@
 //   candidates at multiples of each other are one family, represented by its shortest period that's nearly
 //   as clear as the family's best (which also stops a strong 2nd harmonic reading as an octave up).
 //   Families left: pick the lowest note, or the strongest.
+//   With several notes sounding, both find the period they share (C3 and G3 repeat together every C2 period),
+//   which isn't a note played. So:
+//   Peak (algo=peak): an FFT of the same window (Hann, zero-padded to twice its length); its peaks within
+//     peakdb of the strongest are notes' fundamentals or harmonics. Lowest: the lowest such peak (a guitar's
+//     lowest note always has its fundamental). Strongest: the strongest peak, or the lower peak it's a harmonic
+//     of. Then YIN's difference function, searched only within 3% of that period, gives the exact pitch.
 //
 // Poly, several notes (YIN and autocorrelation only ever find one period, so poly has its own method):
 //   Harmonic summation (Klapuri, 2006): an FFT of the window; each note in range scores the weighted sum of
@@ -37,11 +43,13 @@
 
 struct PitchConfig {
     bool  poly = false;          // false: one note (YIN or autocorrelation); true: harmonic summation
-    bool  yin = true;            // Mono: YIN, or autocorrelation (McLeod)
+    int   monoAlgo = 2;          // Mono: 0 YIN, 1 autocorrelation (McLeod), 2 lowest spectral peak + YIN refinement
     int   rate = 12000;          // Analysis sample rate (Hz): the input is decimated to about this
     int   lowNote = 23;          // Lowest note expected, MIDI: 23 = B0 (30.9 Hz), a 5-string bass's low B
     int   highNote = 88;         // Highest, MIDI: 88 = E6 (1319 Hz), the high E string's 24th fret
-    float threshold = 0.85f;     // Mono: clarity a period needs, 0..1
+    float threshold = 0.85f;     // Mono, YIN and autocorrelation: clarity a period needs, 0..1
+    float peakDb = 15.0f;        // Mono, peak: a spectral peak within this many dB of the strongest is a note
+    float monoWindowMs = 50.0f;  // Mono: the window, at least two periods of the lowest note (0: just that)
     bool  strongest = false;     // Which note leads when several pass: the lowest, or the strongest
     float gateDb = -50.0f;       // Window level (RMS, dBFS) below which nothing is detected
     float hopMs = 10.0f;         // How often it analyses
@@ -49,13 +57,25 @@ struct PitchConfig {
     int   maxNotes = 6;          // Poly: most notes at once
     float polyThreshold = 0.3f;  // Poly: score a note needs, relative to the first (strongest) one
     float windowMs = 170.0f;     // Poly: FFT window (rounded to a power of two of samples)
+    float tuneCents = 0.0f;      // Poly: the instrument's tuning against A440, cents (where auto tuning starts)
+    bool  autoTune = true;       // Poly: follow the instrument's tuning, from the notes found
+    float inharm = 1e-4f;       // Poly: string stiffness B: harmonic h is at h f0 sqrt(1 + B h^2)
+    int   octaves = 1;           // Poly: a note an octave above another found: 0 dropped (taken for its 2nd
+                                 // harmonic), 1 kept, 2 kept if the lower note's even harmonics are strong enough
+    float octaveRatio = 1.5f;    // Poly, octaves=2: even harmonics this much stronger than the odd ones around them
+    float fundamental = 0.2f;    // Poly: a note's fundamental must be at least this share of its strongest of
+                                 // harmonics 1-4 (0: no check). Stops a chord reading as the note its notes are
+                                 // harmonics of (C3 G3 C4 E4 G4 are C2's 2nd to 6th), which isn't played
 
     // One setting by name, as the render tool's --pitch and a console command would give it:
-    // mode mono|poly, algo yin|acf, rate, low, high, thresh, pick lowest|strongest, gate, hop, steady,
-    // maxnotes, polythresh, window. False if the name or value isn't known.
+    // mode mono|poly, algo yin|acf|peak, peakdb, mwin, rate, low, high, thresh, pick lowest|strongest, gate, hop, steady,
+    // maxnotes, polythresh, window, tune, autotune, inharm, octaves, octratio, fund. False if the name or value isn't known.
     bool Set(const char *key, const char *value);
 };
 
+// On the pedal: it's big (about 230 KB of buffers) and has non-zero defaults, so don't make a plain static or
+// global one: the whole object would be copied from flash at start-up. Construct it at run time in zeroed RAM
+// (placement new into a static byte array, as app/Bench.cpp does).
 class PitchDetector {
 public:
     static constexpr int    kMaxNotes = 6;
@@ -81,6 +101,7 @@ public:
     const Frame &Held() const { return held_; }  // After the steady filter: what to show or follow
 
     float Rate() const { return aRate_; }                      // Analysis rate, Hz
+    float TuneCents() const { return tune_; }                  // Poly: the tuning it's following
     float WindowSeconds() const { return (float) n_ / aRate_; }
     float HopSeconds() const { return (float) hop_ / aRate_; }
     // A frame describes the window's middle, this long before the sample that completed it
@@ -93,6 +114,7 @@ private:
 
     void Analyse();
     void AnalyseMono();
+    void AnalysePeak();
     void AnalysePoly();
     int  Yin(Candidate *out);
     int  Autocorr(Candidate *out);
@@ -105,6 +127,7 @@ private:
     BiquadCascade antiAlias_;
 
     size_t n_ = 0;              // Window (analysis samples)
+    size_t fftN_ = 0;           // Mono peak: FFT length (the window, zero-padded)
     size_t tauMin_ = 2, tauMax_ = 2;
     size_t hop_ = 1, sinceHop_ = 0, filled_ = 0, write_ = 0;
     double ops_ = 0.0;
@@ -117,6 +140,8 @@ private:
     float resid_[kMaxBuf / 2] = {};
     double cum_[kMaxBuf / 2 + 1] = {};  // Running sum of the power spectrum (whitening)
     float peakHz_[kMaxBuf / 4] = {}, peakAmp_[kMaxBuf / 4] = {};  // Spectral peaks (poly), lowest first
+    float peakOrig_[kMaxBuf / 4] = {};                             // Their amplitudes before any note took its share
+    float tune_ = 0.0f;                                            // Poly: cents, the tuning followed
     int   peaks_ = 0;
     Fft   fft_;
 

@@ -27,7 +27,7 @@ ifeq ($(origin CC),default)
 CC       := gcc
 endif
 CXX      ?= g++
-CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
+CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -DPEDAL_BENCH -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
 CFLAGS   := -O2 -g -MMD -MP -isystem $(MINIAUDIO)
 
 # Every .cpp under a folder (make's own wildcard: see tools/render/Makefile)
@@ -36,7 +36,7 @@ rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(
 # The pedal's app and everything it runs, minus the hardware: platform/ is replaced by this folder, except the
 # switches' debouncing (Footswitch.cpp, Toggle.cpp), which is the board's own code
 SRCS := vpedal.cpp Platform.cpp AudioIO.cpp LivePitch.cpp \
-        $(PEDAL)/app/App.cpp $(PEDAL)/app/Remote.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp \
+        $(PEDAL)/app/App.cpp $(PEDAL)/app/Remote.cpp $(PEDAL)/app/Bench.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp \
         $(PEDAL)/app/chains/$(CHAIN).cpp $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
         $(PEDAL)/platform/Footswitch.cpp $(PEDAL)/platform/Toggle.cpp \
         $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \

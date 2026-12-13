@@ -14,3 +14,4 @@ build/
 
 # Audio samples for the render tool and web app (local files, not shared)
 /samples/
+software/tools/pitch/cache/

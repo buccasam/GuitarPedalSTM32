@@ -4,6 +4,7 @@
 #include <strings.h>
 
 #include "app/App.h"
+#include "app/Bench.h"
 #include "app/Commands.h"
 #include "app/Engine.h"
 #include "lib/params/ParamText.h"
@@ -104,5 +105,8 @@ void Remote_HandleLine(const char *line)
         Console_Write("ok\n");
         return;
     }
+#ifdef PEDAL_BENCH
+    if (Bench_Command(line)) return;  // make BENCH=1
+#endif
     Commands_Run(line, Console_Write);
 }

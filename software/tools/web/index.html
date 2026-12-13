@@ -210,8 +210,8 @@
           <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
 
           <label>Algorithm</label>
-          <select id="pitch-algo" class="mono-only" title="YIN: how well the signal matches itself shifted by each period (de Cheveigné and Kawahara). Autocorrelation: the McLeod pitch method, autocorrelation scaled so a perfect repeat scores 1">
-            <option value="yin">YIN</option><option value="acf">Autocorrelation (McLeod)</option></select>
+          <select id="pitch-algo" class="mono-only" title="Lowest peak: the spectrum's lowest strong peak (or the strongest), its pitch refined with YIN; right with several notes ringing. YIN: how well the signal matches itself shifted by each period (de Cheveigné and Kawahara). Autocorrelation: the McLeod pitch method. YIN and autocorrelation only work on one note at a time: with two or more they find the period the notes share, below them all">
+            <option value="peak" selected>Lowest peak (FFT) + YIN</option><option value="yin">YIN</option><option value="acf">Autocorrelation (McLeod)</option></select>
           <select class="poly-only" disabled title="YIN and autocorrelation only ever find one period. Chords use harmonic summation (Klapuri): each note scores its harmonics in the spectrum, the best is taken out, repeat">
             <option>Harmonic summation (FFT)</option></select>
 
@@ -224,8 +224,12 @@
           <span></span>
           <span class="pitch-presets"><button data-range="23,88" title="5-string bass low B to the guitar's 24th fret high E">B0–E6 bass + guitar</button><button data-range="40,88">E2–E6 guitar</button><button data-range="23,67">B0–G4 bass</button></span>
 
-          <label class="mono-only" title="How clearly the signal has to repeat (0..1) for a period to count. Higher misses more notes; lower finds more wrong ones">Clarity threshold</label>
-          <span class="mono-only range-val"><input id="pitch-thresh" type="range" min="0.5" max="0.99" step="0.01" value="0.85"><span id="pitch-thresh-v"></span></span>
+          <label class="mono-only clarity-only" title="How clearly the signal has to repeat (0..1) for a period to count. Higher misses more notes; lower finds more wrong ones">Clarity threshold</label>
+          <span class="mono-only clarity-only range-val"><input id="pitch-thresh" type="range" min="0.5" max="0.99" step="0.01" value="0.85"><span id="pitch-thresh-v"></span></span>
+          <label class="mono-only peak-only" title="A spectral peak within this many dB of the strongest counts as a note (or one's harmonic). Higher finds quieter low notes, and more noise">Peak range (dB)</label>
+          <span class="mono-only peak-only range-val"><input id="pitch-peakdb" type="range" min="6" max="40" step="1" value="15"><span id="pitch-peakdb-v"></span></span>
+          <label class="mono-only" title="At least two periods of the lowest note; longer separates the notes of a chord better (for the lowest note), but reacts slower. 50 ms suits guitar">Window (ms)</label>
+          <input class="mono-only" id="pitch-mwin" type="number" min="0" max="300" step="5" value="50">
 
           <label class="poly-only" title="A note has to score at least this much of the strongest note's score">Note threshold</label>
           <span class="poly-only range-val"><input id="pitch-polythresh" type="range" min="0.05" max="0.8" step="0.01" value="0.3"><span id="pitch-polythresh-v"></span></span>

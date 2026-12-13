@@ -226,8 +226,24 @@ chain's output), and writes the notes it finds as JSON:
 
 ```bash
 ./render.sh rectifier --pitch "mode=poly rate=12000 polythresh=0.3" --pitch-out notes.json gen:chords out.wav
-./render.sh rectifier --pitch "mode=mono algo=yin low=40 high=88" --pitch-out notes.json my_scale.mp3 out.wav
+./render.sh rectifier --pitch "mode=mono algo=peak low=40 high=88" --pitch-out notes.json my_scale.mp3 out.wav
 ```
+
+**Scoring the detector.** `tools/pitch/eval.py` runs the render tool over the labelled recordings in
+`samples/recordings` (the notes in each are in `tools/pitch/labels.json`) and scores each setting: for one note,
+how often the lowest note is found, octave errors and latency; for chords, precision, recall, F1, exact frames and
+latency. It also estimates the CPU share on the STM32H7B0 (280 MHz) and a GD32H7 (600 MHz). Results are cached in
+`tools/pitch/cache` (git-ignored).
+
+```bash
+python3 software/tools/pitch/eval.py                                   # the standard settings
+python3 software/tools/pitch/eval.py -c try:"mode=poly polythresh=0.2" --why   # one setting, and what it missed
+```
+
+**Measuring it on the pedal.** `make BENCH=1` adds a `bench pitch [settings]` command on the UART: it runs a second
+of a synthetic chord through the detector with interrupts off and prints the CPU share, the cycles per second of
+audio and the slowest frame. It costs ~34 KB of the 128 KB flash, so it is off by default. The virtual pedal always
+has it (timed on the PC, so only a rough guide).
 
 ### Web app
 

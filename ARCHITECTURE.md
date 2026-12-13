@@ -286,13 +286,24 @@ after `steady` frames in a row and goes after as many missed).
 
 - **Decimation.** The input is low-passed (4th-order Butterworth) and decimated to the analysis rate, 12 kHz by
   default: the highest note expected, E6 at 1319 Hz, is far below 6 kHz, and every step is much cheaper.
-- **One note** (`mode=mono`): YIN or the McLeod autocorrelation. Every period clearer than `thresh` is a
-  candidate; periods that are multiples of each other count as one, and the lowest or strongest note leads.
-  About 17 M multiply-adds a second at 12 kHz for YIN (33 M for autocorrelation, 257 M for YIN at 48 kHz).
+- **One note** (`mode=mono`), three algorithms (`algo=`):
+  - `peak` (default): the lowest strong peak of an FFT (within `peakdb` of the strongest), refined with YIN over a
+    narrow range around its period. On the labelled recordings it finds the lowest note 85-87% of frames with no
+    octave errors, for about 6 M operations a second (~4% of the STM32H7B0).
+  - `yin`, `acf` (McLeod): every period clearer than `thresh` is a candidate. They follow the notes' common period,
+    so on two notes or a chord they often report an octave or more too low (3% right on the recordings).
 - **Chords** (`mode=poly`): harmonic summation (Klapuri, 2006) on a whitened FFT (`lib/dsp/Fft`), taking the best
-  note and removing its harmonics until the next scores under `polythresh` x the first. About 9 M a second.
+  note and removing its harmonics until the next scores under `polythresh` x the first. Partials are stretched for
+  string stiffness (`inharm`), the tuning follows the guitar (`autotune`, `tune`), a note whose fundamental is weak
+  next to its harmonics is rejected (`fund`), and octaves of a found note are kept (`octaves`). About 9 M a second;
+  F1 0.79 on the recordings (0.68 before these), the pitch classes 0.91.
+- **CPU.** `PitchDetector::FrameOps()` estimates the work per frame; `bench pitch` (firmware built with
+  `BENCH=1`) measures it. The analysis runs once a hop (10 ms), so on the pedal it belongs outside the audio
+  interrupt. The detector is ~230 KB of RAM: create it with placement new in a zeroed buffer, as `app/Bench.cpp`
+  does, or its defaults put the whole object in flash.
 - **Settings** are a `PitchConfig`, set by name (`PitchConfig::Set`): mode, algo, rate, low, high, thresh, pick,
-  gate, hop, steady, maxnotes, polythresh, window. The header has the details.
+  gate, hop, steady, maxnotes, polythresh, window, peakdb, mwin, tune, autotune, inharm, octaves, octratio,
+  fund. The header has the details.
 - **Chord names are not the detector's job.** It reports notes and strengths; an effect decides what to do with
   them. The web app names chords with the tonal library ([tonaljs/tonal](https://github.com/tonaljs/tonal)).
 

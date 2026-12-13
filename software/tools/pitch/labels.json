@@ -1,0 +1,25 @@
+{
+  "_about": "What is played in each recording in samples/recordings (the user's own, git-ignored). Notes are as they sound (scientific pitch, C4 = middle C), found from the names the user gave and checked against each file's spectrum. Each segment: 'on' = the strum's onset (s), 'end' = the end of the part scored, 'notes' = what's played, 'optional' = notes that may or may not be played (strong harmonics that equal a played octave, or a string ringing on); reporting them is neither credit nor error. The guitar is tuned 5-25 cents sharp of A440.",
+  "recordings": {
+    "A_and_Csharp.wav":                         [{"on": 1.63, "end": 4.63, "notes": ["A2", "C#4"]}],
+    "Bminor_7_flat5_chord.wav":                 [{"on": 3.19, "end": 6.19, "notes": ["B3", "F4", "A4", "D5"]}],
+    "Cmaj_chord.wav":                           [{"on": 1.65, "end": 4.65, "notes": ["C3", "G3", "C4", "E4", "G4"], "optional": ["C5"]}],
+    "D_Gsharp_B_Fsharp_Gsharp_chord.wav":       [{"on": 2.09, "end": 5.09, "notes": ["D3", "G#3", "B3", "F#4", "G#4"]}],
+    "Dsharp_diminished_7_chord.wav":            [{"on": 1.83, "end": 4.83, "notes": ["D#3", "A3", "C4", "F#4"]}],
+    "E_and_G.wav":                              [{"on": 1.14, "end": 4.14, "notes": ["E3", "G4"]}],
+    "Eminor_7_chord.wav":                       [{"on": 1.98, "end": 4.98, "notes": ["E3", "B3", "D4", "G4"], "optional": ["B4"]}],
+    "Fsharp_Csharp_Fsharp_Bflat_B_E_Chord.wav": [{"on": 2.54, "end": 5.54, "notes": ["F#2", "C#3", "F#3", "A#3", "B3", "E4"]}],
+    "powerchords_E5_B5_A5_C5.wav": [
+      {"on": 1.70, "end": 4.00, "notes": ["E3", "B3", "E4"], "optional": ["E2"]},
+      {"on": 4.07, "end": 7.10, "notes": ["B2", "F#3", "B3"]},
+      {"on": 7.17, "end": 9.55, "notes": ["A2", "E3", "A3"]},
+      {"on": 9.61, "end": 12.61, "notes": ["C3", "G3", "C4"]}
+    ],
+    "powerchords_E5_B5_A5_C5_strumming.wav": [
+      {"on": 1.34, "end": 4.25, "notes": ["E3", "B3", "E4"], "optional": ["E2"], "strums": [1.34, 1.88, 2.47, 3.02, 3.56]},
+      {"on": 4.33, "end": 7.30, "notes": ["B2", "F#3", "B3"]},
+      {"on": 7.35, "end": 10.30, "notes": ["A2", "E3", "A3"]},
+      {"on": 10.37, "end": 13.40, "notes": ["C3", "G3", "C4"]}
+    ]
+  }
+}
