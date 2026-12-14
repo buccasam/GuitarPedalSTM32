@@ -97,20 +97,24 @@ would bring back the problem of today's shared envelope files: tuning one sound 
 
 **Triggers are calibrated once per instrument.** The header's Triggers picker chooses the file for everything:
 every chain and preset loaded uses it. Changing instrument means picking another trigger file, not editing
-presets. A trigger file has a level and re-arm for each envelope (env1 can fire on every note, env2 only on hard
-picking).
+presets. A trigger file has a level and re-arm for each envelope, so "fires only on hard picking" is just an
+envelope with a higher level: env1 fires on every note, env2 only above it. The levels stay absolute (dB):
+relative levels would need a firmware change and add nothing this doesn't do.
 
 **Presets belong to a chain** (their folder), and still load on another chain: settings for modules that don't
-exist there are skipped, which the firmware already does. "New preset from…" uses this to start a new chain's
-preset from another chain's.
+exist there are skipped, which the firmware already does. Loading one on another chain shows a warning that
+stays until the preset is saved for this chain: "`mypreset` was made for `otherchain`: some settings were
+skipped, and the rest may not sound as intended". "New preset from…" uses this to start a new chain's preset
+from another chain's.
 
 **Names.** File names are lowercase letters, digits and `_`, safe on every system. A display name inside the
 file ("Slow swell") is what the page shows.
 
 ### Formats
 
-- `.chain`: JSON, the chain editor's graph (`nodes`, `wires`, `lfos`, `envelopes`, `pitch`). The server makes
-  the C++ from it (`js/chaingen.js`), as hosted mode already does.
+- `.chain`: JSON, the chain editor's graph (`nodes`, `wires`, `lfos`, `envelopes`, `pitch`), and what the pedal
+  starts with (`startup`: the preset and trigger file last chosen at Build + flash). The server makes the C++
+  from it (`js/chaingen.js`), as hosted mode already does.
 - `.preset`, `.envshape`, `.trigger`: protocol commands, one per line, as `dump` prints them and the pedal
   takes them, with `#` comment lines at the top for the display name and, in a preset, the chain. Readable and
   editable in a text editor.
@@ -189,11 +193,12 @@ the page offers Save and Build + flash.
 | A chain's "default preset" (`kChainSetup`) and `CHAIN_ENVELOPE` | the start-up preset and triggers, chosen at Build + flash |
 | Connect pedal / Virtual pedal buttons | the mode, then the connection in the header |
 
-## Still to decide
+## Decided
 
-- How a preset made for one chain shows on another: a list of what was skipped?
-- The start-up preset and triggers at Build + flash: chosen each time, or remembered per chain?
-- Moving pitch range and tuning to the triggers (per instrument) needs the firmware to change them live. Worth it?
-- Trigger levels relative to the instrument's normal level ("+6 dB is hard picking") instead of absolute, so a
-  preset can carry "env2 fires on hard picking" itself. Needs a firmware change.
-- An `lfoshapes/` library, like `envshapes/`.
+- **A preset loaded on another chain:** a warning, not a list of what was skipped (see [Files](#files)).
+- **The start-up preset and triggers** are chosen at Build + flash and remembered in the `.chain` file, so the
+  next Build + flash offers the same ones.
+- **Pitch range and tuning stay in the chain** (Build + flash), not the triggers: making them live needs a
+  firmware change, not worth it yet.
+- **Trigger levels stay absolute.** A second envelope at a higher level already gives "fires on hard picking".
+- **No `lfoshapes/` library** for now; LFO settings are in the preset. Easy to add later, like `envshapes/`.
