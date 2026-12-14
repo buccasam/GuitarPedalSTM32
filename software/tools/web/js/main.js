@@ -223,6 +223,7 @@ async function applyingDo(fn) {
 // The screens (the tabs), and the page each shows
 const SCREENS = { chain: 'tab-chain', pitch: 'tab-pitch', triggers: 'tab-env', preset: 'tab-play', input: 'tab-render' };
 let screen = 'preset';
+let lastStep = 'preset';  // The step to go back to when the Sample Selector is closed
 function showScreen(name, { force = false } = {}) {
   const why = name === 'preset' && !force ? session.blocked('preset') : null;
   if (why) { log(why, 'err'); return; }
@@ -231,6 +232,8 @@ function showScreen(name, { force = false } = {}) {
   const page = SCREENS[name];
   document.querySelectorAll('.tab-page').forEach((p) => p.classList.toggle('active', p.id === page));
   document.querySelectorAll('.step').forEach((b) => b.classList.toggle('active', b.dataset.screen === name));
+  $('sample-selector').classList.toggle('on', name === 'input');
+  if (name !== 'input') lastStep = name;
   if (name !== 'chain') $('module-panel').hidden = true;
   if (page === 'tab-render') redrawPlots();
   if (page === 'tab-env') drawEnvCurves();
@@ -241,6 +244,8 @@ for (const b of document.querySelectorAll('.step')) {
   b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === b) showScreen(b.dataset.screen); });
 }
 $('calibrate').addEventListener('click', () => showScreen('triggers'));
+// The Sample Selector (top bar, Samples mode): opens the input screen; pressed again, back to the step before
+$('sample-selector').addEventListener('click', () => showScreen(screen === 'input' ? lastStep : 'input', { force: true }));
 
 const STATE_TEXT = { 'needs-build': 'needs build', built: 'built', 'needs-flash': 'needs Build + flash', 'on-pedal': 'on the pedal' };
 const STATE_ABOUT = {
@@ -2538,7 +2543,7 @@ $('sample-search').addEventListener('input', () => { clearTimeout(searchTimer); 
 function currentInput() {
   const src = document.querySelector('input[name=render-src]:checked').value;
   if (src === 'sample') {
-    if (!chosenSample) throw new Error('pick a sample in the Input screen');
+    if (!chosenSample) throw new Error('pick a sample in the Sample Selector');
     return 'sample:' + chosenSample;
   }
   const kind = $('gen-kind').value;
@@ -2883,7 +2888,7 @@ async function sendSample(name, file, overwrite = true) {
   return data.sample;
 }
 
-// The folder's samples (samples/ in it): listed first in the Input screen
+// The folder's samples (samples/ in it): listed first in the Sample Selector
 const AUDIO_EXTS = ['.wav', '.mp3', '.flac'];
 async function folderSamples(q) {
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
@@ -3252,7 +3257,7 @@ function showPitchLive() {
 
 function showPitchTab() {
   let what;
-  try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Input screen)'; }
+  try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Sample Selector)'; }
   $('pitch-input').textContent = what;
   if (pitchResult) pitchResult.roll = renderRoll($('pitch-roll'), pitchResult.data, pitchResult.low, pitchResult.high);
   updatePitchButton();

@@ -21,7 +21,8 @@
     <button id="calibrate" title="Calibrate the triggers for your instrument: levels, re-arm, the detector">Calibrate…</button>
     <div class="status">
       <span id="status-audio"></span>
-      <span class="listen mode-samples" title="Hear the chain and settings on this computer, live: the pedal's code runs on the server (input: the Input screen)">
+      <button id="sample-selector" class="toggle mode-samples" title="What plays through the chain: a sample or a test sound">Sample Selector</button>
+      <span class="listen mode-samples" title="Hear the chain and settings on this computer, live: the pedal's code runs on the server (input: the Sample Selector)">
         <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
         <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
       </span>
@@ -38,7 +39,6 @@
       <span class="step-num">3</span> Triggers &amp; envelopes <span class="step-state" id="step-triggers-state"></span></div>
     <div class="step" role="button" tabindex="0" id="step-preset" data-screen="preset" title="The sound: every setting here changes live">
       <span class="step-num">4</span> Preset <b id="step-preset-name"></b> <span class="step-state" id="step-preset-state"></span></div>
-    <div class="step mode-samples" role="button" tabindex="0" id="step-input" data-screen="input" title="What plays through the chain: a sample or a test sound">Input</div>
     <span class="steps-gap"></span>
     <span class="step-why" id="step-why"></span>
   </nav>
@@ -248,7 +248,7 @@
         <div class="panel-head"><h2>Pitch detection</h2></div>
         <div class="banner pitch-note" id="pitch-chain-note" hidden><span id="pitch-chain-text"></span>
           <button id="pitch-apply" class="primary">Apply to chain</button></div>
-        <p class="hint file-only">Finds the notes in the input (the Input screen, Samples mode): <b id="pitch-input"></b>. Not wired to any
+        <p class="hint file-only">Finds the notes in the input (the Sample Selector, Samples mode): <b id="pitch-input"></b>. Not wired to any
           effect yet: this is for choosing the detector and its settings.</p>
         <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
           interface's input (start it with 🎸 Virtual pedal, top right). Not wired to any effect yet.</p>
@@ -260,7 +260,7 @@
         </div>
         <p class="hint" id="pitch-preset-info"></p>
         <div class="pitch-grid" id="pitch-settings">
-          <label title="File: the Input screen's sample or test sound, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
+          <label title="File: the Sample Selector's sample or test sound, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
           <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live" class="local-only">Live</button></div>
           <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
           <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
@@ -309,7 +309,7 @@
           <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
         </div>
         <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
-        <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Input screen.</p>
+        <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Sample Selector.</p>
         <p class="hint" id="pitch-stats"></p>
       </div>
       <div class="panel mono-view pitch-tuner-panel" title="How far the note is from the nearest note (A4 = 440 Hz), in cents. Green: within 5">
@@ -340,7 +340,7 @@
   <section id="tab-render" class="tab-page">
     <div class="render-grid">
       <div class="panel">
-        <div class="panel-head"><h2>Input</h2>
+        <div class="panel-head"><h2>Sample Selector</h2>
           <span><button id="sample-import" title="Copy WAV, MP3 or FLAC files into samples/imported, to render, listen to and label">Import…</button>
             <input id="sample-file" type="file" accept=".wav,.mp3,.flac,audio/*" hidden multiple></span></div>
         <label><input type="radio" name="render-src" value="gen" checked> Generator</label>

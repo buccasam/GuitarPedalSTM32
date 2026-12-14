@@ -198,7 +198,7 @@ STM32CubeProgrammer).
 | **Chain** | the graph, LFO and envelope counts, pitch detection (with a test panel: the detector on a sample or live, the tuner, as the Pitch tab does now) | the CPU and flash budget for the hardware |
 | **Preset** | parameters, routes, LFOs, envelope shapes, tempo, expression calibration; the pedal on screen | the triggers in use (a link to Calibrate…), the chain (a link to the Chain step) |
 | **Triggers** (from the header) | the trigger file: levels, re-arm, floor, window, with the scrolling level graph from today's Envelope tab | the envelope shapes of the preset loaded (to see what fires) |
-| **Input** (Samples mode) | which sample or generator plays | - |
+| **Sample Selector** (top-bar button, Samples mode) | which sample or generator plays | - |
 
 No setting is in two of these. Today's tabs map onto them as below.
 
@@ -223,7 +223,7 @@ the page offers Save and Build + flash.
 | Pitch tab: detector presets and the test panel | the Chain step's pitch detection (the presets are "tracking modes", not presets) |
 | Play tab: knobs, sliders, routes, presets | the Preset step |
 | Envelope tab: level graph, triggers, shapes | the Triggers screen (graph, triggers); shapes move to the Preset step |
-| Samples tab: input, render | the Input panel (Samples mode); labelling recordings for `tools/pitch/labels.json` is a developer tool, local only |
+| Samples tab: input, render | the Sample Selector (a top-bar button in Samples mode); labelling recordings for `tools/pitch/labels.json` is a developer tool, local only |
 | Presets kept in the browser's storage | `.preset` files in the folder |
 | Chains, envelope files, pitch presets in the server's workspace | files in the folder; the server keeps none |
 | A chain's "default preset" (`kChainSetup`) and `CHAIN_ENVELOPE` | the start-up preset and triggers, chosen at Build + flash |
@@ -245,7 +245,7 @@ the page offers Save and Build + flash.
 The steps are document tabs under the header: **1 Chain** (the wiring; click a block for its parameters and
 their ranges in a panel below; Undo changes), **2 Pitch detection** (part of the chain: changed settings show
 "not applied" until Apply to chain, then a save and build), **3 Triggers & envelopes**, **4 Preset** (Undo
-changes), and **Input** in Samples mode. Moving blocks around is not a change: it's kept when the chain is saved,
+changes), and, in Samples mode, the **Sample Selector** button in the top bar for what plays through the chain. Moving blocks around is not a change: it's kept when the chain is saved,
 but doesn't count as unsaved work.
 
 ## Status (branch web-workflow)
