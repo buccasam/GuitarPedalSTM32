@@ -441,19 +441,30 @@ ENV_MARK = '// envelope: '  # First line of an envelope file
 ENV_LINE_RE = re.compile(r'^set env[1-4]\.[a-z]+ [A-Za-z0-9./\-]+$')
 OLD_DETECT_RE = re.compile(r'^set detect\.([a-z]+) (\S+)$')
 OLD_MODE_RE = re.compile(r'^set (env[1-4])\.mode (shot|gate)$')
+OLD_RISE_RE = re.compile(r'^set (env[1-4])\.rise (\S+)$')
+OLD_RISETIME_RE = re.compile(r'^set env[1-4]\.risetime ')
 
 
 def migrate_env_lines(lines):
     """Envelope lines from before each envelope had its own trigger (lib/mod/Envelope.h): the shared detector's
     settings (set detect.window 5) become each envelope's own, and env1.mode shot/gate is env1.holdby time/trigger.
-    Same as js/files.js migrateLines."""
+    From before the delta: env1.rise is env1.dlevel and env1.risetime goes (env1.source rise stays: the firmware
+    reads it as the level with measure level-and-delta). Same as js/files.js migrateLines."""
     detect = [m.groups() for m in map(OLD_DETECT_RE.match, lines) if m]
     out = []
     for l in lines:
         if OLD_DETECT_RE.match(l):
             continue
         m = OLD_MODE_RE.match(l)
-        out.append('set %s.holdby %s' % (m.group(1), 'time' if m.group(2) == 'shot' else 'trigger') if m else l)
+        r = OLD_RISE_RE.match(l)
+        if m:
+            out.append('set %s.holdby %s' % (m.group(1), 'time' if m.group(2) == 'shot' else 'trigger'))
+        elif OLD_RISETIME_RE.match(l):
+            pass
+        elif r:
+            out.append('set %s.dlevel %s' % r.groups())
+        else:
+            out.append(l)
     if detect:
         envs = sorted({m.group(1) for m in map(re.compile(r'^set (env[1-4])\.').match, out) if m}) or ['env1', 'env2']
         for env in envs:

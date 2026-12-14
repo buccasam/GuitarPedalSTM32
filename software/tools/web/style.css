@@ -227,6 +227,13 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 #chain-msg { color: var(--dim); }
 #chain-msg.err { color: var(--err); }
 .chain-body { flex: 1; display: flex; min-height: 0; }
+/* Another chain loading: the old one isn't shown meanwhile */
+#tab-chain.loading .chain-body, #tab-chain.loading .module-panel { display: none; }
+.chain-loading { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 15px; }
+.chain-loading::before { content: ''; width: 16px; height: 16px; margin-right: 10px; border: 2px solid var(--line);
+  border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.chain-pick select { max-width: 200px; }
 .palette { width: 170px; padding: 10px; border-right: 1px solid var(--line); overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
 .palette button { text-align: left; }
 .palette .kind { font-size: 11px; color: var(--dim); display: block; }
@@ -433,6 +440,8 @@ body.hosted .local-only { display: none !important; }
 
 /* The Triggers & Envelopes side panel's sub-tabs: Trigger and Envelope Shape */
 .subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--accent); padding: 0 6px; flex: none; }
+/* The sub-tabs stay in view while the column scrolls under them */
+.env-edit-col > .subtabs { position: sticky; top: 0; z-index: 5; background: var(--bg); padding-top: 4px; }
 .subtabs button { border-radius: 8px 8px 0 0; border-bottom: none; margin-bottom: -1px; padding: 5px 14px; background: var(--panel); color: var(--dim); }
 .subtabs button.on { background: var(--panel2); color: inherit; border-color: var(--accent); border-bottom: 1px solid var(--panel2); font-weight: 600; }
 .subtabs button .dot { color: var(--warn); margin-left: 4px; }

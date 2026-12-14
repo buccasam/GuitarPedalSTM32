@@ -60,7 +60,7 @@ export function writeCommands(meta, lines) {
 
 // An envelope's settings (lib/mod/Envelope.h) fall in three groups (WORKFLOW.md, "Triggers"):
 //   the trigger file's: how it hears the instrument, calibrated once per instrument
-export const TRIGGER_KEYS = ['level', 'rearm', 'rise', 'risetime', 'window', 'floor', 'reset'];
+export const TRIGGER_KEYS = ['measure', 'level', 'rearm', 'dlevel', 'drearm', 'window', 'floor', 'reset'];
 //   the preset's own: whether it's on and what fires it (the instrument, or the expression pedal)
 export const FIRE_KEYS = ['on', 'source', 'explevel'];
 //   and the rest is its shape: what it draws once it fires (holdby, retrig, attack ... rcurve)
@@ -72,8 +72,10 @@ export const isShapeKey = (key) => !TRIGGER_KEYS.includes(key) && !FIRE_KEYS.inc
 export const isEnvelopeLine = (line) => /^set env\d\.[a-z]+ /.test(line);
 
 // Lines from before each envelope had its own trigger: the shared detector's settings (set detect.window 5)
-// become each envelope's own, and env1.mode shot/gate is env1.holdby time/trigger. Same as serve.py
-// migrate_env_lines. Other lines pass as they are.
+// become each envelope's own, and env1.mode shot/gate is env1.holdby time/trigger. From before the delta:
+// env1.rise 6 is env1.dlevel 6, and env1.risetime goes (the delta is over the RMS window). Same as serve.py
+// migrate_env_lines. Other lines pass as they are (env1.source rise stays: the firmware reads it as the level
+// with measure level-and-delta, what it was).
 export function migrateLines(lines) {
   const detect = [];
   const out = [];
@@ -81,7 +83,11 @@ export function migrateLines(lines) {
     const d = /^set detect\.([a-z]+) (\S+)$/.exec(l);
     if (d) { detect.push([d[1], d[2]]); continue; }
     const m = /^set (env\d?)\.mode (shot|gate)$/.exec(l);
-    out.push(m ? `set ${m[1]}.holdby ${m[2] === 'shot' ? 'time' : 'trigger'}` : l);
+    if (m) { out.push(`set ${m[1]}.holdby ${m[2] === 'shot' ? 'time' : 'trigger'}`); continue; }
+    if (/^set env\d?\.risetime /.test(l)) continue;
+    const r = /^set (env\d?)\.rise (\S+)$/.exec(l);
+    if (r) { out.push(`set ${r[1]}.dlevel ${r[2]}`); continue; }
+    out.push(l);
   }
   if (detect.length) {
     const envs = [...new Set(out.map((l) => /^set (env\d)\./.exec(l)?.[1]).filter(Boolean))].sort();

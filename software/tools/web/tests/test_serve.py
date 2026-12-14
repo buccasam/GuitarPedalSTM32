@@ -192,6 +192,11 @@ class Envelopes(Hosted):
                           'set env1.window 5', 'set env1.floor -80', 'set env2.floor -80'])
         self.assertEqual(serve.migrate_env_lines(['set detect.reset off']),
                          ['set env1.reset off', 'set env2.reset off'])
+        # From before the delta: a rise is the delta (source rise stays: the firmware still reads it)
+        self.assertEqual(serve.migrate_env_lines(['set env1.rise 8', 'set env1.risetime 10', 'set env2.source rise',
+                                                  'set env1.source exp', 'set env3.source 1']),
+                         ['set env1.dlevel 8', 'set env2.source rise',
+                          'set env1.source exp', 'set env3.source 1'])
         ws = self.ws()
         serve.write_envelope(ws, 'old', ['set env1.attack 1'], False)
         with open(ws.envelope_target('old'), encoding='utf-8') as f:  # Made old, as one saved before

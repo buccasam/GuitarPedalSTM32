@@ -14,11 +14,6 @@
     <label class="session-pick" title="The pedal the chain is for: decides the CPU budget and what fits">Hardware
       <select id="hw-select"></select></label>
     <button id="folder-btn" class="session-pick" title="Where your chains, presets, triggers and envelope shapes are kept">📁</button>
-    <label class="session-pick" title="The chain every screen works on: yours, then the built-in ones">Chain
-      <select id="chain"></select></label>
-    <label class="session-pick" title="How the envelopes react to your instrument: calibrated once per instrument, used by every chain and preset">Triggers
-      <select id="envfile"></select></label>
-    <button id="calibrate" title="Calibrate the triggers for your instrument: levels, re-arm, the detector">Calibrate…</button>
     <div class="status">
       <span id="status-audio"></span>
       <button id="sample-selector" class="toggle mode-samples" title="What plays through the chain: a sample or a test sound">Sample Selector</button>
@@ -34,7 +29,7 @@
     <div class="step" role="button" tabindex="0" id="step-chain" data-screen="chain" title="The pedal's structure: modules and wiring. Changes need a build">
       <span class="step-num">1</span> Chain <span class="step-state" id="step-chain-state"></span></div>
     <div class="step" role="button" tabindex="0" id="step-pitch" data-screen="pitch" title="How the chain finds the notes you play, for a Synth to follow. Part of the chain: changes need a build">
-      <span class="step-num">2</span> Pitch detection <span class="step-state" id="step-pitch-state"></span></div>
+      <span class="step-num">2</span> Pitch Detection <span class="step-state" id="step-pitch-state"></span></div>
     <div class="step" role="button" tabindex="0" id="step-triggers" data-screen="triggers" title="How the envelopes react to your instrument: calibrated once per instrument">
       <span class="step-num">3</span> Triggers &amp; Envelopes <span class="step-state" id="step-triggers-state"></span></div>
     <div class="step" role="button" tabindex="0" id="step-preset" data-screen="preset" title="The sound: every setting here changes live">
@@ -176,11 +171,12 @@
   <!-- ===== Chain editor ===== -->
   <section id="tab-chain" class="tab-page">
     <div class="chain-toolbar">
+      <label class="chain-pick" title="The chain every screen works on: yours, then the built-in ones">Chain <select id="chain"></select></label>
       <button id="chain-new">New</button>
       <label>Name <input id="chain-name" size="14" spellcheck="false"></label>
       <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
       <label title="How many input envelopes the chain has (env1, env2...): up to 4, each with its own trigger">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
-      <label title="The pitch detector the chain runs with (a tracking mode from Pitch detection), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
+      <label title="The pitch detector the chain runs with (a tracking mode from Pitch Detection), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
       <button id="chain-code">Show code</button>
       <button id="chain-undo" title="Go back to the chain as it was last opened or saved">↶ Undo changes</button>
       <button id="chain-save">Save</button>
@@ -188,6 +184,7 @@
       <button id="chain-flash" class="primary mode-live">Build + flash</button>
       <span id="chain-msg"></span>
     </div>
+    <div class="chain-loading" id="chain-loading" hidden></div>
     <div class="chain-body">
       <div class="palette" id="palette"></div>
       <div class="graph-wrap"><svg id="graph"></svg></div>
@@ -235,7 +232,7 @@
         <div class="panel">
           <div class="panel-head">
             <h2 title="The trigger file in use"><span id="envfile-name"></span></h2>
-            <span><select id="trigger-load" title="Load a trigger file (the same as the Triggers picker in the top bar)"></select>
+            <span><select id="trigger-load" title="Load another trigger file: every chain and preset uses the one loaded"></select>
               <button id="envfile-save" title="Write the settings below into this file">Save</button>
               <button id="envfile-saveas">Save as…</button></span>
           </div>
@@ -265,7 +262,7 @@
   <section id="tab-pitch" class="tab-page">
     <div class="col pitch-set-col">
       <div class="panel">
-        <div class="panel-head"><h2>Pitch detection</h2></div>
+        <div class="panel-head"><h2>Pitch Detection</h2></div>
         <div class="banner pitch-note" id="pitch-chain-note" hidden><span id="pitch-chain-text"></span>
           <button id="pitch-apply" class="primary">Apply to chain</button></div>
         <p class="hint file-only">Finds the notes in the input (the Sample Selector, Samples mode): <b id="pitch-input"></b>. Not wired to any
@@ -386,7 +383,7 @@
         <h3 class="local-only">Record</h3>
         <div class="row-controls rec-row local-only">
           <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
-          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch detection, Live), what it showed is saved next to it">⏺ Record</button>
+          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch Detection, Live), what it showed is saved next to it">⏺ Record</button>
         </div>
         <p class="hint local-only">With 🎸 Virtual pedal on: saves <b>samples/recordings/&lt;name&gt;.wav</b> and picks it here, to label.
           <span id="rec-msg"></span></p>

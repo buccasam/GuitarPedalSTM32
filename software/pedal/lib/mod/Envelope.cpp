@@ -5,7 +5,10 @@
 namespace {
 
 const char *const kOnLabels[] = {"off", "on"};
+// "rise" is from before `measure`: the instrument, with measure level-and-delta whatever the trigger file says.
+// It stays at 1 so presets saved with "set env1.source 2" (exp) still mean exp
 const char *const kSourceLabels[] = {"level", "rise", "exp"};
+const char *const kMeasureLabels[] = {"level", "delta", "level-or-delta", "level-and-delta"};
 const char *const kHoldByLabels[] = {"time", "trigger"};
 const char *const kRetrigLabels[] = {"always", "when-idle"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
@@ -14,16 +17,17 @@ enum { kLinear, kFast, kSlow, kSCurve };
 constexpr float kExpHysteresis = 0.05f;
 
 enum {
-    kOn, kSource, kLevel, kRearm, kRise, kRiseTime, kExpLevel, kWindow, kFloor, kReset,
+    kOn, kSource, kMeasure, kLevel, kRearm, kDLevel, kDRearm, kExpLevel, kWindow, kFloor, kReset,
     kHoldBy, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kHCurve, kRelease, kRCurve,
 };
 const ParamDesc kParams[] = {
     {"on",       "On",                  0.0f,    1.0f,    1.0f,   "",   Curve::Stepped, kOnLabels},
     {"source",   "Trigger source",      0.0f,    2.0f,    0.0f,   "",   Curve::Stepped, kSourceLabels},
+    {"measure",  "Trigger on",          0.0f,    3.0f,    0.0f,   "",   Curve::Stepped, kMeasureLabels},
     {"level",    "Trigger level",       -80.0f,  0.0f,    -40.0f, "dB", Curve::Linear},
-    {"rearm",    "Re-arm",              1.0f,    24.0f,   6.0f,   "dB", Curve::Linear},
-    {"rise",     "Rise",                1.0f,    24.0f,   6.0f,   "dB", Curve::Linear},
-    {"risetime", "Rise within",         2.0f,    50.0f,   10.0f,  "ms", Curve::Linear},
+    {"rearm",    "Re-arm",              1.0f,    10.0f,   6.0f,   "dB", Curve::Linear},
+    {"dlevel",   "Trigger delta",       1.0f,    80.0f,   6.0f,   "dB", Curve::Linear},
+    {"drearm",   "Re-arm delta",        -80.0f,  -1.0f,   -1.0f,  "dB", Curve::Linear},
     {"explevel", "Expression level",    0.0f,    1.0f,    0.5f,   "",   Curve::Linear},
     {"window",   "RMS window",          1.0f,    50.0f,   5.0f,   "ms", Curve::Log},
     {"floor",    "Floor",               -120.0f, -40.0f,  -80.0f, "dB", Curve::Linear},
@@ -74,6 +78,7 @@ void Envelope::Init(float sampleRate)
     value_ = 0.0f;
     armed_ = true;
     triggerOn_ = false;
+    levelOn_ = deltaOn_ = false;
     sum_ = 0.0;
     refill_ = 0;
     since_ = Detector::kMaxWindow;  // The detector starts out with silence, which counts
@@ -86,20 +91,26 @@ void Envelope::Update(const float *p, const Context &)
     float ms = sampleRate_ / 1000.0f;
     on_ = lroundf(p[kOn]) == 1;
     long src = lroundf(p[kSource]);
-    source_ = src == 1 ? Source::Rise : src == 2 ? Source::Exp : Source::Level;
+    source_ = src == 2 ? Source::Exp : Source::Level;
+    long measure = src == 1 ? 3 : lroundf(p[kMeasure]);
+    useLevel_ = measure != 1;
+    useDelta_ = measure != 0;
+    both_ = measure == 3;
+    if (!useLevel_) levelOn_ = false;
+    if (!useDelta_) deltaOn_ = false;
     levelPow_ = ToPow(p[kLevel]);
     rearmPow_ = ToPow(p[kLevel] - p[kRearm]);
-    riseRatio_ = ToPow(p[kRise]);
-    riseRearmRatio_ = ToPow(0.5f * p[kRise]);
-    riseMs_ = (size_t) lroundf(p[kRiseTime]);
-    if (riseMs_ < 1) riseMs_ = 1;
-    if (riseMs_ > kRiseHistory - 1) riseMs_ = kRiseHistory - 1;
+    deltaRatio_ = ToPow(p[kDLevel]);
+    deltaRearmRatio_ = ToPow(p[kDRearm]);
     expLevel_ = p[kExpLevel];
     reset_ = lroundf(p[kReset]) == 1;
 
     float  floorPow = p[kFloor] <= -119.5f ? 0.0f : ToPow(p[kFloor]);
     size_t window = (size_t) lroundf(p[kWindow] * ms);
     window = window < 1 ? 1 : window > Detector::kMaxWindow ? Detector::kMaxWindow : window;
+    deltaMs_ = (window + msLen_ / 2) / msLen_;  // The change over one window, a millisecond at a time
+    if (deltaMs_ < 1) deltaMs_ = 1;
+    if (deltaMs_ > kHistory - 1) deltaMs_ = kHistory - 1;
     if (window != window_ || floorPow != floorPow_) {
         window_ = window;
         floorPow_ = floorPow;
@@ -149,32 +160,34 @@ void Envelope::Process(const Detector &detector, float exp, size_t frames)
         if (since_ < Detector::kMaxWindow) since_++;
         if (--msLeft_ == 0) {
             msLeft_ = msLen_;
-            historyAt_ = (historyAt_ + 1) % kRiseHistory;
+            historyAt_ = (historyAt_ + 1) % kHistory;
             history_[historyAt_] = pow;
         }
 
         if (!on_) continue;
 
-        // The trigger: fire turning on; ready again once it's off. gate false: it has gone off (for the hold)
+        // The trigger: fire turning on; ready again once it's off. gate false: it has gone off (for the hold).
+        // The level and its change each turn on at their line and off under their re-arm line; only once the
+        // window has refilled after a reset can they go off (until then it can't tell)
         bool fire, rearm, gate;
-        switch (source_) {
-        case Source::Rise: {
-            float before = history_[(historyAt_ + kRiseHistory - riseMs_) % kRiseHistory];
-            fire = pow >= levelPow_ && pow >= before * riseRatio_;
-            rearm = settled && (pow < rearmPow_ || pow < before * riseRearmRatio_);
-            gate = pow >= rearmPow_ || !settled;
-            break;
-        }
-        case Source::Exp:
+        if (source_ == Source::Exp) {
             fire = expOn;
             rearm = expOff;
             gate = !expOff;
-            break;
-        default:
-            fire = pow >= levelPow_;
-            rearm = settled && pow < rearmPow_;
-            gate = pow >= rearmPow_ || !settled;  // While it refills it can't tell: still on
-            break;
+        } else {
+            if (useLevel_) {
+                if (pow >= levelPow_) levelOn_ = true;
+                else if (settled && pow < rearmPow_) levelOn_ = false;
+            }
+            if (useDelta_) {
+                float before = history_[(historyAt_ + kHistory - deltaMs_) % kHistory];
+                if (pow >= before * deltaRatio_ && pow > 0.0f) deltaOn_ = true;
+                else if (settled && pow <= before * deltaRearmRatio_) deltaOn_ = false;
+            }
+            bool on = !useDelta_ ? levelOn_ : !useLevel_ ? deltaOn_ : both_ ? levelOn_ && deltaOn_ : levelOn_ || deltaOn_;
+            fire = on;
+            rearm = !on;
+            gate = on;
         }
         if (fire) triggerOn_ = true;
         else if (!gate) triggerOn_ = false;
@@ -204,7 +217,7 @@ void Envelope::Process(const Detector &detector, float exp, size_t frames)
     if (!on_) {  // Off: output 0; it starts from idle when turned back on
         stage_ = StageId::Idle;
         armed_ = true;
-        triggerOn_ = false;
+        triggerOn_ = levelOn_ = deltaOn_ = false;
         value_ = 0.0f;
         return;
     }

@@ -15,7 +15,7 @@ import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 import { Session, MODES, HARDWARE } from './session.js';
 import { chainKey, parseCommands, writeCommands, isTriggerLine, isTriggerKey, isShapeKey, presetLines, shapeOf, applyShape, splitEnvelopeFile,
-  fileName, parseChain, writeChain, startupLines } from './files.js';
+  fileName, parseChain, writeChain, startupLines, TRIGGER_KEYS } from './files.js';
 import { Library, BrowserStore, FolderStore, rememberFolder, rememberedFolder, canPickFolder } from './folder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -244,7 +244,6 @@ for (const b of document.querySelectorAll('.step')) {
   b.addEventListener('click', () => showScreen(b.dataset.screen));
   b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === b) showScreen(b.dataset.screen); });
 }
-$('calibrate').addEventListener('click', () => showScreen('triggers'));
 // The Sample Selector (top bar, Samples mode): opens the input screen; pressed again, back to the step before
 $('sample-selector').addEventListener('click', () => showScreen(screen === 'input' ? lastStep : 'input', { force: true }));
 
@@ -635,30 +634,53 @@ link.addEventListener('event', (e) => {
 
 // ---- Offline model ----
 
+// True if it loaded; if not, what was loaded stays
 async function loadOffline(chain) {
   try {
     const info = await api('info?chain=' + encodeURIComponent(chain));
-    if (!info.ok) { log(info.err || 'could not load the chain', 'err'); return; }
+    if (!info.ok) { log(info.err || 'could not load the chain', 'err'); return false; }
     const lines = info.out.split('\n');
     state.reset();
     state.loadList(lines);
     syncSources();
     state.loadDump(lines);
+    return true;
   } catch (e) {
     log('helper: ' + e.message, 'err');
+    return false;
   }
 }
 
-// The chain picker in the top bar: every tab works on this chain
+// The chain picker (the Chain screen's): every tab works on this chain. While another loads, the Chain screen
+// says so instead of showing the old one; if it doesn't load, the old one comes back
 const LAST_CHAIN_KEY = 'pedal.chain';
+function chainLoading(name) {
+  $('tab-chain').classList.toggle('loading', !!name);
+  $('chain-loading').hidden = !name;
+  $('chain-loading').textContent = name ? `Loading '${name}'… (building it first if it changed: the first time takes a minute)` : '';
+  $('chain').disabled = !!name || (link.connected && !link.virtual);
+}
 async function selectChain(name, { force = false } = {}) {
   if (!name || (name === state.chain && !force)) return;
-  localStorage.setItem(LAST_CHAIN_KEY, name);
+  if (link.connected && !link.virtual) return;  // A connected pedal runs the chain flashed on it
+  const prev = state.chain;
   // The triggers are the instrument's, not the chain's (WORKFLOW.md): the values in use, saved or not, stay
   const keep = session.trigger ? triggerLines() : [];
-  if (link.virtual) await restartVirtual(name);
-  else if (!link.connected) await loadOffline(name);
-  else return;  // A connected pedal runs the chain flashed on it
+  $('chain').value = name;
+  chainLoading(name);
+  let ok = false;
+  try {
+    ok = link.virtual ? await restartVirtual(name, prev) : await loadOffline(name);
+    if (ok) await editorOpening;  // The chain editor shows the new one before the loading message goes
+  } finally {
+    chainLoading(null);
+  }
+  if (!ok) {
+    chainMsg(`'${name}' didn't load (see the log): still on '${prev}'`, true);
+    showChain();
+    return;
+  }
+  localStorage.setItem(LAST_CHAIN_KEY, name);
   await applyingDo(async () => {
     for (const line of keep) if (state.byId.has(line.split(' ')[1])) await send(line);
   });
@@ -899,14 +921,16 @@ function envBox() {
     // What fires it: the preset's choice
     const src = envParam(env, 'source');
     const fire = h('select', { title: `${env}.source: what fires envelope ${i + 1}`, disabled: !src });
-    for (const [v, text] of [['level', 'level'], ['rise', 'rise in level'], ['exp', 'expression pedal']]) {
+    for (const [v, text] of [['level', 'instrument'], ['exp', 'expression pedal']]) {
       fire.append(h('option', { value: v, textContent: text }));
     }
+    // From before Trigger on: the instrument, level and delta. Offered only while it's chosen
+    if (envLabel(env, 'source') === 'rise') fire.append(h('option', { value: 'rise', textContent: 'instrument, rise (old)' }));
     if (src) {
       fire.addEventListener('change', () => setParam(src.id, src.labels.indexOf(fire.value) + src.min));
-      addRow(src.id, () => { fire.value = envSource(env); showTriggerNote(); });
+      addRow(src.id, () => { fire.value = envLabel(env, 'source') === 'rise' ? 'rise' : envSource(env); showTriggerNote(); });
     }
-    fire.value = envSource(env);
+    fire.value = envLabel(env, 'source') === 'rise' ? 'rise' : envSource(env);
     const row = h('div', { className: 'env-live' }, cb, name, fire, meter, stage,
       h('span', { className: 'targets', textContent: targets.length ? '→ ' + targets.join(', ') : 'not routed',
         title: targets.join(', ') }));
@@ -930,11 +954,14 @@ function envBox() {
       if (!l) return '';
       const src = envSource(e), x = envParam(e, 'explevel');
       if (src === 'exp') return x ? `envelope ${i + 1} at ${Math.round(x.value * 100)}% of the pedal` : '';
-      return `envelope ${i + 1} ${src === 'rise' ? 'on a rise, from' : 'at'} ${display(l, l.value)}`;
+      const m = envMeasure(e), d = envParam(e, 'dlevel');
+      const lv = `at ${display(l, l.value)}`, dv = d ? `on a rise of ${display(d, d.value)}` : 'on a rise';
+      return `envelope ${i + 1} ${m === 'delta' ? dv : m === 'level-or-delta' ? `${lv} or ${dv}`
+        : m === 'level-and-delta' ? `${dv} ${lv}` : lv}`;
     }).filter(Boolean).join(', ');
-    noteText.textContent = `Triggers: ${$('envfile').selectedOptions[0]?.textContent ?? 'none'}${trig ? ` (${trig})` : ''} `;
+    noteText.textContent = `Triggers: ${triggerName()}${trig ? ` (${trig})` : ''} `;
   }
-  for (const e of ENVS) for (const k of ['level', 'explevel']) if (envParam(e, k)) addRow(`${e}.${k}`, showTriggerNote);
+  for (const e of ENVS) for (const k of ['level', 'dlevel', 'measure', 'explevel']) if (envParam(e, k)) addRow(`${e}.${k}`, showTriggerNote);
   showTriggerNote();
   box.append(h('p', { className: 'trigger-note' }, noteText, cal));
   ENVS.forEach((e, i) => box.append(envSettingsBox(e, `Envelope ${i + 1}`)));
@@ -1310,25 +1337,32 @@ function paramRow(p, { routable = true } = {}) {
 //   an envelope's trigger: the instrument's levels don't count when the expression pedal fires it, and so on
 const ONLY_WHEN = [
   { keys: ['attack', 'hold', 'release'], on: 'env', is: ['own'], why: 'only with Envelope: own (an input envelope shapes it now)' },
-  { keys: ['level', 'rearm', 'window', 'floor', 'reset'], on: 'source', is: ['level', 'rise'],
-    why: 'only when the instrument fires it (Trigger source: level or rise, on the Preset screen)' },
-  { keys: ['rise', 'risetime'], on: 'source', is: ['rise'], why: 'only with Trigger source: rise (on the Preset screen)' },
+  { keys: ['measure', 'level', 'rearm', 'dlevel', 'drearm', 'window', 'floor', 'reset'], on: 'source', is: ['level', 'rise'],
+    why: 'only when the instrument fires it (Trigger source: instrument, on the Preset screen)' },
+  { keys: ['level', 'rearm'], on: 'measure', is: ['level', 'level-or-delta', 'level-and-delta'],
+    why: 'only when Trigger on uses the level' },
+  { keys: ['dlevel', 'drearm'], on: 'measure', is: ['delta', 'level-or-delta', 'level-and-delta'],
+    why: 'only when Trigger on uses the delta (the change in level over one RMS window)' },
   { keys: ['explevel'], on: 'source', is: ['exp'], why: 'only with Trigger source: exp' },
 ];
 function onlyWhen(p, wrap) {
+  const rules = [];
   for (const rule of ONLY_WHEN) {
     if (!rule.keys.includes(p.key)) continue;
     const dep = state.byId.get(`${p.module}.${rule.on}`);
     if (!dep?.labels || !rule.is.every((l) => dep.labels.includes(l))) continue;
-    const apply = () => {
-      const active = rule.is.includes(dep.labels[Math.round(dep.value - dep.min)]);
-      wrap.classList.toggle('inactive', !active);
-      for (const el of wrap.querySelectorAll('input, select')) el.disabled = !active;
-      wrap.title = active ? '' : `${p.name}: ${rule.why}`;
-    };
-    addRow(dep.id, apply);
-    apply();
+    rules.push([rule, dep]);
   }
+  if (!rules.length) return;
+  // Inactive while any of its rules doesn't hold; the first that doesn't says why
+  const apply = () => {
+    const failed = rules.find(([rule, dep]) => !rule.is.includes(dep.labels[Math.round(dep.value - dep.min)]));
+    wrap.classList.toggle('inactive', !!failed);
+    for (const el of wrap.querySelectorAll('input, select')) el.disabled = !!failed;
+    wrap.title = failed ? `${p.name}: ${failed[0].why}` : '';
+  };
+  for (const [, dep] of rules) addRow(dep.id, apply);
+  apply();
 }
 
 // A parameter with a route that has ends: two handles. A sweep (range) starts at one (the LFO at -1, the envelope
@@ -1408,13 +1442,22 @@ const STAGES = ['idle', 'attack', 'hold', 'release'];
 const envParam = (env, key) => state.byId.get(`${env}.${key}`);
 const hasEnvelopes = () => state.byId.has('env1.level');
 const envOn = (env) => (envParam(env, 'on')?.value ?? 1) >= 0.5;  // Firmware without env.on: always on
-// What fires an envelope (env.source, the preset's): 'level', 'rise' or 'exp'
-const envSource = (env) => ['level', 'rise', 'exp'][Math.round(envParam(env, 'source')?.value ?? 0)] ?? 'level';
-const SOURCE_TEXT = { level: 'the instrument\'s level', rise: 'the instrument getting louder', exp: 'the expression pedal' };
+// A stepped setting's label now
+const envLabel = (env, key) => {
+  const p = envParam(env, key);
+  return p?.labels?.[Math.round(p.value - p.min)];
+};
+// What fires an envelope (env.source, the preset's): 'level' (the instrument) or 'exp'
+// ('rise', from before env.measure, counts as the level)
+const envSource = (env) => (envLabel(env, 'source') === 'exp' ? 'exp' : 'level');
+// What of the instrument's level its trigger looks at (env.measure, the trigger file's; source rise: both)
+const envMeasure = (env) => (envLabel(env, 'source') === 'rise' ? 'level-and-delta' : envLabel(env, 'measure') ?? 'level');
+const usesLevel = (env) => envMeasure(env) !== 'delta';
+const SOURCE_TEXT = { level: 'the instrument', exp: 'the expression pedal' };
 const scope = new EnvScope($('env-scope'), {
   // An envelope the expression pedal fires has no line on the input level
   layers: () => (hasEnvelopes()
-    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value, active: envOn(e) && envSource(e) !== 'exp' }))
+    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value, active: envOn(e) && envSource(e) !== 'exp' && usesLevel(e) }))
     : []),
   onLevel: (i, db) => setParam(`${ENVS[i]}.level`, db),
 });
@@ -1442,12 +1485,13 @@ function buildEnvelope() {
     return;
   }
   $('env-global').append(h('p', { className: 'hint', textContent: 'Each envelope hears the instrument through its own '
-    + 'level detector. A trigger turns on when the level rises through its level and off once it falls below the '
-    + 're-arm line under it; the envelope fires as it turns on. Rise fires it when the level jumps by that much '
-    + 'within that time instead (a new note over one still ringing). Window: shorter reacts faster. Floor: anything '
-    + 'quieter counts as silence (-120 = off). Reset: when it fires, the level forgets the pick\'s attack and '
-    + 'follows the note from there. Whether the level, a rise or the expression pedal fires each envelope is the '
-    + 'preset\'s choice (Preset screen).' }));
+    + 'level detector (an RMS over its window). Trigger on: level turns on when the level rises through Trigger '
+    + 'level and off once it falls Re-arm dB below it; delta turns on when the level goes up by Trigger delta '
+    + 'within one RMS window (a new note over one still ringing) and off once it goes down by Re-arm delta within '
+    + 'one; or both, combined with OR or AND. The envelope fires as its trigger turns on. Window: shorter reacts '
+    + 'faster. Floor: anything quieter counts as silence (-120 = off). Reset: when it fires, the level forgets the '
+    + 'pick\'s attack and follows the note from there. Whether the instrument or the expression pedal fires each '
+    + 'envelope is the preset\'s choice (Preset screen).' }));
   ENVS.forEach((env, i) => {
     const fired = h('span', { className: 'hint' });
     const card = h('div', { className: 'panel env-layer' },
@@ -1455,7 +1499,7 @@ function buildEnvelope() {
     card.style.setProperty('--layer', ENV_COLORS[i].line);
     // The trigger: its levels, then how it hears the instrument (what doesn't count with the preset's source greys
     // out: onlyWhen)
-    for (const k of ['level', 'rearm', 'rise', 'risetime', 'window', 'floor', 'reset']) {
+    for (const k of TRIGGER_KEYS) {
       if (envParam(env, k)) card.append(paramRow(envParam(env, k), { routable: false }));
     }
     const show = () => {
@@ -1604,14 +1648,14 @@ function envelopeLines() {
 const triggerLines = () => envelopeLines().filter(isTriggerLine);
 
 let triggerList = [];  // [{name, display, builtin}]
+// The trigger file in use, as shown
+function triggerName(none = 'none') {
+  const t = triggerList.find((x) => x.name === session.trigger?.name);
+  return t ? t.display : session.trigger ? 'new, not saved' : none;
+}
 async function buildTriggerList() {
   triggerList = await lib.list('trigger');
-  const sel = $('envfile');
-  sel.innerHTML = '';
-  for (const t of triggerList) sel.append(h('option', { value: t.name, textContent: t.display + (t.builtin ? ' (built in)' : '') }));
-  if (session.trigger && !session.trigger.name) sel.append(h('option', { value: '', textContent: 'new, not saved' }));
-  sel.value = session.trigger?.name ?? '';
-  // The Trigger sub-tab's Load: the same files
+  // The Trigger sub-tab's Load
   const load = $('trigger-load');
   load.replaceChildren(h('option', { value: '', textContent: 'Load…' }),
     ...triggerList.map((t) => h('option', { value: t.name, textContent: t.display + (t.builtin ? ' (built in)' : '') })));
@@ -1626,10 +1670,8 @@ function showEnvelopeInfo() {
   // The first chain loaded: the triggers it starts with are the ones in use
   if (!session.trigger && state.envelope && triggerList.some((t) => t.name === state.envelope)) {
     session.openTrigger({ name: state.envelope, builtin: lib.isBuiltin('trigger', state.envelope) });
-    $('envfile').value = state.envelope;
   }
-  const t = triggerList.find((x) => x.name === session.trigger?.name);
-  $('envfile-name').textContent = t ? t.display : session.trigger ? 'new, not saved' : '';
+  $('envfile-name').textContent = triggerName('');
   $('envfile-info').textContent = 'Calibrate these once for your instrument: every chain and preset uses them. '
     + `Saved as triggers/<name>.trigger in ${lib.where}. What the envelopes draw when they fire is the Envelope Shape `
     + 'tab; that and what they drive are the preset\'s.';
@@ -1647,16 +1689,10 @@ async function applyTrigger(name) {
     for (const line of [...missing, ...lines]) if (!(await send(line)).ok) errors++;
   });
   session.openTrigger({ name, builtin: lib.isBuiltin('trigger', name) });
-  $('envfile').value = name;
   showEnvelopeInfo();
   log(`triggers: ${name}` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
 }
 
-$('envfile').addEventListener('change', async () => {
-  const name = $('envfile').value;
-  if (!(await keepWork('trigger'))) { $('envfile').value = session.trigger?.name ?? ''; return; }
-  if (name) await applyTrigger(name);
-});
 $('trigger-load').addEventListener('change', async () => {
   const name = $('trigger-load').value;
   $('trigger-load').value = '';
@@ -2118,6 +2154,7 @@ function buildChainList() {
   showChain();
 }
 
+let editorOpening = null;  // The chain editor opening the chain picked
 function showChain() {
   const sel = $('chain');
   if (state.chain && ![...sel.options].some((o) => o.value === state.chain)) {
@@ -2127,7 +2164,7 @@ function showChain() {
   // The chain editor follows the picker, unless it has unsaved changes
   if (state.chain && state.chain !== editorChain && chains.length) {
     if (session.chainDirty) chainMsg(`unsaved changes to ${editing.name}: the picker is on ${state.chain}`, true);
-    else openInEditor(state.chain);
+    else editorOpening = openInEditor(state.chain);
   }
 }
 
@@ -3616,19 +3653,27 @@ async function startVirtual(opts) {
 }
 
 // The chain picker while the virtual pedal runs: the same interface and settings, another chain
-async function restartVirtual(chain) {
+// True if it runs `chain`; if not it goes back to `prev` (or offline, if that fails too)
+async function restartVirtual(chain, prev) {
   restartingVirtual = true;
   await link.disconnect();
   restartingVirtual = false;
   log(`virtual pedal: switching to '${chain}' (building it first if it changed)…`, 'info');
-  try {
-    await startVirtual({ ...lastVirtual, chain, volume: +$('listen-volume').value / 0.7 });
-  } catch (e) {
-    log('virtual pedal: ' + e.message, 'err');
-    setOnline(false);
-    hwTouched.clear();
-    await loadOffline(chain);
-  }
+  const start = async (name) => {
+    try {
+      await startVirtual({ ...lastVirtual, chain: name, volume: +$('listen-volume').value / 0.7 });
+      return true;
+    } catch (e) {
+      log(`virtual pedal (${name}): ` + e.message, 'err');
+      return false;
+    }
+  };
+  if (await start(chain)) return true;
+  if (prev && prev !== chain && await start(prev)) return false;
+  setOnline(false);
+  hwTouched.clear();
+  await loadOffline(prev || chain);
+  return false;
 }
 
 $('vp-start').addEventListener('click', async () => {

@@ -87,30 +87,57 @@ void LevelSource()
     Check(!q.env.TriggerOn(), "level: under the level the trigger never turns on", "on");
 }
 
-void RiseSource()
+void Delta()
 {
     Rig r;
-    r.Set("source", 1);  // rise 6 dB within 10 ms, at least -40 dB
+    r.Set("measure", 1);  // delta: up 6 dB within the 5 ms window; re-arms down 1 dB within one
     r.Set("reset", 0);
     r.Play(100, -20);
-    Check(r.fires == 1, "rise: a note from silence fires", "didn't");
+    Check(r.fires == 1, "delta: a note from silence fires", "didn't");
     r.Play(200, -20);
-    Check(r.fires == 1, "rise: a steady note doesn't fire again", "did");
-    r.Play(200, -10);  // A new, louder note over the one still ringing: +10 dB
-    Check(r.fires == 2, "rise: a louder note over a ringing one fires", "didn't");
-    r.Play(200, -8);   // +2 dB: not enough
-    Check(r.fires == 2, "rise: a small swell doesn't fire", "did");
-    Rig q;
-    q.Set("source", 1);
-    q.Set("level", -30);
-    q.Play(100, -35);
-    Check(q.fires == 0, "rise: under the level doesn't fire", "did");
+    r.Play(200, -14);  // +6 dB, but it hasn't gone down since: not re-armed
+    Check(r.fires == 1, "delta: a steady note doesn't re-arm", "did");
+    r.Play(200, -18);  // Down 4 dB: re-armed
+    Check(!r.env.TriggerOn(), "delta: the trigger is off once the level goes down", "on");
+    r.Play(200, -8);   // A new, louder note over the one still ringing: +10 dB
+    Check(r.fires == 2, "delta: a louder note over a ringing one fires", "didn't");
+    r.Play(200, -9);
+    r.Play(200, -7);   // +2 dB: not enough
+    Check(r.fires == 2, "delta: a small swell doesn't fire", "did");
+    r.Play(200, -60);
+    r.Play(200, -50);  // +10 dB, quiet: the level doesn't count
+    Check(r.fires == 3, "delta: fires whatever the level", "didn't");
+
+    Rig a;  // level-and-delta: a new note, only a loud enough one
+    a.Set("measure", 3);
+    a.Set("level", -30);
+    a.Set("reset", 0);
+    a.Play(100, -35);
+    Check(a.fires == 0, "and: a rise under the level doesn't fire", "did");
+    a.Play(100, -60);
+    a.Play(100, -20);
+    Check(a.fires == 1, "and: a rise through the level fires", "didn't");
+    a.Play(100, -23);
+    a.Play(100, -12);
+    Check(a.fires == 2, "and: a new note over a ringing one fires", "didn't");
+
+    Rig o;  // level-or-delta: on while either is
+    o.Set("measure", 2);
+    o.Set("reset", 0);
+    o.Play(100, -20);
+    Check(o.fires == 1, "or: a note fires", "didn't");
+    o.Play(100, -23);  // The delta goes off, the level is still on
+    o.Play(100, -10);
+    Check(o.fires == 1, "or: on while the level is", "fired again");
+    o.Play(100, -60);
+    o.Play(100, -20);
+    Check(o.fires == 2, "or: re-arms once both are off", "didn't");
 }
 
 void ExpSource()
 {
     Rig r;
-    r.Set("source", 2);  // explevel 0.5
+    r.Set("source", 2);  // exp: explevel 0.5
     r.Play(50, -10, 0.3f);
     Check(r.fires == 0, "exp: the instrument's level isn't read", "fired");
     r.Play(50, -120, 0.6f);
@@ -196,7 +223,7 @@ void PerEnvelope()
 int main()
 {
     LevelSource();
-    RiseSource();
+    Delta();
     ExpSource();
     HoldBy();
     WindowAndFloor();

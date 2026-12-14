@@ -32,7 +32,8 @@ test('a dump splits into preset and triggers, nothing lost or doubled', () => {
   const { preset, trigger } = splitDump(dump);
   assert.equal(preset.length + trigger.length, dump.length);
   assert.ok(trigger.includes('set env1.floor -80'));
-  assert.ok(trigger.includes('set env2.risetime 10'));
+  assert.ok(trigger.includes('set env2.drearm -1'));
+  assert.ok(trigger.includes('set env1.measure 0'));
   assert.ok(trigger.includes('set env1.level -40'));
   assert.ok(trigger.includes('set env2.rearm 6'));
   assert.ok(preset.includes('set env1.attack 5'));
@@ -49,7 +50,7 @@ test('envelope shapes: taken from one envelope, applied to another', () => {
   assert.ok(shape.includes('set env.attack 5'));
   assert.ok(shape.includes('set env.holdby 0'));
   // Only what it draws: not whether it's on, what fires it or the trigger
-  assert.ok(!shape.some((l) => /\.(on|source|explevel|level|rearm|rise|risetime|window|floor|reset) /.test(l)));
+  assert.ok(!shape.some((l) => /\.(on|source|explevel|measure|level|rearm|dlevel|drearm|window|floor|reset) /.test(l)));
   assert.ok(shape.every((l) => l.startsWith('set env.')));
   const on2 = applyShape(shape, 2);
   assert.equal(on2.length, shape.length);
@@ -70,6 +71,8 @@ test('old lines: the shared detector goes to each envelope, mode becomes holdby'
     ['set env1.holdby trigger', 'set env3.window 9', 'set env1.window 5', 'set env1.reset off', 'set env3.reset off']);
   assert.deepEqual(migrateLines(['set detect.floor -70']), ['set env1.floor -70', 'set env2.floor -70']);
   assert.deepEqual(migrateLines(['set env.mode shot', 'set a.mode 1']), ['set env.holdby time', 'set a.mode 1']);
+  assert.deepEqual(migrateLines(['set env1.rise 8', 'set env1.risetime 10', 'set env2.source rise', 'set env1.source exp', 'set env3.source 1']),
+    ['set env1.dlevel 8', 'set env2.source rise', 'set env1.source exp', 'set env3.source 1']);
   // Reading a file migrates it
   assert.deepEqual(parseCommands('# name: Old\nset detect.window 7\nset env1.level -20\n').lines,
     ['set env1.level -20', 'set env1.window 7']);

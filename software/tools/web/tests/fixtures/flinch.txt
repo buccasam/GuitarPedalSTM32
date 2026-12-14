@@ -24,10 +24,11 @@ param lfoD.sync "Sync" 0 9 0 "" step off 4/1 2/1 1/1 1/2 1/4 1/4T 1/8 1/8T 1/16
 param lfoD.shape "Shape" 0 5 0 "" step sine triangle square saw-up saw-down random
 param env1.on "On" 0 1 1 "" step off on
 param env1.source "Trigger source" 0 2 0 "" step level rise exp
+param env1.measure "Trigger on" 0 3 0 "" step level delta level-or-delta level-and-delta
 param env1.level "Trigger level" -80 0 -40 "dB" lin
-param env1.rearm "Re-arm" 1 24 6 "dB" lin
-param env1.rise "Rise" 1 24 6 "dB" lin
-param env1.risetime "Rise within" 2 50 10 "ms" lin
+param env1.rearm "Re-arm" 1 10 6 "dB" lin
+param env1.dlevel "Trigger delta" 1 80 6 "dB" lin
+param env1.drearm "Re-arm delta" -80 -1 -1 "dB" lin
 param env1.explevel "Expression level" 0 1 0.5 "" lin
 param env1.window "RMS window" 1 50 5 "ms" log
 param env1.floor "Floor" -120 -40 -80 "dB" lin
@@ -44,10 +45,11 @@ param env1.release "Release" 1 5000 300 "ms" log
 param env1.rcurve "Release curve" 0 3 1 "" step linear fast slow s-curve
 param env2.on "On" 0 1 1 "" step off on
 param env2.source "Trigger source" 0 2 0 "" step level rise exp
+param env2.measure "Trigger on" 0 3 0 "" step level delta level-or-delta level-and-delta
 param env2.level "Trigger level" -80 0 -40 "dB" lin
-param env2.rearm "Re-arm" 1 24 6 "dB" lin
-param env2.rise "Rise" 1 24 6 "dB" lin
-param env2.risetime "Rise within" 2 50 10 "ms" lin
+param env2.rearm "Re-arm" 1 10 6 "dB" lin
+param env2.dlevel "Trigger delta" 1 80 6 "dB" lin
+param env2.drearm "Re-arm delta" -80 -1 -1 "dB" lin
 param env2.explevel "Expression level" 0 1 0.5 "" lin
 param env2.window "RMS window" 1 50 5 "ms" log
 param env2.floor "Floor" -120 -40 -80 "dB" lin
@@ -86,10 +88,11 @@ set lfoD.sync 0
 set lfoD.shape 0
 set env1.on 1
 set env1.source 0
+set env1.measure 0
 set env1.level -40
 set env1.rearm 6
-set env1.rise 6
-set env1.risetime 10
+set env1.dlevel 6
+set env1.drearm -1
 set env1.explevel 0.5
 set env1.window 5
 set env1.floor -80
@@ -106,10 +109,11 @@ set env1.release 300
 set env1.rcurve 1
 set env2.on 1
 set env2.source 0
+set env2.measure 0
 set env2.level -40
 set env2.rearm 6
-set env2.rise 6
-set env2.risetime 10
+set env2.dlevel 6
+set env2.drearm -1
 set env2.explevel 0.5
 set env2.window 5
 set env2.floor -80

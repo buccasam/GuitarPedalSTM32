@@ -20,7 +20,8 @@ wrong and gets fixed first.
 5. **Triggers**: how the envelopes react to your instrument. Calibrated once per instrument, used by every chain
    and preset.
 
-Steps 1 and 2 are chosen on the landing page, then switchable from the header. Steps 3 and 4 are the main
+Steps 1 and 2 are chosen on the landing page, then switchable from the header (the chain from the Chain
+screen's picker). Steps 3 and 4 are the main
 work. Step 5 is set once and revisited when the instrument changes.
 
 Everything is switchable at any time. A switch that would lose unsaved work asks first (see
@@ -100,7 +101,8 @@ their instrument, because their triggers adapt it to their playing.
 changing them there changes the preset only. "Save to library…" writes a shape back to `envshapes/`. Linking
 would bring back the problem of today's shared envelope files: tuning one sound quietly changes others.
 
-**Triggers are calibrated once per instrument.** The header's Triggers picker chooses the file for everything:
+**Triggers are calibrated once per instrument.** The trigger file loaded (Triggers & Envelopes, Trigger sub-tab:
+Load) is the one for everything:
 every chain and preset loaded uses it. Changing instrument means picking another trigger file, not editing
 presets. A trigger file has a level and re-arm for each envelope, so "fires only on hard picking" is just an
 envelope with a higher level: env1 fires on every note, env2 only above it. The levels stay absolute (dB):
@@ -110,13 +112,23 @@ relative levels would need a firmware change and add nothing this doesn't do.
 
 Each envelope has its own trigger (`lib/mod/Envelope.h`). A trigger is **on** while its source is above a
 threshold and **off** once it falls below the re-arm line under it; the envelope fires as it turns on (the rising
-edge only) and can't fire again until it has gone off. What fires it is one of:
+edge only) and can't fire again until it has gone off. What fires it (`envN.source`, the preset's) is the
+instrument (`level`) or the expression pedal (`exp`: on past `explevel`, 0..1 after its heel/toe range, off 0.05
+below that). For the instrument, `envN.measure` (the trigger file's) says what of its level (an RMS over the
+envelope's window) counts:
 
-| Source (`envN.source`) | On | Off |
+| `measure` | On | Off |
 |---|---|---|
-| `level`: the instrument's level | the level rises through `level` dB | the level falls `rearm` dB below that |
-| `rise`: the instrument getting louder | the level rises by `rise` dB within `risetime` ms, and is at least `level` (a new note over one still ringing) | it stops rising (under half `rise`), or the level falls under the re-arm line |
-| `exp`: the expression pedal | the pedal goes past `explevel` (0..1, after its heel/toe range) | 0.05 below that |
+| `level`: the level itself | it rises through `level` (-80..0 dB) | it falls `rearm` (1..10 dB) below that |
+| `delta`: the change in level | it has gone up by `dlevel` (1..80 dB) since one window ago (a new note even over one still ringing) | it has gone down by `drearm` (-1..-80 dB) within one window |
+| `level-or-delta` | either is on (OR) | both are off |
+| `level-and-delta` | both are on (AND): a new note, only a loud enough one | either is off |
+
+Each half has its own on/off, and neither can go off while the window refills after a reset. A steady note
+keeps `delta` on (it hasn't gone down), so `drearm` wants to be small with a short window: a ringing string loses
+well under 1 dB in 5 ms. Files from before `measure` (`rise`/`risetime`, `source rise`): `rise` is read as
+`dlevel`, `risetime` is dropped, and the firmware reads `source rise` as the level with `level-and-delta`, which
+is what it was.
 
 Only the instrument sources read the input. Each envelope has its own level detector, so its window, floor and
 reset can differ from the others' (one shared Hilbert pair does the expensive part once). What it draws once fired
@@ -127,7 +139,7 @@ Where each setting lives:
 
 | | Settings | |
 |---|---|---|
-| Trigger file (the instrument's) | `level`, `rearm`, `rise`, `risetime`, `window`, `floor`, `reset` | the Triggers screen |
+| Trigger file (the instrument's) | `measure`, `level`, `rearm`, `dlevel`, `drearm`, `window`, `floor`, `reset` | the Triggers screen |
 | Preset (what fires it) | `on`, `source`, `explevel` | the Preset screen: the picker on each envelope's row |
 | Envelope shape (copied into presets) | `holdby`, `retrig`, `attack`, `acurve`, `peak`, `hold`, `holdend`, `hcurve`, `release`, `rcurve` | the Preset screen |
 
@@ -179,7 +191,7 @@ Shown on the first visit, and from the header's mode switch:
 
 Two rows:
 
-- **Session** (rarely changed): Mode · Hardware · Folder · Triggers ▾ (and "Calibrate…") · the pedal's
+- **Session** (rarely changed): Mode · Hardware · Folder · the pedal's
   connection (Live pedal) or audio (Samples, Virtual pedal).
 - **Steps**: **① Chain: mychain** → **② Preset: mypreset**, each with its state:
   - *unsaved changes* (a dot, as editors do)
@@ -197,7 +209,7 @@ STM32CubeProgrammer).
 |---|---|---|
 | **Chain** | the graph, LFO and envelope counts, pitch detection (with a test panel: the detector on a sample or live, the tuner, as the Pitch tab does now) | the CPU and flash budget for the hardware |
 | **Preset** | parameters, routes, LFOs, envelope shapes, tempo, expression calibration; the pedal on screen | the triggers in use (a link to Calibrate…), the chain (a link to the Chain step) |
-| **Triggers** (from the header) | the trigger file: levels, re-arm, floor, window, with the scrolling level graph from today's Envelope tab | the envelope shapes of the preset loaded (to see what fires) |
+| **Triggers** | the trigger file: levels, re-arm, floor, window, with the scrolling level graph from today's Envelope tab | the envelope shapes of the preset loaded (to see what fires) |
 | **Sample Selector** (top-bar button, Samples mode) | which sample or generator plays | - |
 
 No setting is in two of these. Today's tabs map onto them as below.
@@ -242,10 +254,11 @@ the page offers Save and Build + flash.
 
 ## The tabs
 
-The steps are document tabs under the header: **1 Chain** (the wiring; click a block for its parameters and
-their ranges in a panel below; Undo changes), **2 Pitch detection** (part of the chain: changed settings show
+The steps are document tabs under the header: **1 Chain** (the chain picker, then the wiring: while another chain loads the screen says so rather than showing
+the old one, and if it doesn't load the old one comes back; click a block for its parameters and
+their ranges in a panel below; Undo changes), **2 Pitch Detection** (part of the chain: changed settings show
 "not applied" until Apply to chain, then a save and build), **3 Triggers & Envelopes** (the level graph, with each envelope's trigger drawn as a dashed square wave over
-the envelope it fires; the side panel's **Trigger** sub-tab is the trigger file, with Load / Save / Save as, and the
+the envelope it fires; the side panel's sub-tabs stay in view as it scrolls: **Trigger** is the trigger file, with Load / Save / Save as, and the
 **Envelope Shape** sub-tab is each envelope's attack, hold and release, with Load / Save to the shape library. Each
 sub-tab says where its changes go and whether they're saved: the trigger file, or the preset, and when the chain
 starts with something else or needs Build + flash to start with the changes), **4 Preset** (Undo
@@ -257,7 +270,7 @@ but doesn't count as unsaved work.
 Built: the landing page and two-row header with step states; the screens; the folder (or this browser's
 storage until one is chosen) with chains, presets, triggers and envelope shapes as files, built-in ones read-only;
 the trigger/shape split between the Triggers and Preset screens; per-envelope triggers fired by the instrument's
-level, a rise in it, or the expression pedal, with the hold lasting its time or the trigger; Save / Don't save / Cancel before losing work;
+level, its change (delta), both (OR or AND), or the expression pedal, with the hold lasting its time or the trigger; Save / Don't save / Cancel before losing work;
 the start-up preset and triggers chosen at Build + flash and kept in the `.chain` file; the server building the
 user's chains from what the page sends (`/api/chain-cache`: hosted into the browser's workspace, locally into
 `cache/user/`, never the repository).
@@ -271,7 +284,7 @@ Not yet:
 - Leaving the page in Live pedal mode warns (the browser's own prompt) rather than offering Save and Build + flash.
 - The pedal doesn't report its hardware, so the header can't check it.
 - The Triggers screen's graph shows one input level (the loudest of the envelopes' detectors), not each
-  envelope's own when their windows differ, and doesn't draw rises. The trigger's on/off comes with each point: a
+  envelope's own when their windows differ, and doesn't draw the delta lines. The trigger's on/off comes with each point: a
   point a millisecond when listening, every 50 ms from the pedal (`@env`: the stage plus 4 while it's on).
 - Routing a pedal control to a trigger level: trigger settings aren't on the Preset screen any more, so such a
   route is kept in presets that have one but can't be made from the page.
