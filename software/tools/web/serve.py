@@ -30,7 +30,9 @@ js/stm32boot.js; or downloads the firmware) and measuring CPU costs on this PC (
 whoever runs the server: python tools/bench/bench.py).
 
 Saving a chain, hosted, writes the file from the editor's graph on the server (js/chaingen.js, with Node.js):
-the page's own C++ isn't taken. Setting up a server: deploy/README.md.
+the page's own C++ isn't taken. A server needs what a local build does (make, g++, the ARM toolchain the
+firmware Makefile names) plus Node.js, and a reverse proxy in front (e.g. Caddy: HTTPS, logins, no buffering of
+/api/live/chunk). Run it as a user of its own that can write only its build folders, cache/ and --workspaces.
 
     python3 software/tools/web/serve.py --hosted [--port 8000] [--workspaces DIR] [--samples DIR ...]
 """
