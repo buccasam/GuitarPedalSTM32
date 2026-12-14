@@ -13,6 +13,7 @@
     <button id="mode-btn" class="session-pick" title="How you hear the pedal: change it here (asks before losing unsaved work)">Mode</button>
     <label class="session-pick" title="The pedal the chain is for: decides the CPU budget and what fits">Hardware
       <select id="hw-select"></select></label>
+    <button id="folder-btn" class="session-pick" title="Where your chains, presets, triggers and envelope shapes are kept">📁</button>
     <label class="session-pick" title="How the envelopes react to your instrument: calibrated once per instrument, used by every chain and preset">Triggers
       <select id="envfile"></select></label>
     <button id="calibrate" title="Calibrate the triggers for your instrument: levels, re-arm, the detector">Calibrate…</button>
@@ -48,6 +49,10 @@
   <div class="mode-cards" id="mode-cards"></div>
   <h2>Which pedal is it for?</h2>
   <div class="hw-cards" id="hw-cards"></div>
+  <h2>Where should your work be kept?</h2>
+  <div class="landing-folder"><button id="landing-folder">📁 Choose your pedals folder…</button>
+    <span class="hint" id="landing-folder-msg">A folder on your computer for your chains, presets, triggers and envelope
+      shapes (Chrome or Edge). Until you choose one, they're kept in this browser.</span></div>
   <p class="hint" id="landing-msg"></p>
   <div class="landing-buttons"><button id="landing-cancel">Cancel</button><button id="landing-go" class="primary">Start</button></div>
 </div></div>
@@ -67,6 +72,11 @@
   </div>
   <p class="hint" id="vp-msg"></p>
   <div class="vp-buttons"><button id="vp-cancel">Cancel</button><button id="vp-start" class="primary">Start</button></div>
+</div></div>
+
+<div id="ask" hidden><div class="modal-box ask-box">
+  <p id="ask-text"></p>
+  <div class="ask-buttons"><button data-a="cancel">Cancel</button><button data-a="discard">Don't save</button><button data-a="save" class="primary">Save</button></div>
 </div></div>
 
 <main>
@@ -123,11 +133,11 @@
           </div>
           <div class="row-controls small">
             <button id="preset-edit" title="Show / edit the preset's commands">✎ Edit</button>
-            <button id="preset-download" title="Download as .txt">↓ Download</button>
-            <button id="preset-import" title="Add presets from .txt files">Import…</button>
+            <button id="preset-download" title="Download as a .preset file">↓ Download</button>
+            <button id="preset-import" title="Add presets from .preset (or older .txt) files">Import…</button>
             <button id="preset-delete">✕ Delete</button>
             <button id="preset-default" title="Make this the preset the chain starts with: its commands become the chain's setup commands (app/chains/&lt;chain&gt;.cpp). The pedal starts with it after Build + flash">★ Make default</button>
-            <input id="preset-file" type="file" accept=".txt" hidden multiple>
+            <input id="preset-file" type="file" accept=".preset,.txt" hidden multiple>
           </div>
         </div>
         <div class="panel tap-panel">
@@ -205,7 +215,7 @@
     <div class="col env-edit-col">
       <div class="panel">
         <div class="panel-head">
-          <h2>Envelope file: <span id="envfile-name"></span></h2>
+          <h2>Triggers: <span id="envfile-name"></span></h2>
           <span><button id="envfile-save" title="Write the settings below into this file">Save</button>
             <button id="envfile-saveas">Save as…</button></span>
         </div>

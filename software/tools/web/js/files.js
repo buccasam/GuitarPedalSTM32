@@ -107,7 +107,8 @@ export function splitEnvelopeFile(lines) {
 
 // ---- Chains ----
 
-// A .chain file: {name, graph: {nodes, wires, lfos, envelopes, pitch}, startup: {preset, trigger}}
+// A .chain file: {name, label (the display name), graph: {nodes, wires, lfos, envelopes, pitch},
+// startup: {preset, trigger}}
 export function parseChain(text, name = '') {
   let data;
   try {
@@ -122,15 +123,16 @@ export function parseChain(text, name = '') {
   const startup = data.startup ?? {};
   return {
     name: data.name || name,
+    label: typeof data.label === 'string' ? data.label : '',
     graph: { nodes: graph.nodes, wires: graph.wires, lfos: graph.lfos, envelopes: graph.envelopes, pitch: graph.pitch ?? '' },
     startup: { preset: startup.preset ?? '', trigger: startup.trigger ?? '' },
   };
 }
 
-export function writeChain({ name, graph, startup }) {
+export function writeChain({ name, label, graph, startup }) {
   const g = { nodes: graph.nodes, wires: graph.wires };
   for (const k of ['lfos', 'envelopes', 'pitch']) if (graph[k] !== undefined && graph[k] !== '') g[k] = graph[k];
-  const out = { name, graph: g };
+  const out = { name, ...(label ? { label } : {}), graph: g };
   if (startup?.preset || startup?.trigger) out.startup = { preset: startup.preset || '', trigger: startup.trigger || '' };
   return JSON.stringify(out, null, 1) + '\n';
 }

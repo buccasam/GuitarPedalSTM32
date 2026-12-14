@@ -14,7 +14,9 @@ import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from '
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 import { Session, MODES, HARDWARE } from './session.js';
-import { chainKey } from './files.js';
+import { chainKey, parseCommands, writeCommands, isTriggerLine, presetLines, shapeOf, applyShape, splitEnvelopeFile,
+  fileName } from './files.js';
+import { Library, BrowserStore, FolderStore, rememberFolder, rememberedFolder, canPickFolder } from './folder.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, props = {}, ...children) => {
@@ -97,6 +99,98 @@ session.onChange(() => {
   showSession();
 });
 
+// The user's files: their folder, or this browser's storage until they choose one (start() sets it up)
+let builtins = {};
+let lib = new Library(new BrowserStore(), builtins);
+let folderWaiting = null;  // A folder chosen on an earlier visit: the browser wants a click to allow it again
+
+// Save / Don't save / Cancel: 'save', 'discard' or 'cancel'
+function ask(text) {
+  $('ask-text').textContent = text;
+  $('ask').hidden = false;
+  return new Promise((res) => {
+    for (const b of $('ask').querySelectorAll('button')) {
+      b.onclick = () => { $('ask').hidden = true; res(b.dataset.a); };
+    }
+  });
+}
+
+// Before something that would lose unsaved work (WORKFLOW.md, "Unsaved changes"): asks, saves what the user
+// says to. True to go on
+async function keepWork(action) {
+  const lose = session.wouldLose(action);
+  if (!lose.length) return true;
+  const a = await ask(`Save ${unsavedText(lose)} first? Unsaved changes are lost otherwise.`);
+  if (a === 'cancel') return false;
+  if (a === 'discard') return true;
+  for (const u of lose) {
+    const ok = u.kind === 'preset' ? await savePreset() : u.kind === 'trigger' ? await saveTrigger() : Boolean(await saveChain());
+    if (!ok) return false;
+  }
+  return true;
+}
+
+// "chain mine and the new preset": what unsaved() lists, in words
+const unsavedText = (list) => list.map((u) => (u.name.startsWith('the new') ? u.name : `${u.kind} ${u.name}`)).join(' and ');
+
+// ---- The folder ----
+
+function showFolder() {
+  const b = $('folder-btn');
+  b.textContent = folderWaiting ? `📁 ${folderWaiting.name}: allow…` : `📁 ${lib.where}`;
+  b.classList.toggle('ask', Boolean(folderWaiting));
+  b.title = folderWaiting ? 'The browser needs your OK to use this folder again: click'
+    : lib.store instanceof FolderStore ? `Your files are in the folder ${lib.where}: click to choose another`
+      : 'Your files are kept in this browser: click to choose a folder on your computer for them';
+  $('landing-folder').textContent = lib.store instanceof FolderStore ? `📁 ${lib.where}` : '📁 Choose your pedals folder…';
+}
+
+// Use a folder: what was kept in this browser is copied into it (never over its own files)
+async function useFolder(handle) {
+  const next = new Library(new FolderStore(handle), builtins);
+  if (lib.store instanceof BrowserStore) {
+    const copied = await lib.copyTo(next);
+    if (copied.length) log(`copied ${copied.length} files from this browser into ${handle.name}`, 'info');
+  }
+  lib = next;
+  folderWaiting = null;
+  session.folderName = handle.name;
+  session.changed();
+  await rememberFolder(handle).catch(() => {});
+  showFolder();
+  buildTriggerList();
+  buildPresets();
+  buildParams();
+}
+
+async function chooseFolder() {
+  if (folderWaiting) {
+    if ((await folderWaiting.requestPermission({ mode: 'readwrite' })) === 'granted') await useFolder(folderWaiting);
+    return;
+  }
+  if (!canPickFolder()) { log('This browser can\'t open a folder: Chrome or Edge can. Your files stay in this browser.', 'err'); return; }
+  if (!(await keepWork('folder'))) return;
+  let handle;
+  try { handle = await window.showDirectoryPicker({ id: 'pedals', mode: 'readwrite' }); } catch { return; }
+  await useFolder(handle);
+}
+$('folder-btn').addEventListener('click', chooseFolder);
+$('landing-folder').addEventListener('click', chooseFolder);
+
+// Built in, read-only: the triggers and shapes in the repository's envelope files
+async function loadBuiltins() {
+  const trigger = {}, envshape = {};
+  for (const n of envelopes) {
+    try {
+      const e = await api('envelope?name=' + encodeURIComponent(n));
+      const split = splitEnvelopeFile(e.lines);
+      trigger[n] = writeCommands({ name: n }, split.trigger);
+      for (const [k, lines] of Object.entries(split.shapes)) envshape[`${n}_env${k}`] = writeCommands({ name: `${n}, envelope ${k}` }, lines);
+    } catch { /* not this one */ }
+  }
+  return { trigger, envshape };
+}
+
 // Loading a preset, an envelope file or the pedal's state: changes that aren't the user's
 let applying = 0;
 async function applyingDo(fn) {
@@ -154,7 +248,7 @@ function showSession() {
   st.title = [session.chainDirty ? 'Changes not saved to the chain file yet' : '', STATE_ABOUT[cs] ?? ''].filter(Boolean).join('. ');
   // ② Preset
   const p = session.preset;
-  $('step-preset-name').textContent = p ? (p.name || 'new') : 'start-up';
+  $('step-preset-name').textContent = p ? (presetList.find((x) => x.name === p.name)?.display || p.name || 'new') : 'start-up';
   $('step-preset-name').title = p ? '' : 'The settings the chain starts with: no preset loaded';
   $('step-preset-state').textContent = p?.dirty ? '● unsaved' : '';
   $('step-preset-state').className = 'step-state' + (p?.dirty ? ' dirty' : '');
@@ -535,14 +629,11 @@ async function loadOffline(chain) {
 
 // The chain picker in the top bar: every tab works on this chain
 const LAST_CHAIN_KEY = 'pedal.chain';
-// "chain mine and the new preset": what unsaved() lists, in words
-const unsavedText = (list) => list.map((u) => (u.name.startsWith('the new') ? u.name : `${u.kind} ${u.name}`)).join(' and ');
-
 async function selectChain(name, { force = false } = {}) {
   if (!name || (name === state.chain && !force)) return;
   localStorage.setItem(LAST_CHAIN_KEY, name);
   // The triggers are the instrument's, not the chain's (WORKFLOW.md): the values in use, saved or not, stay
-  const keep = session.trigger ? envelopeLines() : [];
+  const keep = session.trigger ? triggerLines() : [];
   if (link.virtual) await restartVirtual(name);
   else if (!link.connected) await loadOffline(name);
   else return;  // A connected pedal runs the chain flashed on it
@@ -550,13 +641,12 @@ async function selectChain(name, { force = false } = {}) {
     for (const line of keep) if (state.byId.has(line.split(' ')[1])) await send(line);
   });
 }
-$('chain').addEventListener('change', (e) => {
-  const lose = session.wouldLose('chain');
-  if (lose.length && !confirm(`Unsaved changes to ${unsavedText(lose)} will be lost. Switch chain anyway?`)) {
-    e.target.value = state.chain;
-    return;
-  }
-  selectChain(e.target.value);
+$('chain').addEventListener('change', async (e) => {
+  const want = e.target.value;
+  e.target.value = state.chain;
+  if (!(await keepWork('chain'))) return;
+  e.target.value = want;
+  selectChain(want);
 });
 
 // ---- The pedal picture ----
@@ -796,9 +886,16 @@ function envBox() {
     else update();
     box.append(row);
   });
-  for (const [module, title] of [['detect', 'Detector'], ...ENVS.map((e, i) => [e, `Envelope ${i + 1}`])]) {
-    box.append(envSettingsBox(module, title));
-  }
+  // The triggers are the instrument's: shown here, set in the Triggers screen
+  const trig = ENVS.map((e, i) => {
+    const l = envParam(e, 'level');
+    return l ? `envelope ${i + 1} at ${display(l, l.value)}` : '';
+  }).filter(Boolean).join(', ');
+  const cal = h('button', { textContent: 'Calibrate…' });
+  cal.addEventListener('click', () => showScreen('triggers'));
+  box.append(h('p', { className: 'trigger-note' },
+    `Triggers: ${$('envfile').selectedOptions[0]?.textContent ?? 'none'}${trig ? ` (${trig})` : ''} `, cal));
+  ENVS.forEach((e, i) => box.append(envSettingsBox(e, `Envelope ${i + 1}`)));
   return box;
 }
 
@@ -806,7 +903,7 @@ function envBox() {
 // sweep a setting (a knob on the trigger level, an LFO on the release). The values themselves are the envelope
 // file's and are set in the Envelope tab; a route sweeps between its two ends and is kept in presets.
 function envSettingsBox(module, title) {
-  const params = state.params.filter((p) => p.module === module);
+  const params = state.params.filter((p) => p.module === module && !isTriggerId(p.id));
   const routed = params.filter((p) => state.routesTo(p.id).length).length;
   const box = h('details', { className: 'module env-settings' });
   const key = `${state.chain}/${module}:settings`;
@@ -817,6 +914,7 @@ function envSettingsBox(module, title) {
   });
   box.append(h('summary', { className: 'module-head' }, h('h3', { textContent: `${title} settings` }),
     h('span', { className: 'hint', textContent: routed ? `${routed} routed` : 'route LFOs and pedal controls to them' })));
+  box.append(shapeRow(module));
   box.append(h('div', { className: 'module-rows' }, ...params.map((p) => paramRow(p))));
   return box;
 }
@@ -1299,11 +1397,11 @@ function buildEnvelope() {
     envCurves.push(canvas);
     const card = h('div', { className: 'panel env-layer' },
       h('div', { className: 'panel-head' }, h('h3', { textContent: `Envelope ${i + 1}` }),
-        h('span', { className: 'hint', textContent: `${env}: attack to peak, hold sliding to hold end, release` })),
+        h('span', { className: 'hint', textContent: `${env}: its shape is the preset's (Preset screen); its trigger is set here` })),
       canvas);
     card.style.setProperty('--layer', ENV_COLORS[i].line);
     // On, then the trigger, then the shape in the order it runs
-    for (const k of ['on', 'level', 'rearm', 'mode', 'retrig', 'attack', 'acurve', 'peak', 'hold', 'holdend', 'hcurve', 'release', 'rcurve']) {
+    for (const k of ['level', 'rearm']) {
       if (envParam(env, k)) card.append(paramRow(envParam(env, k), { routable: false }));
     }
     $('env-layers').append(card);
@@ -1345,12 +1443,14 @@ $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; 
   requestAnimationFrame(envLoop);
 })();
 
-// ---- Envelope files: the detector's and envelopes' settings, kept apart from presets ----
+// ---- Triggers: how the envelopes react to the instrument (triggers/<name>.trigger) ----
 //
-// app/envelopes/<name>.cpp holds every detect.* / env1.* / env2.* ... value; a chain starts with the one its
-// CHAIN_ENVELOPE(<name>) names. Presets keep the routes from the envelopes but not these settings.
+// Each envelope's trigger level and re-arm, and the detector's settings: calibrated once per instrument, used by
+// every chain and preset (WORKFLOW.md). Built in: the trigger half of the repository's envelope files
+// (app/envelopes/<name>.cpp, which a chain starts with until Build + flash takes the triggers chosen here).
 
 const ENV_IDS = /^(detect|env\d)\./;
+const isTriggerId = (id) => /^(detect\.[a-z]+|env\d\.(level|rearm))$/.test(id);
 
 // A preset line that sets an envelope setting ("set env1.level -30", or "env1.level -30")
 function isEnvelopeSetting(line) {
@@ -1358,89 +1458,142 @@ function isEnvelopeSetting(line) {
   return (w[0] === 'set' && ENV_IDS.test(w[1] ?? '')) || (w.length === 2 && ENV_IDS.test(w[0]));
 }
 
-// The current settings as an envelope file's lines; labels where a setting has them ("set env1.mode gate")
+// The current envelope settings as lines; labels where a setting has them ("set env1.mode gate")
 function envelopeLines() {
   return state.params.filter((p) => ENV_IDS.test(p.id))
     .map((p) => `set ${p.id} ${p.labels ? display(p, p.value) : fmt(p.value)}`);
 }
+const triggerLines = () => envelopeLines().filter(isTriggerLine);
 
+// The repository's envelope files, for the chain editor's Envelope picker (what the chain starts with)
 function fillEnvelopeSelect(sel, want) {
   sel.innerHTML = '';
   for (const n of envelopes) sel.append(h('option', { value: n, textContent: n }));
   sel.value = envelopes.includes(want) ? want : (envelopes.includes('default') ? 'default' : envelopes[0] ?? '');
 }
 
-function buildEnvelopeLists() {
-  fillEnvelopeSelect($('envfile'), $('envfile').value || state.envelope);
-  fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope || 'default');
+let triggerList = [];  // [{name, display, builtin}]
+async function buildTriggerList() {
+  triggerList = await lib.list('trigger');
+  const sel = $('envfile');
+  sel.innerHTML = '';
+  for (const t of triggerList) sel.append(h('option', { value: t.name, textContent: t.display + (t.builtin ? ' (built in)' : '') }));
+  if (session.trigger && !session.trigger.name) sel.append(h('option', { value: '', textContent: 'new, not saved' }));
+  sel.value = session.trigger?.name ?? '';
   showEnvelopeInfo();
 }
 
-let envInfoChain = null;  // The chain the Envelope file picker was last set for
-function showEnvelopeInfo() {
-  if (state.chain !== envInfoChain && envelopes.includes(state.envelope) && !session.trigger) {
-    envInfoChain = state.chain;
-    $('envfile').value = state.envelope;  // A new chain: it starts with its own file
-    session.openTrigger({ name: state.envelope });
-  }
-  $('envfile-name').textContent = $('envfile').value;
-  $('envfile-info').textContent =
-    (state.chain ? `Chain '${state.chain}' starts with envelope '${state.envelope || '?'}'. ` : '') +
-    'These settings live in envelope files (software/pedal/app/envelopes/<name>.cpp), not in presets. Picking a ' +
-    "file in the header (Triggers) puts its settings in place now; a saved file reaches the pedal with the next Build + flash " +
-    'of a chain that uses it (each chain picks its file in the chain editor). What the envelopes drive is set in ' +
-    'Play, on each parameter (⇢), and kept in presets.';
+function buildEnvelopeLists() {
+  fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope || 'default');
+  buildTriggerList();
 }
 
-// The Envelope picker in the top bar: the file's settings, in place now
+function showEnvelopeInfo() {
+  // The first chain loaded: the triggers it starts with are the ones in use
+  if (!session.trigger && state.envelope && triggerList.some((t) => t.name === state.envelope)) {
+    session.openTrigger({ name: state.envelope, builtin: lib.isBuiltin('trigger', state.envelope) });
+    $('envfile').value = state.envelope;
+  }
+  const t = triggerList.find((x) => x.name === session.trigger?.name);
+  $('envfile-name').textContent = t ? t.display : session.trigger ? 'new, not saved' : '';
+  $('envfile-info').textContent = 'Calibrate these once for your instrument: every chain and preset uses them. '
+    + `Saved as triggers/<name>.trigger in ${lib.where}. What the envelopes do when they fire (their shape) and `
+    + 'what they drive are the preset\'s: the Preset screen.';
+}
+
+async function applyTrigger(name) {
+  let text;
+  try { text = await lib.read('trigger', name); } catch (e) { log('triggers: ' + e.message, 'err'); return; }
+  const lines = parseCommands(text).lines.filter(isTriggerLine);
+  // A file older than a setting doesn't name it: that setting goes back to its default
+  const named = new Set(lines.map((l) => l.split(' ')[1]));
+  const missing = state.params.filter((p) => isTriggerId(p.id) && !named.has(p.id)).map((p) => `set ${p.id} ${fmt(p.def)}`);
+  let errors = 0;
+  await applyingDo(async () => {
+    for (const line of [...missing, ...lines]) if (!(await send(line)).ok) errors++;
+  });
+  session.openTrigger({ name, builtin: lib.isBuiltin('trigger', name) });
+  $('envfile').value = name;
+  showEnvelopeInfo();
+  log(`triggers: ${name}` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
+}
+
 $('envfile').addEventListener('change', async () => {
   const name = $('envfile').value;
-  $('envfile-name').textContent = name;
-  if (!name) return;
-  let env;
-  try { env = await api('envelope?name=' + encodeURIComponent(name)); } catch (e) { log('envelope: ' + e.message, 'err'); return; }
-  let errors = 0;
-  // A file older than a setting (hcurve, ...) doesn't name it: that setting goes back to its default
-  const named = new Set(env.lines.map((l) => l.trim().split(/\s+/)[1]));
-  const missing = state.params.filter((p) => ENV_IDS.test(p.id) && !named.has(p.id)).map((p) => `set ${p.id} ${fmt(p.def)}`);
-  await applyingDo(async () => {
-    for (const line of [...missing, ...env.lines]) if (!(await send(line)).ok) errors++;
-  });
-  session.openTrigger({ name });
-  log(`loaded envelope '${name}'` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
+  if (!(await keepWork('trigger'))) { $('envfile').value = session.trigger?.name ?? ''; return; }
+  if (name) await applyTrigger(name);
 });
 
-async function saveEnvelope(name) {
-  try {
-    await api('envelope', { name, lines: envelopeLines(), overwrite: true });
-    envelopes = await api('envelopes');
-    chains = await api('chains');
-  } catch (e) {
-    log('envelope: ' + e.message, 'err');
-    return;
+// Saves the triggers in use: over their own file, or (new, built in, or asNew) under a name asked for.
+// True if saved
+async function saveTrigger(asNew = false) {
+  let name = session.trigger?.name ?? '';
+  let label = triggerList.find((t) => t.name === name)?.display ?? name;
+  if (asNew || !name || lib.isBuiltin('trigger', name)) {
+    label = prompt('A name for these triggers (your instrument), e.g. Tele bridge:', '')?.trim();
+    if (!label) return false;
+    name = fileName(label);
+    if (await lib.exists('trigger', name)) {
+      if (lib.isBuiltin('trigger', name)) { log(`${name} is built in: pick another name`, 'err'); return false; }
+      if (!confirm(`Replace your triggers '${name}'?`)) return false;
+    }
   }
-  $('envfile').value = name;
-  buildEnvelopeLists();
-  $('envfile').value = name;
+  try {
+    await lib.save('trigger', name, writeCommands({ name: label }, triggerLines()), { overwrite: true });
+  } catch (e) {
+    log('triggers: ' + e.message, 'err');
+    return false;
+  }
   session.triggerSaved(name);
-  const users = chains.filter((c) => c.envelope === name).map((c) => c.name);
-  log(`saved app/envelopes/${name}.cpp` +
-    (users.length ? `: ${users.join(', ')} start with it from their next build` : ': no chain uses it yet (pick it in the chain editor)'), 'info');
+  await buildTriggerList();
+  log(`saved triggers/${name}.trigger in ${lib.where}`, 'info');
+  return true;
 }
 
-$('envfile-save').addEventListener('click', () => {
-  const name = $('envfile').value;
-  if (!name) { $('envfile-saveas').click(); return; }
-  if (confirm(`Write the current envelope settings into '${name}'?`)) saveEnvelope(name);
-});
+$('envfile-save').addEventListener('click', () => saveTrigger(false));
+$('envfile-saveas').addEventListener('click', () => saveTrigger(true));
 
-$('envfile-saveas').addEventListener('click', () => {
-  const name = prompt('New envelope file name (lowercase letters, digits and _), e.g. strat_bridge:', '')?.trim();
-  if (!name) return;
-  if (!/^[a-z][a-z0-9_]{0,23}$/.test(name)) { log('envelope names are lowercase letters, digits and _, starting with a letter', 'err'); return; }
-  if (envelopes.includes(name) && !confirm(`Replace envelope '${name}'?`)) return;
-  saveEnvelope(name);
-});
+// ---- Envelope shapes (envshapes/<name>.envshape): copied into presets, never linked ----
+
+async function applyShapeTo(env, name) {
+  let text;
+  try { text = await lib.read('envshape', name); } catch (e) { log('shape: ' + e.message, 'err'); return; }
+  const n = +env.slice(3);
+  for (const line of applyShape(parseCommands(text).lines, n)) await send(line);
+  log(`${env}: shape ${name}`, 'info');
+}
+
+async function saveShape(env) {
+  const label = prompt(`A name for envelope ${env.slice(3)}'s shape, e.g. Slow swell:`, '')?.trim();
+  if (!label) return;
+  const name = fileName(label);
+  if (lib.isBuiltin('envshape', name)) { log(`${name} is built in: pick another name`, 'err'); return; }
+  if (await lib.exists('envshape', name) && !confirm(`Replace your shape '${name}'?`)) return;
+  try {
+    await lib.save('envshape', name, writeCommands({ name: label }, shapeOf(envelopeLines(), +env.slice(3))), { overwrite: true });
+  } catch (e) {
+    log('shape: ' + e.message, 'err');
+    return;
+  }
+  log(`saved envshapes/${name}.envshape in ${lib.where}`, 'info');
+  buildParams();
+}
+
+// The shape row on an envelope's settings: apply one from the library, or save this one there
+function shapeRow(env) {
+  const sel = h('select', { title: 'Envelope shapes in your library and built in' },
+    h('option', { value: '', textContent: 'Apply a shape…' }));
+  lib.list('envshape').then((list) => {
+    for (const e of list) sel.append(h('option', { value: e.name, textContent: e.display + (e.builtin ? ' (built in)' : '') }));
+  });
+  sel.addEventListener('change', async () => {
+    if (sel.value) await applyShapeTo(env, sel.value);
+    sel.value = '';
+  });
+  const save = h('button', { textContent: 'Save to library…', title: 'Keep this shape in envshapes/ to apply to other envelopes and presets' });
+  save.addEventListener('click', () => saveShape(env));
+  return h('div', { className: 'shape-row' }, h('span', { textContent: 'Shape' }), sel, save);
+}
 
 // ---- Pedal setup (under the pedal) and the tap tempo switch ----
 
@@ -1516,38 +1669,171 @@ document.addEventListener('keydown', (e) => {
   requestAnimationFrame(beat);
 })();
 
-// ---- Presets (kept in the browser; on the pedal itself in roadmap step 8) ----
+// ---- Presets: presets/<chain>/<name>.preset (WORKFLOW.md): everything but the triggers ----
 
-const PRESETS_KEY = 'pedal.presets';
-const loadPresets = () => JSON.parse(localStorage.getItem(PRESETS_KEY) || '[]');
-const savePresets = (list) => { localStorage.setItem(PRESETS_KEY, JSON.stringify(list)); buildPresets(); };
+let presetList = [];  // This chain's: [{name, display, builtin}]
+const selectedPreset = () => presetList.find((pr) => pr.name === $('preset-select').value) ?? null;
 
-function presetChain(text) {
-  return text.split('\n').find((l) => l.startsWith('chain '))?.slice(6).trim() ?? '';
-}
-
-// The dropdown: this chain's presets (and any that name no chain). The last one loaded or saved stays picked.
-const PRESET_PICK_KEY = 'pedal.presetPick';  // chain -> preset name
-const presetPicks = JSON.parse(localStorage.getItem(PRESET_PICK_KEY) || '{}');
-function pickPreset(name) {
-  presetPicks[state.chain] = name;
-  localStorage.setItem(PRESET_PICK_KEY, JSON.stringify(presetPicks));
-}
-const chainPresets = () => loadPresets().filter((pr) => [state.chain, ''].includes(presetChain(pr.text)));
-const selectedPreset = () => loadPresets().find((pr) => pr.name === $('preset-select').value) ?? null;
-
-function buildPresets() {
+async function buildPresets() {
+  const chain = state.chain;
+  presetList = chain ? await lib.list('preset', chain) : [];
   const sel = $('preset-select');
-  const list = chainPresets();
   sel.innerHTML = '';
-  if (!list.length) sel.append(h('option', { value: '', textContent: `No presets for ${state.chain || 'this chain'} yet` }));
+  if (!presetList.length) sel.append(h('option', { value: '', textContent: `No presets for ${chain || 'this chain'} yet` }));
   const def = chainDefault();
-  for (const pr of list) sel.append(h('option', { value: pr.name, textContent: pr.name + (pr.name === def ? '  ★ default' : ''), title: pr.text }));
-  const want = presetPicks[state.chain];
-  if (list.some((pr) => pr.name === want)) sel.value = want;
-  const others = loadPresets().length - list.length;
-  $('preset-count').textContent = `${list.length} for ${state.chain || '?'}` + (others ? ` · ${others} for other chains` : '');
-  for (const id of ['preset-load', 'preset-save', 'preset-edit', 'preset-download', 'preset-delete', 'preset-default']) $(id).disabled = !list.length;
+  for (const pr of presetList) {
+    sel.append(h('option', { value: pr.name, textContent: pr.display + (pr.builtin ? ' (built in)' : '') + (pr.name === def ? '  ★ default' : '') }));
+  }
+  if (presetList.some((pr) => pr.name === session.preset?.name)) sel.value = session.preset.name;
+  $('preset-count').textContent = `${presetList.length} for ${chain || '?'} · in ${lib.where}`;
+  for (const id of ['preset-load', 'preset-edit', 'preset-download', 'preset-delete', 'preset-default']) $(id).disabled = !presetList.length;
+}
+
+async function readPreset(name, chain = state.chain) {
+  const text = await lib.read('preset', name, chain);
+  return { name, text, ...parseCommands(text) };
+}
+
+async function loadPreset(entry) {
+  if (!(await keepWork('preset'))) return;
+  let pr;
+  try { pr = await readPreset(entry.name); } catch (e) { log('preset: ' + e.message, 'err'); return; }
+  // Triggers are the instrument's, not the preset's: a preset older than that split has them, and they're skipped
+  const lines = pr.lines.filter((l) => !isTriggerLine(l) && !/^chain /.test(l));
+  if (lines.length < pr.lines.length - pr.lines.filter((l) => /^chain /.test(l)).length) {
+    log(`preset '${pr.name}': skipped its trigger settings (the Triggers screen has those)`, 'info');
+  }
+  // A whole-state preset (it starts its routes over) that doesn't name a parameter is older than it (a new
+  // setting such as clip.bias): that parameter goes back to its default, as the preset was made without it
+  if (lines.includes('unroute all')) {
+    const named = new Set(lines.map((l) => l.split(/\s+/)).filter((w) => w[0] === 'set').map((w) => w[1]));
+    const missing = state.params.filter((p) => !named.has(p.id) && !isTriggerId(p.id) && Math.abs(p.value - p.def) > 1e-9);
+    lines.unshift(...missing.map((p) => `set ${p.id} ${fmt(p.def)}`));
+  }
+  let errors = 0;
+  await applyingDo(async () => {
+    for (const line of lines) {
+      const r = await send(line);
+      if (!r.ok) { errors++; log(`preset '${pr.name}': ${line}: ${r.error}`, 'err'); }
+    }
+    if (link.connected) await sync();
+    else state.changed('all');
+  });
+  await buildPresets();
+  session.openPreset({ name: pr.name, builtin: entry.builtin, madeFor: pr.meta.chain || state.chain });
+  log(`loaded preset '${pr.meta.name || pr.name}'` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
+}
+
+// The current settings as a preset's lines
+async function presetNow() {
+  let lines = state.dump();
+  if (link.connected) {
+    const r = await link.command('dump', { quiet: true });
+    if (r.ok) lines = r.lines;
+  }
+  return presetLines(lines);
+}
+
+// Saves the settings: over the preset open, or (new, built in, or asNew) under a name asked for. True if saved
+async function savePreset(asNew = false) {
+  const chain = state.chain;
+  let name = session.preset?.name ?? '';
+  let label = presetList.find((p) => p.name === name)?.display ?? name;
+  if (asNew || !name || lib.isBuiltin('preset', name, chain) || session.preset?.madeFor !== chain) {
+    label = prompt(`A name for this ${chain} preset:`, '')?.trim();
+    if (!label) return false;
+    name = fileName(label);
+    if (await lib.exists('preset', name, chain)) {
+      if (lib.isBuiltin('preset', name, chain)) { log(`${name} is built in: pick another name`, 'err'); return false; }
+      if (!confirm(`Replace preset '${name}'?`)) return false;
+    }
+  }
+  try {
+    await lib.save('preset', name, writeCommands({ name: label, chain }, await presetNow()), { chain, overwrite: true });
+  } catch (e) {
+    log('preset: ' + e.message, 'err');
+    return false;
+  }
+  await buildPresets();
+  session.presetSaved(name, chain);
+  log(`saved presets/${chain}/${name}.preset in ${lib.where}`, 'info');
+  return true;
+}
+
+$('preset-load').addEventListener('click', () => { const pr = selectedPreset(); if (pr) loadPreset(pr); });
+$('preset-save').addEventListener('click', () => savePreset(false));
+$('preset-saveas').addEventListener('click', () => savePreset(true));
+$('preset-edit').addEventListener('click', async () => {
+  const entry = selectedPreset();
+  if (!entry) return;
+  const pr = await readPreset(entry.name);
+  if (entry.builtin) { showModal(pr.text); return; }
+  const text = prompt(`Commands of '${pr.meta.name || pr.name}' (one per line in the file; edit here as ' | '-separated):`,
+    pr.lines.join(' | '));
+  if (text === null) return;
+  const lines = text.split('|').map((l) => l.trim()).filter(Boolean);
+  await lib.save('preset', pr.name, writeCommands(pr.meta, lines), { chain: state.chain, overwrite: true });
+  log(`saved presets/${state.chain}/${pr.name}.preset`, 'info');
+});
+$('preset-download').addEventListener('click', async () => {
+  const entry = selectedPreset();
+  if (entry) download(entry.name + '.preset', (await readPreset(entry.name)).text.trimEnd());
+});
+$('preset-delete').addEventListener('click', async () => {
+  const entry = selectedPreset();
+  if (!entry || entry.builtin) { if (entry) log(`${entry.name} is built in`, 'err'); return; }
+  if (!confirm(`Delete preset '${entry.display}'?`)) return;
+  await lib.remove('preset', entry.name, state.chain);
+  if (session.preset?.name === entry.name) session.closePreset();
+  buildPresets();
+});
+$('preset-default').addEventListener('click', async () => {
+  const entry = selectedPreset();
+  if (entry) makeDefault(await readPreset(entry.name));
+});
+
+$('preset-import').addEventListener('click', () => $('preset-file').click());
+$('preset-file').addEventListener('change', async (e) => {
+  let n = 0;
+  for (const f of e.target.files) {
+    const { meta, lines } = parseCommands(await f.text());
+    const chain = meta.chain || presetChainOf(lines) || state.chain;
+    const label = meta.name || f.name.replace(/\.(preset|txt)$/, '');
+    try {
+      await lib.save('preset', fileName(label), writeCommands({ name: label, chain }, presetLines(lines)), { chain, overwrite: true });
+      n++;
+    } catch (err) {
+      log(`${f.name}: ${err.message}`, 'err');
+    }
+  }
+  buildPresets();
+  log(`imported ${n} presets into ${lib.where}`, 'info');
+  e.target.value = '';
+});
+
+const presetChainOf = (lines) => lines.find((l) => l.startsWith('chain '))?.slice(6).trim() ?? '';
+
+// Presets kept in this browser before files (localStorage 'pedal.presets'): into the library, once
+async function movePresetsFromStorage() {
+  const OLD = 'pedal.presets';
+  let old;
+  try { old = JSON.parse(localStorage.getItem(OLD) || '[]'); } catch { return; }
+  if (!old.length) return;
+  let n = 0;
+  for (const pr of old) {
+    const { lines } = parseCommands(pr.text);
+    const chain = presetChainOf(lines);
+    if (!chain) continue;
+    try {
+      let name = fileName(pr.name);
+      if (await lib.exists('preset', name, chain)) name = fileName(pr.name + ' old');
+      await lib.save('preset', name, writeCommands({ name: pr.name, chain }, presetLines(lines)), { chain, overwrite: true });
+      n++;
+    } catch { /* kept in pedal.presets.old */ }
+  }
+  localStorage.setItem(OLD + '.old', localStorage.getItem(OLD));
+  localStorage.removeItem(OLD);
+  if (n) log(`moved ${n} presets from this browser's old list into ${lib.where}`, 'info');
 }
 
 // ---- The default preset: the one a chain starts with, written into its setup commands ----
@@ -1624,101 +1910,6 @@ async function flashChain(chain) {
   }
 }
 
-$('preset-default').addEventListener('click', () => { const pr = selectedPreset(); if (pr) makeDefault(pr); });
-
-$('preset-select').addEventListener('change', (e) => pickPreset(e.target.value));
-$('preset-load').addEventListener('click', () => { const pr = selectedPreset(); if (pr) loadPreset(pr); });
-$('preset-edit').addEventListener('click', () => {
-  const i = loadPresets().findIndex((pr) => pr.name === $('preset-select').value);
-  if (i >= 0) editPreset(i);
-});
-$('preset-download').addEventListener('click', () => { const pr = selectedPreset(); if (pr) download(pr.name + '.txt', pr.text); });
-$('preset-delete').addEventListener('click', () => {
-  const pr = selectedPreset();
-  if (pr && confirm(`Delete preset '${pr.name}'?`)) savePresets(loadPresets().filter((x) => x.name !== pr.name));
-});
-
-async function loadPreset(pr) {
-  const all = pr.text.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
-  // Envelope settings come from envelope files: an older preset's are skipped, its routes from them kept
-  const lines = all.filter((l) => !isEnvelopeSetting(l));
-  if (lines.length < all.length) log(`preset '${pr.name}': skipped ${all.length - lines.length} envelope settings (they're in envelope files now)`, 'info');
-  // A whole-state preset (it starts its routes over) that doesn't name a parameter is older than it (a new
-  // setting such as clip.bias): that parameter goes back to its default, as the preset was made without it
-  if (lines.includes('unroute all')) {
-    const named = new Set(lines.map((l) => l.split(/\s+/)).filter((w) => w[0] === 'set').map((w) => w[1]));
-    const missing = state.params.filter((p) => !named.has(p.id) && !isEnvSetting(p) && Math.abs(p.value - p.def) > 1e-9);
-    lines.unshift(...missing.map((p) => `set ${p.id} ${fmt(p.def)}`));
-  }
-  let errors = 0;
-  await applyingDo(async () => {
-    for (const line of lines) {
-      const r = await send(line);
-      if (!r.ok) { errors++; log(`preset '${pr.name}': ${line}: ${r.error}`, 'err'); }
-    }
-    if (link.connected) await sync();
-    else state.changed('all');
-  });
-  pickPreset(pr.name);
-  session.openPreset({ name: pr.name, madeFor: presetChain(pr.text) });
-  log(`loaded preset '${pr.name}'` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
-}
-
-function editPreset(i) {
-  const list = loadPresets();
-  const text = prompt(`Commands of '${list[i].name}' (one per line in the file; edit here as ' | '-separated):`,
-    list[i].text.split('\n').join(' | '));
-  if (text === null) return;
-  list[i].text = text.split('|').map((l) => l.trim()).filter(Boolean).join('\n');
-  savePresets(list);
-}
-
-// The current settings as a preset's text
-async function presetText() {
-  let lines = state.dump();
-  if (link.connected) {
-    const r = await link.command('dump', { quiet: true });
-    if (r.ok) lines = r.lines;
-  }
-  return lines.filter((l) => !isEnvelopeSetting(l)).join('\n');  // Those are in envelope files; the routes from them stay
-}
-
-async function savePreset(name) {
-  const list = loadPresets().filter((p) => p.name !== name);
-  list.push({ name, text: await presetText(), saved: new Date().toISOString() });
-  pickPreset(name);
-  savePresets(list);
-  session.presetSaved(name, state.chain);
-  log(`saved preset '${name}'`, 'info');
-}
-
-$('preset-save').addEventListener('click', () => {
-  const pr = selectedPreset();
-  if (!pr) { $('preset-saveas').click(); return; }
-  if (confirm(`Save the current settings over '${pr.name}'?`)) savePreset(pr.name);
-});
-
-$('preset-saveas').addEventListener('click', () => {
-  const name = prompt('Preset name:', `${state.chain} ${new Date().toLocaleDateString()}`)?.trim();
-  if (!name) return;
-  if (loadPresets().some((p) => p.name === name) && !confirm(`Replace preset '${name}'?`)) return;
-  savePreset(name);
-});
-
-$('preset-import').addEventListener('click', () => $('preset-file').click());
-$('preset-file').addEventListener('change', async (e) => {
-  const list = loadPresets();
-  let mine = 0;
-  for (const f of e.target.files) {
-    const pr = { name: f.name.replace(/\.txt$/, ''), text: await f.text(), saved: new Date().toISOString() };
-    list.splice(0, list.length, ...list.filter((x) => x.name !== pr.name), pr);
-    if ([state.chain, ''].includes(presetChain(pr.text))) { mine++; pickPreset(pr.name); }
-  }
-  savePresets(list);
-  log(`imported ${e.target.files.length} presets` + (mine < e.target.files.length ? ` (${e.target.files.length - mine} for other chains)` : ''), 'info');
-  e.target.value = '';
-});
-
 function download(name, text) {
   const a = h('a', { href: URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' })), download: name });
   a.click();
@@ -1738,7 +1929,7 @@ state.addEventListener('change', (e) => {
     if (def) session.openPreset({ name: def, madeFor: state.chain });
     else session.closePreset();
   } else if (what !== 'all' && !applying) {
-    if (what.startsWith('param:') && ENV_IDS.test(what.slice(6))) session.editTrigger();
+    if (what.startsWith('param:') && isTriggerId(what.slice(6))) session.editTrigger();
     else session.editPreset();
   }
   if (what === 'all' || what === 'routes' || what.startsWith('range:')) {
@@ -2091,8 +2282,8 @@ async function openInEditor(name) {
   openGraph({ ...t, setup: parseSetup(c.source), envelope: parseEnvelope(c.source) }, name + '2', false, name);
 }
 
-$('chain-new').addEventListener('click', () => {
-  if (editing.dirty && !confirm('Discard unsaved changes?')) return;
+$('chain-new').addEventListener('click', async () => {
+  if (!(await keepWork('chain'))) return;
   openGraph({
     nodes: [{ id: 'in', type: 'input', x: 60, y: 200 }, { id: 'out', type: 'output', x: 600, y: 200 }],
     wires: [{ from: 'in', to: 'out', port: 0 }], setup: [],
@@ -3200,6 +3391,16 @@ async function start() {
   } catch (e) {
     log(hosted ? 'The server is not answering: try again in a moment' : 'The helper is not running: start software/tools/web/serve.py', 'err');
   }
+  builtins = await loadBuiltins();
+  lib = new Library(lib.store, builtins);
+  const handle = canPickFolder() ? await rememberedFolder() : null;
+  if (handle) {
+    const perm = await handle.queryPermission({ mode: 'readwrite' }).catch(() => 'denied');
+    if (perm === 'granted') lib = new Library(new FolderStore(handle), builtins);
+    else folderWaiting = handle;
+  }
+  showFolder();
+  await movePresetsFromStorage();
   buildPalette();
   buildChainList();
   buildEnvelopeLists();

@@ -78,6 +78,20 @@ body.m-live .not-live { display: none !important; }
 .card .why { color: var(--warn); font-size: 12px; }
 .card.on { border-color: var(--accent); background: #1b3a37; }
 .landing-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.landing-folder { display: flex; align-items: center; gap: 12px; white-space: normal; }
+.landing-folder button { flex: none; }
+#folder-btn { color: var(--text); }
+#folder-btn.ask { border-color: var(--warn); color: var(--warn); }
+/* Save / Don't save / Cancel */
+#ask { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 30; }
+#ask[hidden] { display: none; }
+.ask-box { width: min(480px, 92vw); }
+.ask-buttons { display: flex; justify-content: flex-end; gap: 8px; }
+.ask-box .ask-buttons button { align-self: auto; }
+/* An envelope's shape: apply one from the library, or save it there */
+.shape-row { display: flex; align-items: center; gap: 6px; margin: 4px 0 6px; font-size: 12px; color: var(--dim); }
+.trigger-note { font-size: 12px; color: var(--dim); margin: 6px 0 2px; }
+.trigger-note button { font-size: 12px; padding: 1px 8px; }
 #connect.online { background: #1d5f58; border-color: var(--accent); color: #fff; }
 
 main { flex: 1; min-height: 0; }
