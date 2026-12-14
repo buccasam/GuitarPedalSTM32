@@ -269,6 +269,55 @@ def write_chain(ws, name, source, overwrite):
         f.write(source)
 
 
+# ---- The page's own chains: kept in the user's folder, sent to be built ----
+#
+# The page keeps the user's chains as files on their computer (WORKFLOW.md) and sends one here to build, render
+# or play it: cache_chain makes its C++ and keeps it where builds find it. Hosted, that's the browser's
+# workspace; run locally, a folder under cache/ (not the repository's chains). Names of the repository's chains
+# are refused, so a user's chain never stands in for a stock one.
+
+_user_ws = None
+
+
+def user_ws():
+    """Run locally: where the page's own chains are built"""
+    global _user_ws
+    if _user_ws is None:
+        _user_ws = Workspace(os.path.join(CACHE, 'user'))
+    return _user_ws
+
+
+def chain_ws(ws, chain):
+    """The workspace that has a chain: run locally, the page's own chains are in user_ws()"""
+    if ws.own or not isinstance(chain, str) or not NAME_RE.match(chain):
+        return ws
+    u = user_ws()
+    return u if os.path.exists(os.path.join(u.chains, chain + '.cpp')) else ws
+
+
+def cache_chain(ws, name, graph, source=''):
+    check_name(name)
+    if os.path.exists(os.path.join(CHAINS, name + '.cpp')):
+        raise ValueError("'%s' is a built-in chain's name: save yours under another" % name)
+    target = ws if ws.own else user_ws()
+    if HOSTED or shutil.which('node'):
+        text = generate_chain(name, graph)
+    elif isinstance(source, str) and source.startswith(GRAPH_MARK):  # Run locally without Node: the page's C++
+        text = source
+    else:
+        raise ValueError('the helper needs Node.js to build your chains')
+    path = target.chain_target(name)
+    with target.lock:
+        old = None
+        if os.path.exists(path):
+            with open(path, encoding='utf-8') as f:
+                old = f.read()
+        if old != text:  # Unchanged: left alone, so make doesn't rebuild it
+            with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                f.write(text)
+    return {'ok': True, 'changed': old != text}
+
+
 # ---- Chain files from a graph, on the server (hosted) ----
 #
 # Saving from the chain editor sends a whole chain file, C++ made by the page. Run locally that's your own code
@@ -922,10 +971,13 @@ def live_stop(ws):
 
 def vpedal_build(chain):
     """Builds the virtual pedal for a chain (quick once built); returns the binary's path. Local only: it builds
-    from the repository's chains."""
+    from the repository's chains, or the page's own (cache_chain)."""
     check_name(chain)
+    extra = []
+    if chain_ws(LOCAL, chain) is not LOCAL:
+        extra = ['CHAIN_DIR=' + os.path.abspath(user_ws().chains)]
     with make_lock:
-        r = run(['make', '-s', '-C', VPEDAL_DIR, 'CHAIN=' + chain], timeout=900)
+        r = run(['make', '-s', '-C', VPEDAL_DIR, 'CHAIN=' + chain] + extra, timeout=900)
     if not r['ok']:
         raise ValueError('virtual pedal build failed:\n' + (r['out'] + r['err'])[-2000:])
     return os.path.join(VPEDAL_DIR, 'build', 'vpedal-' + chain + ('.exe' if os.name == 'nt' else ''))
@@ -1125,6 +1177,7 @@ class Handler(SimpleHTTPRequestHandler):
         body = {}
         route = (method, url.path)
         ws = self.workspace()
+        own = ws
         if route == ('POST', '/api/sample-import'):  # The file itself, not JSON
             n = int(self.headers.get('Content-Length', 0))
             if n > MAX_UPLOAD:
@@ -1138,6 +1191,9 @@ class Handler(SimpleHTTPRequestHandler):
             if n > 16 * 2**20:
                 return self.send_json({'error': 'request too big'}, HTTPStatus.BAD_REQUEST)
             body = json.loads(self.rfile.read(n) or b'{}')
+        if not isinstance(body, dict):
+            return self.send_json({'error': 'a JSON object'}, HTTPStatus.BAD_REQUEST)
+        ws = chain_ws(ws, body.get('chain') or q.get('chain'))  # Run locally: the page's own chains are elsewhere
         try:
             if route == ('GET', '/api/config'):  # What the page should offer
                 return self.send_json({'hosted': HOSTED})
@@ -1159,6 +1215,8 @@ class Handler(SimpleHTTPRequestHandler):
             if route == ('POST', '/api/chain'):
                 write_chain(ws, body.get('name', ''), body.get('source', ''), body.get('overwrite', False))
                 return self.send_json({'ok': True})
+            if route == ('POST', '/api/chain-cache'):
+                return self.send_json(cache_chain(own, body.get('name', ''), body.get('graph'), body.get('source', '')))
             if route == ('POST', '/api/chain-setup'):
                 set_chain_setup(ws, body.get('name', ''), body.get('lines', []), body.get('preset', ''))
                 return self.send_json({'ok': True})

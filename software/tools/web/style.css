@@ -83,6 +83,12 @@ body.m-live .not-live { display: none !important; }
 #folder-btn { color: var(--text); }
 #folder-btn.ask { border-color: var(--warn); color: var(--warn); }
 /* Save / Don't save / Cancel */
+#startup { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 30; }
+#startup[hidden] { display: none; }
+.startup-pick { display: flex; align-items: center; justify-content: space-between; gap: 8px; color: var(--dim); }
+.startup-pick select { min-width: 60%; }
+/* The chain editor: a built-in chain's setup commands, or a user chain's start-up choice */
+#tab-chain.user .builtin-only, #tab-chain:not(.user) .user-only { display: none; }
 #ask { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: flex; align-items: center; justify-content: center; z-index: 30; }
 #ask[hidden] { display: none; }
 .ask-box { width: min(480px, 92vw); }

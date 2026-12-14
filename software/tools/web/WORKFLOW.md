@@ -204,3 +204,23 @@ the page offers Save and Build + flash.
   firmware change, not worth it yet.
 - **Trigger levels stay absolute.** A second envelope at a higher level already gives "fires on hard picking".
 - **No `lfoshapes/` library** for now; LFO settings are in the preset. Easy to add later, like `envshapes/`.
+
+## Status (branch web-workflow)
+
+Built: the landing page and two-row header with step states; the screens; the folder (or this browser's
+storage until one is chosen) with chains, presets, triggers and envelope shapes as files, built-in ones read-only;
+the trigger/shape split between the Triggers and Preset screens; Save / Don't save / Cancel before losing work;
+the start-up preset and triggers chosen at Build + flash and kept in the `.chain` file; the server building the
+user's chains from what the page sends (`/api/chain-cache`: hosted into the browser's workspace, locally into
+`cache/user/`, never the repository).
+
+Not yet:
+
+- Built-in chains can't change what they start with: save one under a new name to choose its start-up preset and
+  triggers.
+- The pitch detection test panel still calls its settings "presets" (they're tracking modes) and keeps them on the
+  server.
+- Leaving the page in Live pedal mode warns (the browser's own prompt) rather than offering Save and Build + flash.
+- The pedal doesn't report its hardware, so the header can't check it.
+- Routing a pedal control to a trigger level: trigger settings aren't on the Preset screen any more, so such a
+  route is kept in presets that have one but can't be made from the page.

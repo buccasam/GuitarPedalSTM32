@@ -15,7 +15,7 @@ import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 import { Session, MODES, HARDWARE } from './session.js';
 import { chainKey, parseCommands, writeCommands, isTriggerLine, presetLines, shapeOf, applyShape, splitEnvelopeFile,
-  fileName } from './files.js';
+  fileName, parseChain, writeChain, startupLines } from './files.js';
 import { Library, BrowserStore, FolderStore, rememberFolder, rememberedFolder, canPickFolder } from './folder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -81,6 +81,9 @@ function downloadFirmware(chain) {
 // ---- Helper API ----
 
 async function api(path, body) {
+  // A request naming one of the user's chains: the server gets the chain first (it keeps none of their files)
+  const chain = body?.chain ?? new URLSearchParams(path.split('?')[1] ?? '').get('chain');
+  if (chain && path !== 'chain-cache') await toServer(chain);
   const r = await fetch('/api/' + path, body === undefined ? {} : {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
   });
@@ -158,6 +161,8 @@ async function useFolder(handle) {
   session.changed();
   await rememberFolder(handle).catch(() => {});
   showFolder();
+  sentChains.clear();
+  await refreshUserChains();
   buildTriggerList();
   buildPresets();
   buildParams();
@@ -1686,7 +1691,7 @@ async function buildPresets() {
   }
   if (presetList.some((pr) => pr.name === session.preset?.name)) sel.value = session.preset.name;
   $('preset-count').textContent = `${presetList.length} for ${chain || '?'} · in ${lib.where}`;
-  for (const id of ['preset-load', 'preset-edit', 'preset-download', 'preset-delete', 'preset-default']) $(id).disabled = !presetList.length;
+  for (const id of ['preset-load', 'preset-edit', 'preset-download', 'preset-delete']) $(id).disabled = !presetList.length;
 }
 
 async function readPreset(name, chain = state.chain) {
@@ -1787,11 +1792,6 @@ $('preset-delete').addEventListener('click', async () => {
   if (session.preset?.name === entry.name) session.closePreset();
   buildPresets();
 });
-$('preset-default').addEventListener('click', async () => {
-  const entry = selectedPreset();
-  if (entry) makeDefault(await readPreset(entry.name));
-});
-
 $('preset-import').addEventListener('click', () => $('preset-file').click());
 $('preset-file').addEventListener('change', async (e) => {
   let n = 0;
@@ -1836,79 +1836,10 @@ async function movePresetsFromStorage() {
   if (n) log(`moved ${n} presets from this browser's old list into ${lib.where}`, 'info');
 }
 
-// ---- The default preset: the one a chain starts with, written into its setup commands ----
+// ---- A built-in chain's default preset (named in its setup commands) ----
 
 const chainDefault = () => chains.find((c) => c.name === state.chain)?.preset ?? null;
 
-// A preset as setup commands: without the chain line and envelope settings (the chain's envelope file has those),
-// and without values that are the parameter's default anyway (the chain starts there)
-function setupLines(pr) {
-  return pr.text.split('\n').map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#') && !l.startsWith('chain ') && !isEnvelopeSetting(l))
-    .filter((l) => {
-      const w = l.split(/\s+/);
-      if (w[0] !== 'set' || w.length !== 3) return true;
-      const p = state.byId.get(w[1]);
-      const v = p ? state.parseValue(p, w[2]) : null;
-      return v === null || Math.abs(v - p.def) > 1e-6 * Math.max(1, Math.abs(p.def));
-    });
-}
-
-async function makeDefault(pr) {
-  const chain = state.chain;
-  const lines = setupLines(pr);
-  if (!confirm(`Make '${pr.name}' the preset ${chain} starts with?\n\nIts ${lines.length} commands replace the chain's `
-    + `setup commands (app/chains/${chain}.cpp). The pedal starts with it from its next Build + flash.`)) return;
-  try {
-    await api('chain-setup', { name: chain, lines, preset: pr.name });
-    chains = await api('chains');
-  } catch (e) {
-    log('default preset: ' + e.message, 'err');
-    return;
-  }
-  buildPresets();
-  if (editorChain === chain && !editing.dirty) openInEditor(chain);  // Its setup commands changed
-  log(`'${pr.name}' is now ${chain}'s default preset`, 'info');
-  if (link.connected && !link.virtual) {
-    if (confirm(`Build and ${hosted ? 'download' : 'flash'} ${chain} now, so the pedal starts with '${pr.name}'?`)) await flashChain(chain);
-  } else {
-    log(`the pedal starts with it after Build + flash of ${chain}`, 'info');
-  }
-}
-
-async function flashChain(chain) {
-  if (hosted) {
-    log(`building ${chain}…`, 'info');
-    try {
-      const r = await api('build', { chain });
-      if (!r.ok) { log(`build failed: ${(r.err || r.log || '').split('\n').slice(-3).join(' ')}`, 'err'); return; }
-      if (link.connected && !link.virtual) {
-        await serialFlash(chain, (text) => log(`flashing ${chain}: ${text}`, 'info'));
-        log(`flashed ${chain}`, 'info');
-        if (session.chain?.name === chain) session.chainFlashed();
-        return;
-      }
-      downloadFirmware(chain);
-      log(`built ${chain}: downloading pedal-${chain}.hex, ${FLASH_HINT}`, 'info');
-    } catch (e) {
-      log('build: ' + e.message, 'err');
-    }
-    return;
-  }
-  log(`building and flashing ${chain}…`, 'info');
-  try {
-    const r = await api('flash', { chain });
-    if (!r.ok) { log(`flash failed: ${(r.err || r.log || '').split('\n').slice(-3).join(' ')}`, 'err'); return; }
-    log(`flashed ${chain} in ${r.seconds} s: reading the pedal again`, 'info');
-    if (session.chain?.name === chain) session.chainFlashed();
-    if (link.connected) {
-      await new Promise((res) => setTimeout(res, 2500));
-      await sync();
-    }
-  } catch (e) {
-    log('flash: ' + e.message, 'err');
-  }
-}
 
 function download(name, text) {
   const a = h('a', { href: URL.createObjectURL(new Blob([text + '\n'], { type: 'text/plain' })), download: name });
@@ -1980,11 +1911,51 @@ function buildPalette() {
   pal.append(h('p', { className: 'hint', textContent: 'Drag from an output (right) to an input (left). An output can feed several inputs. Delete removes the selection.' }));
 }
 
-// The chain picker in the top bar
+// ---- Chains: the built-in ones (the server's) and the user's (chains/<name>.chain) ----
+
+let userChains = [];  // [{name, display}]
+const isUserChain = (name) => userChains.some((c) => c.name === name);
+
+async function refreshUserChains() {
+  userChains = (await lib.list('chain')).filter((e) => !e.builtin && !chains.some((c) => c.name === e.name));
+  buildChainList();
+}
+
+// What a user chain starts with: its start-up preset's lines (presets/<chain>/), then its triggers'
+async function startupOf(name, startup) {
+  const read = async (kind, n, chain) => {
+    if (!n) return [];
+    try { return parseCommands(await lib.read(kind, n, chain)).lines; } catch {
+      log(`${name} starts with ${kind} ${n}, which isn't there any more: left out`, 'err');
+      return [];
+    }
+  };
+  return startupLines(await read('preset', startup.preset, name), await read('trigger', startup.trigger));
+}
+
+// One of the user's chains, sent to the server to build (again only when it changed)
+const sentChains = new Map();
+async function toServer(name) {
+  if (!isUserChain(name)) return;
+  const c = parseChain(await lib.read('chain', name), name);
+  const graph = { ...c.graph, setup: await startupOf(name, c.startup), envelope: 'default' };
+  const key = JSON.stringify(graph);
+  if (sentChains.get(name) === key) return;
+  await api('chain-cache', { name, graph, source: generate(name, graph, modules) });
+  sentChains.set(name, key);
+}
+
+// The chain picker (step 1): the user's, then the built-in ones
 function buildChainList() {
   const sel = $('chain');
   sel.innerHTML = '';
-  for (const c of chains) sel.append(h('option', { value: c.name, textContent: c.name }));
+  const group = (label, list) => {
+    const g = h('optgroup', { label });
+    for (const c of list) g.append(h('option', { value: c.name, textContent: c.display ?? c.name }));
+    return g;
+  };
+  if (userChains.length) sel.append(group('Yours', userChains));
+  sel.append(group('Built in', chains));
   showChain();
 }
 
@@ -2264,7 +2235,8 @@ function openGraph(graph, name, generated, chain = name) {
   fillChainPitch();
   $('chain-name').value = name;
   editing = { name, generated, dirty: false };
-  session.openChain({ name: chain, builtin: !generated, key: chainKey(editor.graph) });
+  session.openChain({ name: chain, builtin: !isUserChain(chain), key: chainKey(editor.graph) });
+  $('tab-chain').classList.toggle('user', isUserChain(chain));
   $('chain-log').textContent = '';
   chainMsg(generated ? `opened ${name}` : 'copy of a hand-written chain: save it under a new name');
   buildChainList();
@@ -2274,6 +2246,14 @@ function openGraph(graph, name, generated, chain = name) {
 let editorChain = '';
 async function openInEditor(name) {
   editorChain = name;
+  if (isUserChain(name)) {
+    let file;
+    try { file = parseChain(await lib.read('chain', name), name); } catch (e) { chainMsg(e.message, true); return; }
+    openGraph({ ...file.graph, setup: [] }, name, true);
+    session.chain.startup = file.startup;
+    showStartup();
+    return;
+  }
   let c;
   try { c = await api('chain?name=' + encodeURIComponent(name)); } catch (e) { chainMsg(e.message, true); return; }
   if (c.graph) { openGraph(c.graph, name, true); return; }
@@ -2303,34 +2283,73 @@ $('chain-code').addEventListener('click', () => {
   if (s) showModal(s.source);
 });
 
+// Saves the chain on screen as chains/<name>.chain in the user's files. The name of the chain or null
 async function saveChain() {
   const s = currentSource();
   if (!s) return null;
-  const existing = chains.find((c) => c.name === s.name);
-  if (existing && !existing.generated) { chainMsg(`'${s.name}' is a hand-written chain: pick another name`, true); return null; }
-  if (existing && !(editing.generated && editing.name === s.name) && !confirm(`Replace chain '${s.name}'?`)) return null;
+  if (chains.some((c) => c.name === s.name)) { chainMsg(`'${s.name}' is a built-in chain: pick another name`, true); return null; }
+  if (isUserChain(s.name) && !(editing.generated && editing.name === s.name) && !confirm(`Replace your chain '${s.name}'?`)) return null;
+  const startup = session.chain?.name === s.name ? session.chain.startup : { preset: '', trigger: '' };
+  const g = editor.graph;
   try {
-    await api('chain', { name: s.name, source: s.source, overwrite: true });
+    await lib.save('chain', s.name, writeChain({ name: s.name,
+      graph: { nodes: g.nodes, wires: g.wires, lfos: g.lfos, envelopes: g.envelopes, pitch: g.pitch }, startup }), { overwrite: true });
   } catch (e) {
     chainMsg(e.message, true);
     return null;
   }
   editing = { name: s.name, generated: true, dirty: false };
-  session.chainSaved(s.name);
-  chains = await api('chains');
+  await refreshUserChains();
+  session.chainSaved(s.name, { startup });
+  $('tab-chain').classList.add('user');
   editorChain = s.name;
-  buildChainList();
-  chainMsg(`saved app/chains/${s.name}.cpp`);
-  // Every tab now works on the saved chain (a connected pedal gets it with Build + flash)
+  chainMsg(`saved chains/${s.name}.chain in ${lib.where}`);
+  showStartup();
+  // Every screen now works on the saved chain (a connected pedal gets it with Build + flash)
   if (!link.connected || link.virtual) selectChain(s.name, { force: true });
   return s.name;
+}
+
+// What the chain on screen starts with, in the chain editor
+function showStartup() {
+  const st = session.chain?.startup;
+  $('chain-startup').textContent = st?.preset || st?.trigger
+    ? `The pedal starts with preset ${st.preset || 'none'} and triggers ${st.trigger || 'its default'} (chosen at Build + flash).`
+    : 'What the pedal starts with (a preset and triggers) is chosen at Build + flash.';
+}
+
+// Build + flash of a user chain: what the pedal should start with, written into the chain file. False: cancelled
+async function chooseStartup(name) {
+  if (!(await keepWork('preset')) || !(await keepWork('trigger'))) return false;
+  const file = parseChain(await lib.read('chain', name), name);
+  const fill = (sel, list, want) => {
+    sel.innerHTML = '';
+    sel.append(h('option', { value: '', textContent: 'None' }));
+    for (const e of list) sel.append(h('option', { value: e.name, textContent: e.display + (e.builtin ? ' (built in)' : '') }));
+    sel.value = list.some((e) => e.name === want) ? want : '';
+  };
+  const presetNow = session.preset?.name && session.preset.madeFor === name ? session.preset.name : file.startup.preset;
+  fill($('startup-preset'), await lib.list('preset', name), presetNow);
+  fill($('startup-trigger'), await lib.list('trigger'), session.trigger?.name || file.startup.trigger);
+  $('startup').hidden = false;
+  const a = await new Promise((res) => {
+    for (const b of $('startup').querySelectorAll('button')) b.onclick = () => { $('startup').hidden = true; res(b.dataset.a); };
+  });
+  if (a !== 'ok') return false;
+  file.startup = { preset: $('startup-preset').value, trigger: $('startup-trigger').value };
+  await lib.save('chain', name, writeChain(file), { overwrite: true });
+  if (session.chain?.name === name) session.chain.startup = file.startup;
+  session.changed();
+  showStartup();
+  return true;
 }
 
 $('chain-save').addEventListener('click', saveChain);
 
 async function buildChain(flash) {
-  const name = await saveChain();
+  const name = session.chainDirty || isUserChain(editing.name) || !session.chain ? await saveChain() : session.chain.name;
   if (!name) return;
+  if (flash && isUserChain(name) && !(await chooseStartup(name))) return;
   const buttons = [$('chain-build'), $('chain-flash')];
   buttons.forEach((b) => { b.disabled = true; });
   chainMsg(flash ? `building and flashing ${name}…` : `building ${name}…`);
@@ -3203,6 +3222,7 @@ async function startListening() {
   player.stop();
   $('listen').textContent = '… starting';
   try {
+    await toServer(state.chain);
     await livePlayer.start(state.chain, currentInput(), state.dump());
     savedChainBuilt();
   } catch (e) {
@@ -3317,6 +3337,7 @@ async function startVirtual(opts) {
   // The page's own audio would hold the interface open, and exclusive mode needs it to itself
   await livePlayer.release();
   await player.release();
+  await toServer(opts.chain);
   const info = await link.connectVirtual(opts);
   lastVirtual = opts;
   setOnline(true);
@@ -3402,11 +3423,11 @@ async function start() {
   showFolder();
   await movePresetsFromStorage();
   buildPalette();
-  buildChainList();
+  await refreshUserChains();
   buildEnvelopeLists();
   await makePedal();
   const last = localStorage.getItem(LAST_CHAIN_KEY);
-  await loadOffline(chains.some((c) => c.name === last) ? last : 'flinch');
+  await loadOffline([...chains, ...userChains].some((c) => c.name === last) ? last : 'flinch');
   showScreen('preset', { force: true });
   searchSamples();
   if (!PedalLink.supported()) log('No Web Serial in this browser: offline only. Chrome or Edge can connect to the pedal.', 'info');

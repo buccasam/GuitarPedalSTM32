@@ -9,6 +9,8 @@ PEDAL   := ../../pedal
 DAISYSP := ../../deps/DaisySP/Source
 MINIAUDIO := ../../deps/miniaudio
 BUILD   := build
+# The chain's folder: the web app builds its users' own chains from elsewhere (serve.py, cache/user/chains)
+CHAIN_DIR := $(PEDAL)/app/chains
 
 ifeq ($(OS),Windows_NT)
 # Recipes need a POSIX shell: use Git for Windows' sh, as the firmware Makefile does
@@ -37,7 +39,7 @@ rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(
 # switches' debouncing (Footswitch.cpp, Toggle.cpp), which is the board's own code
 SRCS := vpedal.cpp Platform.cpp AudioIO.cpp LivePitch.cpp \
         $(PEDAL)/app/App.cpp $(PEDAL)/app/Remote.cpp $(PEDAL)/app/Bench.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp \
-        $(PEDAL)/app/chains/$(CHAIN).cpp $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
+        $(CHAIN_DIR)/$(CHAIN).cpp $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
         $(PEDAL)/platform/Footswitch.cpp $(PEDAL)/platform/Toggle.cpp \
         $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \
         $(call rwildcard,$(DAISYSP),*.cpp)

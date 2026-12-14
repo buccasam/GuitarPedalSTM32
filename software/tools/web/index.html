@@ -79,6 +79,15 @@
   <div class="ask-buttons"><button data-a="cancel">Cancel</button><button data-a="discard">Don't save</button><button data-a="save" class="primary">Save</button></div>
 </div></div>
 
+<div id="startup" hidden><div class="modal-box ask-box">
+  <h2>What should the pedal start with?</h2>
+  <p class="hint">Live changes last until the pedal is switched off. It starts with these, remembered in the chain
+    file for the next Build + flash.</p>
+  <label class="startup-pick">Preset <select id="startup-preset"></select></label>
+  <label class="startup-pick">Triggers <select id="startup-trigger"></select></label>
+  <div class="ask-buttons"><button data-a="cancel">Cancel</button><button data-a="ok" class="primary">Build + flash</button></div>
+</div></div>
+
 <main>
   <!-- ===== Play: the pedal, presets, tap tempo and the parameters ===== -->
   <section id="tab-play" class="tab-page active">
@@ -136,7 +145,6 @@
             <button id="preset-download" title="Download as a .preset file">↓ Download</button>
             <button id="preset-import" title="Add presets from .preset (or older .txt) files">Import…</button>
             <button id="preset-delete">✕ Delete</button>
-            <button id="preset-default" title="Make this the preset the chain starts with: its commands become the chain's setup commands (app/chains/&lt;chain&gt;.cpp). The pedal starts with it after Build + flash">★ Make default</button>
             <input id="preset-file" type="file" accept=".preset,.txt" hidden multiple>
           </div>
         </div>
@@ -183,10 +191,11 @@
       <div class="graph-wrap"><svg id="graph"></svg></div>
       <div class="inspector">
         <div id="inspector"></div>
-        <h3>Setup commands</h3>
-        <p class="hint">Run at start-up: starting values and default routes (<code>set lpf.on 0</code>,
+        <h3 class="builtin-only">Setup commands</h3>
+        <p class="hint builtin-only">Run at start-up: starting values and default routes (<code>set lpf.on 0</code>,
           <code>route knob1 lpf.freq</code>). FS2 → tempo.tap and FS1 → led.1 are always added.</p>
-        <textarea id="chain-setup" rows="10" spellcheck="false"></textarea>
+        <p class="hint user-only" id="chain-startup"></p>
+        <textarea id="chain-setup" class="builtin-only" rows="10" spellcheck="false"></textarea>
         <pre id="chain-log"></pre>
       </div>
     </div>

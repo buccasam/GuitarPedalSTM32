@@ -325,6 +325,37 @@ class Http(Hosted):
         self.assertEqual(names, serve.LOCAL.chain_names())
 
 
+@unittest.skipUnless(HAS_NODE, 'needs node')
+class ChainCache(Hosted):
+    """The page's own chains, sent to be built (kept in the user's folder, not on the server)"""
+
+    def test_hosted_into_the_workspace(self):
+        ws = self.ws()
+        g = graph(('fl', 'Flinch'), setup=['set fl.duty 30'])
+        self.assertEqual(serve.cache_chain(ws, 'mine', g), {'ok': True, 'changed': True})
+        self.assertTrue(ws.chain_file('mine').startswith(ws.root))
+        self.assertEqual(serve.cache_chain(ws, 'mine', g)['changed'], False)  # Same chain: left alone for make
+        self.assertNotIn('mine', self.ws('b' * 40).chain_names())
+        with self.assertRaises(ValueError):
+            serve.cache_chain(ws, 'flinch', g)  # A built-in chain's name
+        with self.assertRaises(ValueError):
+            serve.cache_chain(ws, 'mine', {'nodes': [], 'wires': [{'from': 'x'}]})
+
+    def test_local_into_the_cache_not_the_repository(self):
+        serve.HOSTED = False
+        saved_cache, saved_user = serve.CACHE, serve._user_ws
+        serve.CACHE, serve._user_ws = self.dir, None
+        try:
+            serve.cache_chain(serve.LOCAL, 'mine', graph(('fl', 'Flinch')))
+            self.assertTrue(os.path.exists(os.path.join(self.dir, 'user', 'chains', 'mine.cpp')))
+            self.assertIs(serve.chain_ws(serve.LOCAL, 'mine'), serve.user_ws())
+            self.assertIs(serve.chain_ws(serve.LOCAL, 'flinch'), serve.LOCAL)
+            self.assertIs(serve.chain_ws(serve.LOCAL, '../x'), serve.LOCAL)
+            self.assertNotIn('mine', serve.LOCAL.chain_names())
+        finally:
+            serve.CACHE, serve._user_ws = saved_cache, saved_user
+
+
 @unittest.skipUnless(BUILD, 'set PEDAL_TEST_BUILD=1 (and have arm-none-eabi-gcc) to build firmware')
 class Build(Hosted):
     def test_a_workspace_builds_its_own_firmware(self):
