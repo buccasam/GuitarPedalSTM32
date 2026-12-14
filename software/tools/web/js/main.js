@@ -14,7 +14,7 @@ import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from '
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 import { Session, MODES, HARDWARE } from './session.js';
-import { chainKey, parseCommands, writeCommands, isTriggerLine, isTriggerKey, presetLines, shapeOf, applyShape, splitEnvelopeFile,
+import { chainKey, parseCommands, writeCommands, isTriggerLine, isTriggerKey, isShapeKey, presetLines, shapeOf, applyShape, splitEnvelopeFile,
   fileName, parseChain, writeChain, startupLines } from './files.js';
 import { Library, BrowserStore, FolderStore, rememberFolder, rememberedFolder, canPickFolder } from './folder.js';
 
@@ -116,6 +116,7 @@ try { session.restore(JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')); 
 session.onChange(() => {
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   showSession();
+  showEnvStatus();
 });
 
 // The user's files: their folder, or this browser's storage until they choose one (start() sets it up)
@@ -598,14 +599,16 @@ link.addEventListener('event', (e) => {
       $('status-audio').classList.toggle('warn', bad || w[1] === 'shared');
       break;
     }
-    case 'env': {  // "@env <loudest dB since the last line> <env1> <stage1> <env2> <stage2> ...", one pair per envelope
-      const vals = [];
+    case 'env': {  // "@env <loudest dB since the last line> <env1> <stage1> <env2> <stage2> ...", one pair per envelope;
+      // a stage plus 4 while the envelope's trigger is on
+      const vals = [], ons = [];
       for (let i = 0; 2 * i + 3 < w.length; i++) {
         vals.push(+w[2 * i + 2]);
-        envStages[i] = +w[2 * i + 3];
+        envStages[i] = +w[2 * i + 3] & 3;
+        ons.push(+w[2 * i + 3] >= 4);
         state.sources[`env${i + 1}`] = +w[2 * i + 2];
       }
-      scope.push(performance.now(), +w[1], vals);
+      scope.push(performance.now(), +w[1], vals, ons);
       inputDb = +w[1];
       showLfos();
       envFeed('the pedal, a point per 50 ms');
@@ -1432,7 +1435,7 @@ function drawEnvCurves() {
 }
 
 function buildEnvelope() {
-  for (const id of ['env-global', 'env-layers']) $(id).innerHTML = '';
+  for (const id of ['env-global', 'env-layers', 'shape-layers']) $(id).innerHTML = '';
   envCurves.length = 0;
   if (!hasEnvelopes()) {
     $('env-global').append(h('p', { className: 'hint', textContent: 'This chain\'s firmware has no input envelopes: rebuild it.' }));
@@ -1446,12 +1449,9 @@ function buildEnvelope() {
     + 'follows the note from there. Whether the level, a rise or the expression pedal fires each envelope is the '
     + 'preset\'s choice (Preset screen).' }));
   ENVS.forEach((env, i) => {
-    const canvas = h('canvas');
-    envCurves.push(canvas);
     const fired = h('span', { className: 'hint' });
     const card = h('div', { className: 'panel env-layer' },
-      h('div', { className: 'panel-head' }, h('h3', { textContent: `Envelope ${i + 1}` }), fired),
-      canvas);
+      h('div', { className: 'panel-head' }, h('h3', { textContent: `Envelope ${i + 1}` }), fired));
     card.style.setProperty('--layer', ENV_COLORS[i].line);
     // The trigger: its levels, then how it hears the instrument (what doesn't count with the preset's source greys
     // out: onlyWhen)
@@ -1465,9 +1465,87 @@ function buildEnvelope() {
     if (envParam(env, 'source')) addRow(`${env}.source`, show);
     show();
     $('env-layers').append(card);
+
+    // Envelope Shape sub-tab: its curve, Load and Save (the shape library), and the shape's settings
+    const canvas = h('canvas');
+    envCurves.push(canvas);
+    const shape = h('div', { className: 'panel env-layer' },
+      h('div', { className: 'panel-head' }, h('h3', { textContent: `Envelope ${i + 1}` }), shapeRow(env, { compact: true })),
+      canvas,
+      ...state.params.filter((p) => p.module === env && isShapeKey(p.key)).map((p) => paramRow(p, { routable: false })));
+    shape.style.setProperty('--layer', ENV_COLORS[i].line);
+    $('shape-layers').append(shape);
   });
 
   drawEnvCurves();
+  showEnvStatus();
+}
+
+// ---- The side panel's sub-tabs: Trigger (the trigger file) and Envelope Shape (part of the preset) ----
+
+const SUBTAB_KEY = 'pedal.envSubtab';
+function showSubtab(name) {
+  for (const b of $('env-subtabs').querySelectorAll('button')) b.classList.toggle('on', b.dataset.sub === name);
+  $('sub-trigger').hidden = name !== 'trigger';
+  $('sub-shape').hidden = name !== 'shape';
+  localStorage.setItem(SUBTAB_KEY, name);
+  if (name === 'shape') drawEnvCurves();
+}
+for (const b of $('env-subtabs').querySelectorAll('button')) b.addEventListener('click', () => showSubtab(b.dataset.sub));
+showSubtab(localStorage.getItem(SUBTAB_KEY) === 'shape' ? 'shape' : 'trigger');
+
+// Where each sub-tab's changes go, and whether they're saved: the trigger file, or the preset (and, for both,
+// what the chain starts with at power-up, which Build + flash sets). A dot on the sub-tab while unsaved.
+function statusLine(kind, text, button) {
+  const p = h('p', { className: kind }, text);
+  if (button) {
+    const b = h('button', { textContent: button.label });
+    b.addEventListener('click', button.run);
+    p.append(b);
+  }
+  return p;
+}
+// var: the session's listener can run before the lists below are declared; set once they are
+var envStatusReady = false;  // eslint-disable-line no-var
+function showEnvStatus() {
+  if (!envStatusReady) return;
+  const t = session.trigger, pr = session.preset, start = session.chain?.startup;
+  const tName = triggerList.find((x) => x.name === t?.name)?.display ?? t?.name;
+  const prName = presetList.find((x) => x.name === pr?.name)?.display ?? pr?.name;
+  const trig = [], shape = [];
+  if (t?.dirty) {
+    trig.push(t.name && !t.builtin
+      ? statusLine('warn', `⚠ Unsaved: these changes go into the trigger file '${tName}' when you save it.`, { label: 'Save', run: () => saveTrigger(false) })
+      : statusLine('warn', `⚠ Unsaved: ${t.name ? `'${tName}' is built in, so these changes need` : 'these triggers need'} a name of their own.`,
+        { label: 'Save as…', run: () => saveTrigger(true) }));
+  }
+  // A built-in chain names none: it starts with its own envelope file (CHAIN_ENVELOPE)
+  const startTrigger = start ? start.trigger || state.envelope : '';
+  if (start && t?.name && startTrigger !== t.name) {
+    trig.push(statusLine('info', `The chain ${session.chain.name} starts with ${startTrigger ? `triggers '${startTrigger}'` : 'its own triggers'} at power-up, not these: Build + flash to change that.`));
+  } else if (start && t?.dirty) {
+    trig.push(statusLine('info', `The chain ${session.chain.name} starts with these triggers: after saving, Build + flash puts the changes on the pedal for power-up.`));
+  }
+  if (pr?.dirty) {
+    shape.push(statusLine('warn', pr.name && !pr.builtin
+      ? `⚠ Unsaved: shapes are part of the preset, and '${prName}' has changes. Save the preset to keep them.`
+      : '⚠ Unsaved: shapes are part of the preset, which isn\'t saved yet. Save it to keep them.',
+    { label: pr.name && !pr.builtin ? 'Save preset' : 'Save preset as…', run: () => savePreset(!pr.name || pr.builtin) }));
+  } else if (pr?.name) {
+    shape.push(statusLine('info', `Saved with the preset '${prName}'.`));
+  }
+  if (start && pr?.name && pr.name === start.preset && pr.dirty) {
+    shape.push(statusLine('info', `The chain ${session.chain.name} starts with this preset: after saving, Build + flash puts the changes on the pedal for power-up.`));
+  }
+  $('trigger-status').replaceChildren(...trig);
+  $('shape-status').replaceChildren(...shape);
+  const dot = (b, on) => {
+    b.querySelector('.dot')?.remove();
+    if (on) b.append(h('span', { className: 'dot', textContent: '●', title: 'unsaved changes' }));
+  };
+  const [tb, sb] = $('env-subtabs').querySelectorAll('button');
+  dot(tb, t?.dirty);
+  dot(sb, pr?.dirty);
 }
 
 $('env-freeze').addEventListener('change', (e) => { scope.frozen = e.target.checked; });
@@ -1533,6 +1611,10 @@ async function buildTriggerList() {
   for (const t of triggerList) sel.append(h('option', { value: t.name, textContent: t.display + (t.builtin ? ' (built in)' : '') }));
   if (session.trigger && !session.trigger.name) sel.append(h('option', { value: '', textContent: 'new, not saved' }));
   sel.value = session.trigger?.name ?? '';
+  // The Trigger sub-tab's Load: the same files
+  const load = $('trigger-load');
+  load.replaceChildren(h('option', { value: '', textContent: 'Load…' }),
+    ...triggerList.map((t) => h('option', { value: t.name, textContent: t.display + (t.builtin ? ' (built in)' : '') })));
   showEnvelopeInfo();
 }
 
@@ -1549,8 +1631,8 @@ function showEnvelopeInfo() {
   const t = triggerList.find((x) => x.name === session.trigger?.name);
   $('envfile-name').textContent = t ? t.display : session.trigger ? 'new, not saved' : '';
   $('envfile-info').textContent = 'Calibrate these once for your instrument: every chain and preset uses them. '
-    + `Saved as triggers/<name>.trigger in ${lib.where}. What the envelopes do when they fire (their shape) and `
-    + 'what they drive are the preset\'s: the Preset screen.';
+    + `Saved as triggers/<name>.trigger in ${lib.where}. What the envelopes draw when they fire is the Envelope Shape `
+    + 'tab; that and what they drive are the preset\'s.';
 }
 
 async function applyTrigger(name) {
@@ -1574,6 +1656,12 @@ $('envfile').addEventListener('change', async () => {
   const name = $('envfile').value;
   if (!(await keepWork('trigger'))) { $('envfile').value = session.trigger?.name ?? ''; return; }
   if (name) await applyTrigger(name);
+});
+$('trigger-load').addEventListener('change', async () => {
+  const name = $('trigger-load').value;
+  $('trigger-load').value = '';
+  if (!name || !(await keepWork('trigger'))) return;
+  await applyTrigger(name);
 });
 
 // Saves the triggers in use: over their own file, or (new, built in, or asNew) under a name asked for.
@@ -1632,9 +1720,9 @@ async function saveShape(env) {
 }
 
 // The shape row on an envelope's settings: apply one from the library, or save this one there
-function shapeRow(env) {
-  const sel = h('select', { title: 'Envelope shapes in your library and built in' },
-    h('option', { value: '', textContent: 'Apply a shape…' }));
+function shapeRow(env, { compact = false } = {}) {
+  const sel = h('select', { title: 'Envelope shapes in your library and built in: loading one copies it into this envelope' },
+    h('option', { value: '', textContent: compact ? 'Load…' : 'Apply a shape…' }));
   lib.list('envshape').then((list) => {
     for (const e of list) sel.append(h('option', { value: e.name, textContent: e.display + (e.builtin ? ' (built in)' : '') }));
   });
@@ -1642,8 +1730,9 @@ function shapeRow(env) {
     if (sel.value) await applyShapeTo(env, sel.value);
     sel.value = '';
   });
-  const save = h('button', { textContent: 'Save to library…', title: 'Keep this shape in envshapes/ to apply to other envelopes and presets' });
+  const save = h('button', { textContent: compact ? 'Save…' : 'Save to library…', title: 'Keep this shape in envshapes/ to apply to other envelopes and presets' });
   save.addEventListener('click', () => saveShape(env));
+  if (compact) return h('span', { className: 'shape-row' }, sel, save);
   return h('div', { className: 'shape-row' }, h('span', { textContent: 'Shape' }), sel, save);
 }
 
@@ -1724,6 +1813,7 @@ document.addEventListener('keydown', (e) => {
 // ---- Presets: presets/<chain>/<name>.preset (WORKFLOW.md): everything but the triggers ----
 
 let presetList = [];  // This chain's: [{name, display, builtin}]
+envStatusReady = true;
 const selectedPreset = () => presetList.find((pr) => pr.name === $('preset-select').value) ?? null;
 
 async function buildPresets() {
@@ -3420,11 +3510,14 @@ livePlayer.addEventListener('status', (e) => {
   for (const kv of w.slice(1)) {
     const [id, v] = kv.split('=');
     if (/^(lfo[A-H]|env\d)$/.test(id)) state.sources[id] = +v;
-    else if (/^stage\d$/.test(id)) envStages[+id.slice(5) - 1] = +v;
+    else if (/^stage\d$/.test(id)) envStages[+id.slice(5) - 1] = +v & 3;  // Plus 4 while its trigger is on
     else if (id === 'trace') {
-      const [step, l, ...envText] = v.split(':');
-      const lvls = l.split(',').map(Number), envs = envText.map((t) => t.split(',').map(Number));
-      scope.pushTrace(performance.now(), (lvls.length * step * 1000) / livePlayer.rate, lvls, envs);
+      // "<points' step>:<levels>:<env1 values>:...:t<env1's trigger, a 0 or 1 per point>:..."
+      const [step, l, ...rest] = v.split(':');
+      const lvls = l.split(',').map(Number);
+      const envs = rest.filter((t) => !t.startsWith('t')).map((t) => t.split(',').map(Number));
+      const ons = rest.filter((t) => t.startsWith('t')).map((t) => [...t.slice(1)].map(Number));
+      scope.pushTrace(performance.now(), (lvls.length * step * 1000) / livePlayer.rate, lvls, envs, ons);
       inputDb = Math.max(...lvls);
       envFeed('live listening, a point per ms');
     } else showModulated(id, +v);

@@ -27,6 +27,7 @@ public:
     virtual float LevelDb() = 0;  // The loudest of the envelopes' levels since the last call (-120 without envelopes)
     virtual float EnvValue(int index) const = 0;
     virtual int   EnvStage(int index) const = 0;
+    virtual bool  EnvTriggerOn(int index) const = 0;
 };
 
 namespace modulation_detail {
@@ -97,6 +98,11 @@ public:
     {
         if constexpr (NE > 0) return index >= 0 && index < NE ? envs_[index].Value() : 0.0f;
         else return (void) index, 0.0f;
+    }
+    bool EnvTriggerOn(int index) const override
+    {
+        if constexpr (NE > 0) return index >= 0 && index < NE && envs_[index].TriggerOn();
+        else return (void) index, false;
     }
     int EnvStage(int index) const override
     {

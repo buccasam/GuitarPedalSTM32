@@ -358,7 +358,8 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .env-show.env4 input { accent-color: #d77cff; }
 .env-layer { border-left: 4px solid var(--layer); }
 .env-layer.off { opacity: .55; }
-.env-layer h3 { margin: 0; color: var(--layer); }
+.env-layer h3 { margin: 0; color: var(--layer); white-space: nowrap; }
+.env-layer .shape-row select { max-width: 190px; }
 .env-layer canvas { width: 100%; height: 70px; display: block; margin: 4px 0; }
 .menu { position: absolute; z-index: 20; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 4px; box-shadow: 0 6px 20px rgba(0,0,0,.4); }
 .menu button { display: block; width: 100%; text-align: left; border: 0; background: none; padding: 5px 10px; }
@@ -429,3 +430,20 @@ body.hosted .local-only { display: none !important; }
 .module-panel td.id { color: var(--dim); font-family: ui-monospace, Consolas, monospace; }
 .pitch-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; border-radius: 6px; margin: 0 0 8px; }
 .pitch-note[hidden] { display: none; }
+
+/* The Triggers & Envelopes side panel's sub-tabs: Trigger and Envelope Shape */
+.subtabs { display: flex; gap: 4px; border-bottom: 1px solid var(--accent); padding: 0 6px; flex: none; }
+.subtabs button { border-radius: 8px 8px 0 0; border-bottom: none; margin-bottom: -1px; padding: 5px 14px; background: var(--panel); color: var(--dim); }
+.subtabs button.on { background: var(--panel2); color: inherit; border-color: var(--accent); border-bottom: 1px solid var(--panel2); font-weight: 600; }
+.subtabs button .dot { color: var(--warn); margin-left: 4px; }
+.subpage { display: flex; flex-direction: column; gap: 10px; }
+.subpage[hidden] { display: none; }
+/* Where the changes go: unsaved work in yellow, what the pedal starts with in blue */
+.sub-status:empty { display: none; }
+.sub-status p { margin: 6px 0 0; padding: 6px 8px; border-radius: 5px; font-size: 12px; line-height: 1.4; }
+.sub-status p.warn { background: #3a2f17; color: var(--warn); }
+.sub-status p.info { background: #17283a; color: #9cc3ff; }
+.sub-status button { margin-left: 6px; padding: 1px 8px; font-size: 12px; }
+#trigger-load { max-width: 96px; }
+#sub-trigger .panel-head h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#sub-trigger .panel-head > span { white-space: nowrap; flex: none; }

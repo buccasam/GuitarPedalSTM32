@@ -3,6 +3,8 @@
 //
 // Level data comes from live listening (a point per ms, from the render tool's trace) or from the pedal's
 // `@env` watch line (the loudest level per 50 ms). Both use the firmware's own detector (lib/mod/Envelope).
+// Each point also says whether each envelope's trigger is on: drawn as a square wave over its envelope, so you
+// can see what fires it and, with the hold lasting while the trigger is on, how long it holds.
 
 // Env 1 in yellows, env 2 in reds, env 3 greens, env 4 magentas: trigger line, envelope outline, envelope fill
 export const ENV_COLORS = [
@@ -42,7 +44,7 @@ export class EnvScope {
     this.canvas = canvas;
     this.layers = layers;
     this.onLevel = onLevel;
-    this.points = [];  // {t (ms, performance.now), lvl (dB), env: [env1, env2] (0..1)}
+    this.points = [];  // {t (ms, performance.now), lvl (dB), env: [env1, env2] (0..1), on: [trigger on?] or null}
     this.span = 4000;  // ms shown
     this.frozen = false;
     this.shown = [true, true];  // Which envelopes are drawn
@@ -54,18 +56,19 @@ export class EnvScope {
   }
 
   // Points spread evenly over [end - duration, end]
-  pushTrace(end, duration, lvls, envs) {  // envs: [env1 values, env2 values]
+  pushTrace(end, duration, lvls, envs, ons = []) {  // envs: [env1 values, ...]; ons: [env1 on (0/1) per point, ...]
     if (this.frozen) return;
     const n = lvls.length;
     for (let i = 0; i < n; i++) {
-      this.points.push({ t: end - duration + (duration * (i + 1)) / n, lvl: lvls[i], env: envs.map((e) => e[i] ?? 0) });
+      this.points.push({ t: end - duration + (duration * (i + 1)) / n, lvl: lvls[i], env: envs.map((e) => e[i] ?? 0),
+        on: ons.length ? ons.map((o) => Boolean(o[i])) : null });
     }
     this.trim();
   }
 
-  push(t, lvl, env) {  // env: [env1, env2]
+  push(t, lvl, env, on = null) {  // env: [env1, env2]; on: [trigger on?]
     if (this.frozen) return;
-    this.points.push({ t, lvl, env });
+    this.points.push({ t, lvl, env, on });
     this.trim();
   }
 
@@ -160,6 +163,22 @@ export class EnvScope {
         g.beginPath();
         visible.forEach((p, i) => g[i ? 'lineTo' : 'moveTo'](x(p.t), ey(p.env[e])));
         g.stroke();
+        // Its trigger: a dashed square wave, high while on, over the envelope it fires
+        if (!visible.some((p) => p.on?.[e] !== undefined)) return;
+        g.strokeStyle = c.line;
+        g.lineWidth = 2;
+        g.setLineDash([5, 3]);
+        g.beginPath();
+        let prev = null;
+        for (const p of visible) {
+          const y = ey(p.on?.[e] ? 1 : 0) + (p.on?.[e] ? 1 : -1) * (2 + 3 * e);  // Inset, apart from the others
+          if (prev === null) g.moveTo(x(p.t), y);
+          else if (y !== prev) { g.lineTo(x(p.t), prev); g.lineTo(x(p.t), y); }
+          prev = y;
+        }
+        if (prev !== null) g.lineTo(x(visible.at(-1).t), prev);
+        g.stroke();
+        g.setLineDash([]);
       });
 
       // Input level

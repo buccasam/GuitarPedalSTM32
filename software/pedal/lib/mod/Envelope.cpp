@@ -73,6 +73,7 @@ void Envelope::Init(float sampleRate)
     stage_ = StageId::Idle;
     value_ = 0.0f;
     armed_ = true;
+    triggerOn_ = false;
     sum_ = 0.0;
     refill_ = 0;
     since_ = Detector::kMaxWindow;  // The detector starts out with silence, which counts
@@ -154,7 +155,7 @@ void Envelope::Process(const Detector &detector, float exp, size_t frames)
 
         if (!on_) continue;
 
-        // The trigger: fire turning on; ready again once it's off. gate: on, for the hold
+        // The trigger: fire turning on; ready again once it's off. gate false: it has gone off (for the hold)
         bool fire, rearm, gate;
         switch (source_) {
         case Source::Rise: {
@@ -175,6 +176,8 @@ void Envelope::Process(const Detector &detector, float exp, size_t frames)
             gate = pow >= rearmPow_ || !settled;  // While it refills it can't tell: still on
             break;
         }
+        if (fire) triggerOn_ = true;
+        else if (!gate) triggerOn_ = false;
         if (fire) {
             if (armed_ && whenIdle_ && stage_ != StageId::Idle) {
                 armed_ = false;  // Busy: this trigger is ignored, not saved for when the envelope ends
@@ -194,13 +197,14 @@ void Envelope::Process(const Detector &detector, float exp, size_t frames)
             armed_ = true;
         }
         // Hold lasts while the trigger is on: the hold doesn't start moving until it goes off
-        if (holdByTrigger_ && stage_ == StageId::Hold && gate) t_ = 0.0f;
+        if (holdByTrigger_ && stage_ == StageId::Hold && triggerOn_) t_ = 0.0f;
         Tick();
     }
 
     if (!on_) {  // Off: output 0; it starts from idle when turned back on
         stage_ = StageId::Idle;
         armed_ = true;
+        triggerOn_ = false;
         value_ = 0.0f;
         return;
     }

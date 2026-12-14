@@ -244,7 +244,11 @@ the page offers Save and Build + flash.
 
 The steps are document tabs under the header: **1 Chain** (the wiring; click a block for its parameters and
 their ranges in a panel below; Undo changes), **2 Pitch detection** (part of the chain: changed settings show
-"not applied" until Apply to chain, then a save and build), **3 Triggers & envelopes**, **4 Preset** (Undo
+"not applied" until Apply to chain, then a save and build), **3 Triggers & Envelopes** (the level graph, with each envelope's trigger drawn as a dashed square wave over
+the envelope it fires; the side panel's **Trigger** sub-tab is the trigger file, with Load / Save / Save as, and the
+**Envelope Shape** sub-tab is each envelope's attack, hold and release, with Load / Save to the shape library. Each
+sub-tab says where its changes go and whether they're saved: the trigger file, or the preset, and when the chain
+starts with something else or needs Build + flash to start with the changes), **4 Preset** (Undo
 changes), and, in Samples mode, the **Sample Selector** button in the top bar for what plays through the chain. Moving blocks around is not a change: it's kept when the chain is saved,
 but doesn't count as unsaved work.
 
@@ -267,6 +271,7 @@ Not yet:
 - Leaving the page in Live pedal mode warns (the browser's own prompt) rather than offering Save and Build + flash.
 - The pedal doesn't report its hardware, so the header can't check it.
 - The Triggers screen's graph shows one input level (the loudest of the envelopes' detectors), not each
-  envelope's own when their windows differ, and doesn't draw rises.
+  envelope's own when their windows differ, and doesn't draw rises. The trigger's on/off comes with each point: a
+  point a millisecond when listening, every 50 ms from the pedal (`@env`: the stage plus 4 while it's on).
 - Routing a pedal control to a trigger level: trigger settings aren't on the Preset screen any more, so such a
   route is kept in presets that have one but can't be made from the page.

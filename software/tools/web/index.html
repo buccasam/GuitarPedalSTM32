@@ -36,7 +36,7 @@
     <div class="step" role="button" tabindex="0" id="step-pitch" data-screen="pitch" title="How the chain finds the notes you play, for a Synth to follow. Part of the chain: changes need a build">
       <span class="step-num">2</span> Pitch detection <span class="step-state" id="step-pitch-state"></span></div>
     <div class="step" role="button" tabindex="0" id="step-triggers" data-screen="triggers" title="How the envelopes react to your instrument: calibrated once per instrument">
-      <span class="step-num">3</span> Triggers &amp; envelopes <span class="step-state" id="step-triggers-state"></span></div>
+      <span class="step-num">3</span> Triggers &amp; Envelopes <span class="step-state" id="step-triggers-state"></span></div>
     <div class="step" role="button" tabindex="0" id="step-preset" data-screen="preset" title="The sound: every setting here changes live">
       <span class="step-num">4</span> Preset <b id="step-preset-name"></b> <span class="step-state" id="step-preset-state"></span></div>
     <span class="steps-gap"></span>
@@ -218,26 +218,46 @@
           </span>
         </div>
         <canvas id="env-scope"></canvas>
-        <p class="hint">Blue: the input's level (RMS over the window). Yellow: envelope 1, red: envelope 2. Drag an
+        <p class="hint">Blue: the input's level (RMS over the window). Yellow: envelope 1, red: envelope 2, each with its
+          trigger as a dashed square wave: up while the trigger is on. The envelope starts as it goes up; with Hold
+          lasts: trigger, its hold lasts until it comes down. Drag an
           envelope's solid line to set its trigger level; the dashed line under it is where it re-arms, and the level
           has to fall below it between notes. Play the softest note that should trigger and put the line just under
           its peak (the readout shows the loudest level of the last 3 s). Source: <span id="env-source">none yet</span>.</p>
       </div>
     </div>
     <div class="col env-edit-col">
-      <div class="panel">
-        <div class="panel-head">
-          <h2>Triggers: <span id="envfile-name"></span></h2>
-          <span><button id="envfile-save" title="Write the settings below into this file">Save</button>
-            <button id="envfile-saveas">Save as…</button></span>
+      <nav class="subtabs" id="env-subtabs">
+        <button data-sub="trigger" class="on" title="When each envelope fires: the trigger file, calibrated for your instrument">Trigger</button>
+        <button data-sub="shape" title="What each envelope draws once it fires: attack, hold, release. Part of the preset">Envelope Shape</button>
+      </nav>
+      <div class="subpage" id="sub-trigger">
+        <div class="panel">
+          <div class="panel-head">
+            <h2 title="The trigger file in use"><span id="envfile-name"></span></h2>
+            <span><select id="trigger-load" title="Load a trigger file (the same as the Triggers picker in the top bar)"></select>
+              <button id="envfile-save" title="Write the settings below into this file">Save</button>
+              <button id="envfile-saveas">Save as…</button></span>
+          </div>
+          <div class="sub-status" id="trigger-status"></div>
+          <p class="hint" id="envfile-info"></p>
         </div>
-        <p class="hint" id="envfile-info"></p>
+        <div class="panel">
+          <div class="panel-head"><h2>How triggers work</h2></div>
+          <div id="env-global"></div>
+        </div>
+        <div id="env-layers"></div>
       </div>
-      <div class="panel">
-        <div class="panel-head"><h2>How triggers work</h2></div>
-        <div id="env-global"></div>
+      <div class="subpage" id="sub-shape" hidden>
+        <div class="panel">
+          <div class="panel-head"><h2>Envelope shapes</h2></div>
+          <div class="sub-status" id="shape-status"></div>
+          <p class="hint">What each envelope draws once its trigger fires. Shapes are part of the preset: a change here
+            is a change to the preset, saved with it. Load and Save on each envelope use your shape library
+            (envshapes/), to copy a shape between envelopes and presets.</p>
+        </div>
+        <div id="shape-layers"></div>
       </div>
-      <div id="env-layers"></div>
     </div>
   </section>
 

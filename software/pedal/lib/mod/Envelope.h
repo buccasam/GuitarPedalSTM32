@@ -63,6 +63,7 @@ public:
     float Value() const { return value_; }        // 0..1 at the end of the last block
     bool  Fired() const { return fired_; }        // It triggered during the last block
     int   Stage() const { return (int) stage_; }  // 0 idle, 1 attack, 2 hold, 3 release
+    bool  TriggerOn() const { return triggerOn_; }  // Its trigger is on (from turning on until it goes off)
     float LevelDb() const;  // Its level now, dBFS (-120 for silence)
     float TakePeakPow();    // The highest level (mean square) since the last call
 
@@ -79,6 +80,7 @@ private:
     bool  armed_ = true;
     bool  on_ = true;
     bool  fired_ = false;
+    bool  triggerOn_ = false;
 
     // The trigger's settings, as powers and samples
     Source source_ = Source::Level;

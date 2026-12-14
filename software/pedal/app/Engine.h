@@ -39,6 +39,7 @@ int            EnvelopeCount();
 float          LevelDb();        // The input's loudest RMS since the last call, for meters (-120: no envelopes)
 float          EnvValue(int index);  // Envelope 0 (env1) to EnvelopeCount() - 1: its output, 0..1
 int            EnvStage(int index);  // ... and its stage: 0 idle, 1 attack, 2 hold, 3 release
+bool           EnvTriggerOn(int index);  // ... and whether its trigger is on
 bool           HasSource(ModSource s);  // False for an LFO or envelope this chain doesn't have
 
 }  // namespace Engine

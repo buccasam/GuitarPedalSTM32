@@ -295,7 +295,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
         wet = dry;
         // Every 4 blocks (1 ms at 48 kHz) the loudest RMS and each envelope, for the web app's trace
         const int envs = Engine::EnvelopeCount();
-        std::string lvl, envTrace[kMaxEnvelopes];
+        std::string lvl, envTrace[kMaxEnvelopes], onTrace[kMaxEnvelopes];
         char num[24];
         for (size_t at = 0, block = 0; at < frames; at += kBlock, block++) {
             Engine::ControlUpdate((uint32_t) ((played + at) * 1000 / (uint64_t) audio.sampleRate), nullptr);
@@ -307,6 +307,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
                 for (int e = 0; e < envs; e++) {
                     snprintf(num, sizeof(num), "%s%.3f", envTrace[e].empty() ? "" : ",", (double) Engine::EnvValue(e));
                     envTrace[e] += num;
+                    onTrace[e] += Engine::EnvTriggerOn(e) ? '1' : '0';
                 }
             }
         }
@@ -329,9 +330,13 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             reg.FullId(route.dest, id, sizeof(id));
             printf(" %s=%g", id, (double) reg.Effective(route.dest));
         }
-        for (int e = 0; e < envs; e++) printf(" env%d=%.3f stage%d=%d", e + 1, (double) Engine::EnvValue(e), e + 1, Engine::EnvStage(e));
+        for (int e = 0; e < envs; e++) {
+            printf(" env%d=%.3f stage%d=%d", e + 1, (double) Engine::EnvValue(e), e + 1,
+                   Engine::EnvStage(e) + (Engine::EnvTriggerOn(e) ? 4 : 0));  // Plus 4 while its trigger is on
+        }
         printf(" trace=%zu:%s", (size_t) (4 * kBlock), lvl.c_str());
         for (int e = 0; e < envs; e++) printf(":%s", envTrace[e].c_str());
+        for (int e = 0; e < envs; e++) printf(":t%s", onTrace[e].c_str());  // Each trigger: 1 on, 0 off, per point
         printf("\n");
         fflush(stdout);
     }

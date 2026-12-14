@@ -38,14 +38,15 @@ void SendWatch()
         len += (size_t) snprintf(line + len, sizeof(line) - len, " %s", v);
     }
     // The input: the loudest RMS since the last line (so short picks aren't missed), then each envelope's output
-    // and stage
+    // and stage, plus 4 while its trigger is on
     if (Engine::EnvelopeCount()) {
         char env[96], e[16];
         Fmt(Engine::LevelDb(), e);
         size_t elen = (size_t) snprintf(env, sizeof(env), "@env %s", e);
         for (int i = 0; i < Engine::EnvelopeCount(); i++) {
             Fmt(Engine::EnvValue(i), e);
-            elen += (size_t) snprintf(env + elen, sizeof(env) - elen, " %s %d", e, Engine::EnvStage(i));
+            elen += (size_t) snprintf(env + elen, sizeof(env) - elen, " %s %d", e,
+                                      Engine::EnvStage(i) + (Engine::EnvTriggerOn(i) ? 4 : 0));
         }
         Console_Printf("%s\n", env);
     }

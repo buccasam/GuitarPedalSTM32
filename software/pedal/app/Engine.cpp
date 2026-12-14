@@ -52,6 +52,7 @@ int    EnvelopeCount() { return Chain_Modulation().EnvelopeCount(); }
 float  LevelDb() { return Chain_Modulation().LevelDb(); }
 float  EnvValue(int index) { return Chain_Modulation().EnvValue(index); }
 int    EnvStage(int index) { return Chain_Modulation().EnvStage(index); }
+bool   EnvTriggerOn(int index) { return Chain_Modulation().EnvTriggerOn(index); }
 
 bool HasSource(ModSource s)
 {

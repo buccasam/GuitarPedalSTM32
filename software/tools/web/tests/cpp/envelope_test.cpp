@@ -76,8 +76,15 @@ void LevelSource()
     r.Play(100, -20);
     Check(r.fires == 1, "level: doesn't re-arm above the re-arm line", "fired again");
     r.Play(100, -60);
+    Check(!r.env.TriggerOn(), "level: the trigger is off below the re-arm line", "on");
     r.Play(100, -20);
     Check(r.fires == 2, "level: re-arms below the re-arm line", "didn't fire again");
+    Check(r.env.TriggerOn(), "level: the trigger is on while the note sounds", "off");
+    r.Play(100, -43);
+    Check(r.env.TriggerOn(), "level: ... and stays on above the re-arm line", "off");
+    Rig q;
+    q.Play(100, -43);  // Between the re-arm line and the level, never through it
+    Check(!q.env.TriggerOn(), "level: under the level the trigger never turns on", "on");
 }
 
 void RiseSource()
@@ -112,8 +119,10 @@ void ExpSource()
     r.Play(50, -120, 0.6f);
     Check(r.fires == 1, "exp: doesn't re-arm within 0.05", "did");
     r.Play(50, -120, 0.4f);
+    Check(!r.env.TriggerOn(), "exp: the trigger is off below it", "on");
     r.Play(50, -120, 0.6f);
     Check(r.fires == 2, "exp: re-arms below it", "didn't");
+    Check(r.env.TriggerOn(), "exp: the trigger is on above it", "off");
 }
 
 void HoldBy()
