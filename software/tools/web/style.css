@@ -10,6 +10,7 @@
   --warn: #f0b04a;
   --err: #ff6b6b;
   --dry: #9aa3ad;
+  --chrome: 196px;     /* the header's two rows and the page's padding: what's left is the pedal's height */
   --wet: #2fc4b2;
   font: 14px/1.4 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
@@ -35,12 +36,48 @@ textarea { width: 100%; padding: 6px; font: 12px/1.4 ui-monospace, Menlo, Consol
 input[type=number] { width: 64px; }
 input[type=range] { accent-color: var(--accent); }
 
-header { display: flex; align-items: center; padding: 8px 16px; border-bottom: 1px solid var(--line); gap: 8px; white-space: nowrap; }
+/* ---- Header: the session (mode, hardware, triggers, connection), then the steps ---- */
+header { border-bottom: 1px solid var(--line); white-space: nowrap; }
 header button { white-space: nowrap; }
-nav { display: flex; gap: 4px; }
-.tab { background: none; border-color: transparent; }
-.tab.active { background: var(--panel2); border-color: var(--line); }
+.session-row { display: flex; align-items: center; gap: 10px; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.session-pick { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 4px; }
+#mode-btn { color: var(--text); font-weight: 600; }
 .status { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--dim); }
+.steps-row { display: flex; align-items: center; gap: 6px; padding: 6px 16px; }
+.step { display: flex; align-items: center; gap: 6px; padding: 4px 10px; border: 1px solid transparent; border-radius: 6px; cursor: pointer; user-select: none; }
+.step:hover { border-color: var(--line); }
+.step.active { background: var(--panel2); border-color: var(--accent); }
+.step.minor { color: var(--dim); }
+.step.minor.active { color: var(--text); }
+.step.blocked { opacity: .45; cursor: not-allowed; }
+.step-num { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; background: var(--line); font-size: 11px; font-weight: 700; }
+.step.active .step-num { background: var(--accent); color: #000; }
+.step-state { font-size: 12px; color: var(--dim); }
+.step-state.dirty { color: var(--warn); }
+.step-state.needs-build, .step-state.needs-flash { color: var(--warn); }
+.step-state.built, .step-state.on-pedal { color: var(--accent); }
+.step-arrow { color: var(--dim); }
+.steps-gap { flex: 1; }
+.step-why { font-size: 12px; color: var(--warn); }
+#chain-views[hidden] { display: none; }
+.banner { padding: 5px 16px; background: #3a2f17; color: var(--warn); font-size: 12px; border-top: 1px solid var(--line); white-space: normal; }
+.banner[hidden] { display: none; }
+/* What only one mode offers */
+body:not(.m-live) .mode-live, body:not(.m-samples) .mode-samples, body:not(.m-virtual) .mode-virtual,
+body.m-live .not-live { display: none !important; }
+
+/* ---- Landing page: the mode and the hardware ---- */
+#landing { position: fixed; inset: 0; background: rgba(0,0,0,.75); display: flex; align-items: center; justify-content: center; z-index: 20; }
+#landing[hidden] { display: none; }
+.landing-box { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 24px; width: min(860px, 94vw);
+  display: flex; flex-direction: column; gap: 12px; }
+.mode-cards, .hw-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.hw-cards { grid-template-columns: repeat(2, 1fr); }
+.card { text-align: left; padding: 12px; border-radius: 8px; display: flex; flex-direction: column; gap: 6px; white-space: normal; }
+.card b { font-size: 15px; }
+.card .why { color: var(--warn); font-size: 12px; }
+.card.on { border-color: var(--accent); background: #1b3a37; }
+.landing-buttons { display: flex; justify-content: flex-end; gap: 8px; }
 #connect.online { background: #1d5f58; border-color: var(--accent); color: #fff; }
 
 main { flex: 1; min-height: 0; }
@@ -58,7 +95,7 @@ main { flex: 1; min-height: 0; }
 .pedal-row { display: flex; align-items: stretch; gap: 6px; }
 #pedal-hint { width: 0; min-width: 100%; }  /* Wraps to the pedal's width, never widens the column */
 #status-audio.warn { color: var(--warn); }
-#pedal { height: calc(100vh - 150px); aspect-ratio: 560 / 782; }
+#pedal { height: calc(100vh - var(--chrome)); aspect-ratio: 560 / 782; }
 #pedal svg { width: 100%; height: 100%; user-select: none; touch-action: none; }
 .exp-slider { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 10px 0; font-size: 12px; color: var(--dim); }
 .exp-slider input { flex: 1; writing-mode: vertical-lr; direction: rtl; width: 22px; }
@@ -71,8 +108,8 @@ main { flex: 1; min-height: 0; }
 .seg button.on { background: #1d5f58; border-color: var(--accent); color: #fff; }
 .pedal-col.console > .pedal-row, .pedal-col.console > .pedal-setup, .pedal-col.console > #pedal-hint { display: none; }
 .pedal-col:not(.console) > #console-pane { display: none; }
-#console-pane { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - 150px);
-  width: calc((100vh - 220px) * 560 / 782 + 40px); min-width: 380px; }
+#console-pane { display: flex; flex-direction: column; gap: 8px; height: calc(100vh - var(--chrome));
+  width: calc((100vh - var(--chrome) - 70px) * 560 / 782 + 40px); min-width: 380px; }
 #console-pane .row-controls { margin-top: 0; align-items: center; gap: 6px; }
 #console-pane label { display: flex; align-items: center; gap: 3px; font-size: 12px; color: var(--dim); }
 #con-log { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 6px 8px; background: var(--bg); border: 1px solid var(--line);

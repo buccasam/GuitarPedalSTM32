@@ -35,9 +35,7 @@ test('the preset step waits for a chain; Build + flash for Live mode and a pedal
   assert.equal(s.blocked('preset'), null);
   assert.match(s.blocked('flash'), /Live pedal mode/);
   s.setMode('live');
-  assert.match(s.blocked('flash'), /Connect the pedal/);
-  s.pedalConnected('flinch');
-  assert.equal(s.blocked('flash'), null);
+  assert.equal(s.blocked('flash'), null);  // No pedal connected: flashed by the ST-LINK, or downloaded
   assert.match(s.blocked('save-folder'), /folder/);
 });
 
@@ -53,6 +51,24 @@ test('Samples mode: needs build until this graph is built', () => {
   s.editChain('k1');  // Undone back to what was built and saved
   assert.equal(s.chainState, 'built');
   assert.equal(s.chainDirty, false);
+  s.editChain('k1', true);  // A module moved: saved, not rebuilt
+  assert.equal(s.chainState, 'built');
+  assert.equal(s.chainDirty, true);
+  s.chainSaved('mine');
+  assert.equal(s.chainDirty, false);
+});
+
+test('changing a setting with no preset open starts a new one, unsaved', () => {
+  const s = ready();
+  s.openChain({ name: 'mine', key: 'k' });
+  s.editPreset();
+  assert.deepEqual(s.preset, { name: '', builtin: false, madeFor: 'mine', dirty: true });
+  assert.deepEqual(s.unsaved(), [{ kind: 'preset', name: 'the new preset' }]);
+  assert.equal(s.presetWarning, null);
+  s.editTrigger();
+  assert.equal(s.unsaved()[1].name, 'the new triggers');
+  s.closePreset();
+  assert.equal(s.preset, null);
 });
 
 test('Live mode: the pedal\'s chain, what was flashed, and what the preset step works on', () => {

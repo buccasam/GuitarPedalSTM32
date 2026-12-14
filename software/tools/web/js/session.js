@@ -88,10 +88,12 @@ export class Session {
     this.changed();
   }
 
-  // The graph on screen changed (key: its chainKey)
-  editChain(key) {
+  // The graph on screen changed (key: its chainKey). touched: a change worth saving even if it builds the same
+  // (a module moved)
+  editChain(key, touched = false) {
     if (!this.chain) return;
     this.chain.key = key;
+    if (touched) this.chain.touched = true;
     this.changed();
   }
 
@@ -100,12 +102,13 @@ export class Session {
     this.chain.name = name;
     this.chain.builtin = false;
     this.chain.loadedKey = this.chain.key;
+    this.chain.touched = false;
     if (startup) this.chain.startup = { preset: startup.preset || '', trigger: startup.trigger || '' };
     this.changed();
   }
 
   get chainDirty() {
-    return Boolean(this.chain && this.chain.key !== this.chain.loadedKey);
+    return Boolean(this.chain && (this.chain.touched || this.chain.key !== this.chain.loadedKey));
   }
 
   openPreset({ name, builtin = false, madeFor = '' }) {
@@ -113,15 +116,21 @@ export class Session {
     this.changed();
   }
 
+  // A setting changed. With no preset open, the settings are a new preset, not saved yet (name '')
   editPreset() {
-    if (this.preset && !this.preset.dirty) {
-      this.preset.dirty = true;
-      this.changed();
-    }
+    if (this.preset?.dirty) return;
+    if (this.preset) this.preset.dirty = true;
+    else this.preset = { name: '', builtin: false, madeFor: this.playingChain, dirty: true };
+    this.changed();
   }
 
-  presetSaved(name) {
-    this.preset = { name, builtin: false, madeFor: this.chain?.name ?? '', dirty: false };
+  closePreset() {
+    this.preset = null;
+    this.changed();
+  }
+
+  presetSaved(name, madeFor = this.playingChain) {
+    this.preset = { name, builtin: false, madeFor, dirty: false };
     this.changed();
   }
 
@@ -131,10 +140,10 @@ export class Session {
   }
 
   editTrigger() {
-    if (this.trigger && !this.trigger.dirty) {
-      this.trigger.dirty = true;
-      this.changed();
-    }
+    if (this.trigger?.dirty) return;
+    if (this.trigger) this.trigger.dirty = true;
+    else this.trigger = { name: '', builtin: false, dirty: true };
+    this.changed();
   }
 
   triggerSaved(name) {
@@ -200,10 +209,10 @@ export class Session {
       case 'build':
         if (!this.chain) return 'Choose a chain first';
         return null;
-      case 'flash':
+      case 'flash':  // Not the pedal's connection: run locally the helper flashes through the ST-LINK, and hosted
+        // with no pedal connected the firmware is downloaded to flash with STM32CubeProgrammer
         if (!this.chain) return 'Choose a chain first';
         if (this.mode !== 'live') return 'Build + flash is for Live pedal mode';
-        if (!this.pedal.connected) return 'Connect the pedal first';
         return null;
       case 'triggers':
         return null;
@@ -221,8 +230,8 @@ export class Session {
   unsaved() {
     const out = [];
     if (this.chainDirty) out.push({ kind: 'chain', name: this.chain.name });
-    if (this.preset?.dirty) out.push({ kind: 'preset', name: this.preset.name });
-    if (this.trigger?.dirty) out.push({ kind: 'trigger', name: this.trigger.name });
+    if (this.preset?.dirty) out.push({ kind: 'preset', name: this.preset.name || 'the new preset' });
+    if (this.trigger?.dirty) out.push({ kind: 'trigger', name: this.trigger.name || 'the new triggers' });
     return out;
   }
 
@@ -253,7 +262,7 @@ export class Session {
   // A preset loaded on a chain it wasn't made for (WORKFLOW.md, "Decided"): the warning, or null
   get presetWarning() {
     const p = this.preset, chain = this.playingChain;
-    if (!p || !p.madeFor || !chain || p.madeFor === chain) return null;
+    if (!p || !p.name || !p.madeFor || !chain || p.madeFor === chain) return null;
     return `${p.name} was made for ${p.madeFor}: some settings were skipped, and the rest may not sound as intended`;
   }
 

@@ -1,4 +1,4 @@
-// The Envelope tab's drawings: the input level over time with both envelopes and their trigger levels (drag one
+// The Triggers screen's drawings: the input level over time with both envelopes and their trigger levels (drag one
 // to move it), and each envelope's attack/hold/release shape.
 //
 // Level data comes from live listening (a point per ms, from the render tool's trace) or from the pedal's
@@ -193,7 +193,7 @@ export class EnvScope {
     if (!visible.length) {
       g.fillStyle = '#8c96a1';
       g.textAlign = 'center';
-      g.fillText('No input yet: 🎧 Listen (input: Samples tab), or connect the pedal and play', (left + right) / 2, h / 2);
+      g.fillText('No input yet: 🎧 Listen (Samples mode), or connect the pedal and play', (left + right) / 2, h / 2);
     }
   }
 }

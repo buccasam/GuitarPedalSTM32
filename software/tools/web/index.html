@@ -8,38 +8,61 @@
 </head>
 <body>
 <header>
-  <h1>Pedal</h1>
-  <nav>
-    <button class="tab" data-tab="chain">Chain editor</button>
-    <button class="tab active" data-tab="play">Play</button>
-    <button class="tab" data-tab="env">Envelope</button>
-    <button class="tab" data-tab="pitch">Pitch</button>
-    <button class="tab" data-tab="render">Samples</button>
-  </nav>
-  <label class="chain-pick" title="The chain every tab works on. With the virtual pedal it restarts on the new chain; a connected pedal runs the chain flashed on it">Chain <select id="chain"></select></label>
-  <label class="chain-pick" title="The envelope file in use (app/envelopes/&lt;name&gt;.cpp): picking one puts its detector and envelope settings in place now. Save them from the Envelope tab">Envelope <select id="envfile"></select></label>
-  <div class="status">
-    <span id="status-audio"></span>
-    <span class="listen" title="Hear the Play tab's chain and settings on this computer, live: the pedal's code runs on the PC (input: Samples tab)">
-      <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
-      <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
-    </span>
-    <button id="vconnect" class="local-only" title="Play your guitar through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">🎸 Virtual pedal</button>
-    <button id="connect">Connect pedal</button>
+  <div class="session-row">
+    <h1>Pedal</h1>
+    <button id="mode-btn" class="session-pick" title="How you hear the pedal: change it here (asks before losing unsaved work)">Mode</button>
+    <label class="session-pick" title="The pedal the chain is for: decides the CPU budget and what fits">Hardware
+      <select id="hw-select"></select></label>
+    <label class="session-pick" title="How the envelopes react to your instrument: calibrated once per instrument, used by every chain and preset">Triggers
+      <select id="envfile"></select></label>
+    <button id="calibrate" title="Calibrate the triggers for your instrument: levels, re-arm, the detector">Calibrate…</button>
+    <div class="status">
+      <span id="status-audio"></span>
+      <span class="listen mode-samples" title="Hear the chain and settings on this computer, live: the pedal's code runs on the server (input: the Input screen)">
+        <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
+        <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
+      </span>
+      <button id="vconnect" class="local-only mode-virtual" title="Play your instrument through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">🎸 Start virtual pedal</button>
+      <button id="connect" class="mode-live">Connect pedal</button>
+    </div>
   </div>
+  <nav class="steps-row">
+    <div class="step" role="button" tabindex="0" id="step-chain" data-screen="chain" title="The pedal's structure: modules, wiring, pitch detection. Changes need a build">
+      <span class="step-num">1</span> Chain <select id="chain" title="The chain: every screen works on it"></select>
+      <span class="step-state" id="step-chain-state"></span></div>
+    <span class="seg" id="chain-views" hidden><button data-view="wiring" class="on">Wiring</button><button data-view="pitch">Pitch detection</button></span>
+    <span class="step-arrow">→</span>
+    <div class="step" role="button" tabindex="0" id="step-preset" data-screen="preset" title="The sound: every setting here changes live">
+      <span class="step-num">2</span> Preset <b id="step-preset-name"></b>
+      <span class="step-state" id="step-preset-state"></span></div>
+    <span class="steps-gap"></span>
+    <div class="step minor" role="button" tabindex="0" id="step-triggers" data-screen="triggers" title="How the envelopes react to your instrument">Triggers <span class="step-state" id="step-triggers-state"></span></div>
+    <div class="step minor mode-samples" role="button" tabindex="0" id="step-input" data-screen="input" title="What plays through the chain: a sample or a test sound">Input</div>
+    <span class="step-why" id="step-why"></span>
+  </nav>
+  <div id="preset-warning" class="banner" hidden></div>
 </header>
+
+<div id="landing" hidden><div class="landing-box">
+  <h2>How do you want to hear your pedal?</h2>
+  <div class="mode-cards" id="mode-cards"></div>
+  <h2>Which pedal is it for?</h2>
+  <div class="hw-cards" id="hw-cards"></div>
+  <p class="hint" id="landing-msg"></p>
+  <div class="landing-buttons"><button id="landing-cancel">Cancel</button><button id="landing-go" class="primary">Start</button></div>
+</div></div>
 
 <div id="vp-dialog" hidden><div class="modal-box vp-box">
   <h2>Virtual pedal</h2>
-  <p class="hint">The pedal's own firmware (the chain picked in the top bar, its envelope file, the app that reads the knobs and
+  <p class="hint">The pedal's own firmware (the chain chosen in step 1, the triggers, the app that reads the knobs and
     switches) runs on this computer, with your audio interface in place of the pedal's codec. Plug the guitar into
-    the interface and play: the Play tab's knobs, toggles and footswitches act exactly as the pedal's.</p>
+    the interface and play: the Preset screen's knobs, toggles and footswitches act exactly as the pedal's.</p>
   <div class="vp-grid">
     <label title="ASIO is the interface's own low-latency driver: use it when there is one. Windows audio (WASAPI) can be far slower through some drivers: ~200 ms on a Scarlett Solo">Driver</label><select id="vp-driver"></select>
     <label class="vp-wasapi">Input</label><select id="vp-in" class="vp-wasapi"></select>
     <label>Guitar on channel</label><input id="vp-channel" type="number" min="1" max="16" value="1">
     <label class="vp-wasapi">Output</label><select id="vp-out" class="vp-wasapi"></select>
-    <label title="The interface's level isn't the pedal's: set this so the Envelope tab shows what the pedal would see">Input gain (dB)</label><input id="vp-gain" type="number" step="1" value="0">
+    <label title="The interface's level isn't the pedal's: set this so the Triggers screen shows what the pedal would see">Input gain (dB)</label><input id="vp-gain" type="number" step="1" value="0">
     <label class="vp-wasapi" title="Leave off: exclusive mode gives ~7 ms, and needs the interface to itself (close other programs using it). Shared mode lets other programs play too, but adds ~50 ms: too much to play through">Shared mode (~50 ms)</label><input id="vp-shared" type="checkbox" class="vp-wasapi">
   </div>
   <p class="hint" id="vp-msg"></p>
@@ -135,14 +158,14 @@
     <div class="chain-toolbar">
       <button id="chain-new">New</button>
       <label>Name <input id="chain-name" size="14" spellcheck="false"></label>
-      <label title="The envelope file (calibration and shape) the chain starts with: app/envelopes/&lt;name&gt;.cpp, made in the Envelope tab">Envelope <select id="chain-envelope"></select></label>
+      <label title="The envelope file (calibration and shape) the chain starts with: app/envelopes/&lt;name&gt;.cpp, made in the Triggers screen">Envelope <select id="chain-envelope"></select></label>
       <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
       <label title="How many input envelopes the chain has (env1, env2...): up to 4. They share one level detector">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
-      <label title="The pitch detector the chain runs with (a preset from the Pitch tab), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
+      <label title="The pitch detector the chain runs with (a tracking mode from Pitch detection), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
       <button id="chain-code">Show code</button>
       <button id="chain-save">Save</button>
-      <button id="chain-build">Build</button>
-      <button id="chain-flash" class="primary">Build + flash</button>
+      <button id="chain-build" class="not-live">Build</button>
+      <button id="chain-flash" class="primary mode-live">Build + flash</button>
       <span id="chain-msg"></span>
     </div>
     <div class="chain-body">
@@ -201,7 +224,7 @@
     <div class="col pitch-set-col">
       <div class="panel">
         <div class="panel-head"><h2>Pitch detection</h2></div>
-        <p class="hint file-only">Finds the notes in the Samples tab's input: <b id="pitch-input"></b>. Not wired to any
+        <p class="hint file-only">Finds the notes in the input (the Input screen, Samples mode): <b id="pitch-input"></b>. Not wired to any
           effect yet: this is for choosing the detector and its settings.</p>
         <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
           interface's input (start it with 🎸 Virtual pedal, top right). Not wired to any effect yet.</p>
@@ -213,7 +236,7 @@
         </div>
         <p class="hint" id="pitch-preset-info"></p>
         <div class="pitch-grid" id="pitch-settings">
-          <label title="File: the Samples tab's input, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
+          <label title="File: the Input screen's sample or test sound, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
           <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live" class="local-only">Live</button></div>
           <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
           <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
@@ -258,11 +281,11 @@
           <input id="pitch-hop" type="number" min="1" max="100" step="1" value="10">
           <label title="A note shows once it's been found this many readings in a row, and goes once it's been missing as many: stops flicker, adds delay">Steady readings</label>
           <input id="pitch-steady" type="number" min="1" max="20" step="1" value="2">
-          <label class="file-only" title="Find the notes in the input, or in what the chain (top bar) makes of it: try the rectifier's octaves">Listen to</label>
+          <label class="file-only" title="Find the notes in the input, or in what the chain makes of it: try the rectifier's octaves">Listen to</label>
           <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
         </div>
         <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
-        <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Samples tab.</p>
+        <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Input screen.</p>
         <p class="hint" id="pitch-stats"></p>
       </div>
       <div class="panel mono-view pitch-tuner-panel" title="How far the note is from the nearest note (A4 = 440 Hz), in cents. Green: within 5">
@@ -319,7 +342,7 @@
         <h3 class="local-only">Record</h3>
         <div class="row-controls rec-row local-only">
           <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
-          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch tab, Live), what it showed is saved next to it">⏺ Record</button>
+          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch detection, Live), what it showed is saved next to it">⏺ Record</button>
         </div>
         <p class="hint local-only">With 🎸 Virtual pedal on: saves <b>samples/recordings/&lt;name&gt;.wav</b> and picks it here, to label.
           <span id="rec-msg"></span></p>

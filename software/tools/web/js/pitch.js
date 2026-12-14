@@ -1,4 +1,4 @@
-// Pitch tab: note names, chord naming, and the drawings (keyboard, fretboard, note timeline) for what the
+// Pitch detection (the Chain screen's test panel): note names, chord naming, and the drawings (keyboard, fretboard, note timeline) for what the
 // pitch detector (pedal/lib/pitch) found. The detector runs in the render tool; this only shows its frames:
 // [seconds, level dB, held main index, [[midi, strength], ...] found, [[midi, strength], ...] held].
 

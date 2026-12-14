@@ -153,7 +153,9 @@ Two rows:
   - *built* / *on the pedal*
 
 Clicking a step opens it. A step that can't be used yet is greyed out with the reason in words: the Preset step
-before a chain is chosen, or the Chain step's Build + flash in Live pedal mode with no pedal connected.
+before a chain is chosen. Build + flash doesn't need the pedal connected: run locally, the helper flashes through
+the ST-LINK; on the hosted site with no pedal connected it becomes **Build + download** (a `.hex` to flash with
+STM32CubeProgrammer).
 
 ### Steps and screens
 

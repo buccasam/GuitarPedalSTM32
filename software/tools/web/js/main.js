@@ -13,6 +13,8 @@ import { check, generate, parseSetup, parseEnvelope, chainExtras, missingSources
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
+import { Session, MODES, HARDWARE } from './session.js';
+import { chainKey } from './files.js';
 
 const $ = (id) => document.getElementById(id);
 const h = (tag, props = {}, ...children) => {
@@ -85,16 +87,157 @@ async function api(path, body) {
   return data;
 }
 
-// ---- Tabs ----
+// ---- Session: the mode, the hardware, the steps (WORKFLOW.md) ----
 
-for (const b of document.querySelectorAll('.tab')) {
+const SESSION_KEY = 'pedal.session';
+const session = new Session();
+try { session.restore(JSON.parse(localStorage.getItem(SESSION_KEY) || 'null')); } catch { /* a fresh start */ }
+session.onChange(() => {
+  localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+  showSession();
+});
+
+// Loading a preset, an envelope file or the pedal's state: changes that aren't the user's
+let applying = 0;
+async function applyingDo(fn) {
+  applying++;
+  try { return await fn(); } finally { applying--; }
+}
+
+// The screens, and the page each shows (the Chain screen has two: the wiring and the pitch detection)
+const SCREENS = { chain: 'tab-chain', preset: 'tab-play', triggers: 'tab-env', input: 'tab-render' };
+let screen = 'preset';
+let chainView = 'wiring';
+function showScreen(name, { force = false } = {}) {
+  const why = name === 'preset' && !force ? session.blocked('preset') : null;
+  if (why) { log(why, 'err'); return; }
+  if (name === 'input' && session.mode !== 'samples') name = 'preset';
+  screen = name;
+  const page = name === 'chain' && chainView === 'pitch' ? 'tab-pitch' : SCREENS[name];
+  document.querySelectorAll('.tab-page').forEach((p) => p.classList.toggle('active', p.id === page));
+  document.querySelectorAll('.step').forEach((b) => b.classList.toggle('active', b.dataset.screen === name));
+  $('chain-views').hidden = name !== 'chain';
+  if (page === 'tab-render') redrawPlots();
+  if (page === 'tab-env') drawEnvCurves();
+  if (page === 'tab-pitch') showPitchTab();
+}
+for (const b of document.querySelectorAll('.step')) {
+  b.addEventListener('click', (e) => { if (e.target.tagName !== 'SELECT') showScreen(b.dataset.screen); });
+  b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === b) showScreen(b.dataset.screen); });
+}
+for (const b of $('chain-views').querySelectorAll('button')) {
   b.addEventListener('click', () => {
-    document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t === b));
-    document.querySelectorAll('.tab-page').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + b.dataset.tab));
-    if (b.dataset.tab === 'render') redrawPlots();
-    if (b.dataset.tab === 'env') drawEnvCurves();
-    if (b.dataset.tab === 'pitch') showPitchTab();
+    chainView = b.dataset.view;
+    for (const x of $('chain-views').querySelectorAll('button')) x.classList.toggle('on', x === b);
+    showScreen('chain');
   });
+}
+$('calibrate').addEventListener('click', () => showScreen('triggers'));
+
+const STATE_TEXT = { 'needs-build': 'needs build', built: 'built', 'needs-flash': 'needs Build + flash', 'on-pedal': 'on the pedal' };
+const STATE_ABOUT = {
+  'needs-build': 'The chain as shown isn\'t built yet: it builds by itself when you listen or render (a few seconds)',
+  built: 'What you hear is this chain as shown',
+  'needs-flash': 'The pedal doesn\'t run this chain as shown: Build + flash puts it there',
+  'on-pedal': 'The pedal runs this chain as shown',
+};
+function showSession() {
+  const m = session.mode;
+  for (const k of Object.keys(MODES)) document.body.classList.toggle('m-' + k, m === k);
+  $('mode-btn').textContent = m ? `${MODES[m].label} ▾` : 'Choose a mode';
+  $('hw-select').value = session.hardware ?? '';
+  // ① Chain
+  const cs = session.chainState;
+  const st = $('step-chain-state');
+  st.textContent = [session.chainDirty ? '● unsaved' : '', STATE_TEXT[cs] ?? ''].filter(Boolean).join(' · ');
+  st.className = `step-state ${session.chainDirty ? 'dirty' : cs ?? ''}`;
+  st.title = [session.chainDirty ? 'Changes not saved to the chain file yet' : '', STATE_ABOUT[cs] ?? ''].filter(Boolean).join('. ');
+  // ② Preset
+  const p = session.preset;
+  $('step-preset-name').textContent = p ? (p.name || 'new') : 'start-up';
+  $('step-preset-name').title = p ? '' : 'The settings the chain starts with: no preset loaded';
+  $('step-preset-state').textContent = p?.dirty ? '● unsaved' : '';
+  $('step-preset-state').className = 'step-state' + (p?.dirty ? ' dirty' : '');
+  const why = session.blocked('preset');
+  $('step-preset').classList.toggle('blocked', Boolean(why));
+  $('step-preset').title = why || 'The sound: every setting here changes live';
+  $('step-triggers-state').textContent = session.trigger?.dirty ? '●' : '';
+  $('step-triggers-state').className = 'step-state' + (session.trigger?.dirty ? ' dirty' : '');
+  // Warnings: a preset made for another chain; live changes the pedal won't start with
+  const warn = session.presetWarning;
+  $('preset-warning').hidden = !warn;
+  $('preset-warning').textContent = warn ? `⚠ ${warn}. Save it to keep it for this chain.` : '';
+  const lost = session.lostAtPowerOff();
+  $('step-why').textContent = lost.length ? '⚠ lost at power-off' : '';
+  $('step-why').title = lost.length ? `Live changes last until the pedal is switched off: ${lost.join('; ')}. `
+    + 'Save them, then Build + flash to make the pedal start with them' : '';
+  $('chain-flash').disabled = Boolean(session.blocked('flash'));
+  $('chain-flash').title = session.blocked('flash') || (hosted
+    ? (link.connected && !link.virtual ? 'Build the firmware and flash it over the pedal\'s serial port (ST\'s bootloader)'
+      : `No pedal connected: build the firmware and download it as a .hex file, ${FLASH_HINT}`)
+    : 'Build the firmware and flash it through the ST-LINK');
+  $('chain-flash').textContent = hosted && !(link.connected && !link.virtual) ? 'Build + download' : 'Build + flash';
+}
+
+// The hardware, in the header: decides the CPU budget
+for (const [k, v] of Object.entries(HARDWARE)) $('hw-select').append(h('option', { value: k, textContent: `${v.label} (${v.chip})` }));
+$('hw-select').addEventListener('change', (e) => {
+  session.setHardware(e.target.value);
+  editor.draw(); buildPalette(); showInspector();
+});
+
+// ---- Landing page: how to hear the pedal, and which pedal it's for ----
+
+let landingPick = {};
+function openLanding() {
+  landingPick = { mode: session.mode, hardware: session.hardware };
+  const cards = $('mode-cards');
+  cards.innerHTML = '';
+  for (const [k, m] of Object.entries(MODES)) {
+    const problem = session.modeProblem(k);
+    const card = h('button', { className: 'card' + (landingPick.mode === k ? ' on' : ''), disabled: Boolean(problem) },
+      h('b', { textContent: m.label }), h('span', { textContent: `“${m.for}”` }),
+      h('span', { className: 'hint', textContent: `Sound from ${m.sound}. Needs ${m.needs}.` }));
+    if (problem) card.append(h('span', { className: 'why', textContent: problem }));
+    card.addEventListener('click', () => { landingPick.mode = k; openLandingCards(); });
+    card.dataset.mode = k;
+    cards.append(card);
+  }
+  const hw = $('hw-cards');
+  hw.innerHTML = '';
+  for (const [k, v] of Object.entries(HARDWARE)) {
+    const card = h('button', { className: 'card' + (landingPick.hardware === k ? ' on' : '') },
+      h('b', { textContent: `GuitarPedal ${v.label}` }), h('span', { className: 'hint', textContent: TARGETS[k].about }));
+    card.dataset.hw = k;
+    card.addEventListener('click', () => { landingPick.hardware = k; openLandingCards(); });
+    hw.append(card);
+  }
+  $('landing-cancel').hidden = !session.ready;
+  openLandingCards();
+  $('landing').hidden = false;
+}
+function openLandingCards() {
+  for (const c of $('mode-cards').children) c.classList.toggle('on', c.dataset.mode === landingPick.mode);
+  for (const c of $('hw-cards').children) c.classList.toggle('on', c.dataset.hw === landingPick.hardware);
+  $('landing-go').disabled = !landingPick.mode || !landingPick.hardware;
+  $('landing-msg').textContent = !landingPick.mode ? 'Pick how you\'ll hear it.' : !landingPick.hardware ? 'Pick the pedal.' : '';
+}
+$('mode-btn').addEventListener('click', openLanding);
+$('landing-cancel').addEventListener('click', () => { $('landing').hidden = true; });
+$('landing-go').addEventListener('click', async () => {
+  $('landing').hidden = true;
+  const changed = landingPick.mode !== session.mode;
+  session.setHardware(landingPick.hardware);
+  if (changed) await setMode(landingPick.mode);
+  editor.draw(); buildPalette(); showInspector();
+});
+
+// A new mode: stop what the old one had running (the pedal's connection, the virtual pedal, listening)
+async function setMode(mode) {
+  if (link.connected && (mode !== 'virtual' || !link.virtual) && (mode !== 'live' || link.virtual)) await link.disconnect();
+  if (mode !== 'samples' && livePlayer.running) livePlayer.stop();
+  session.setMode(mode);
+  if (screen === 'input' && mode !== 'samples') showScreen('preset');
 }
 
 // ---- Messages: errors and news pop up in the corner; everything goes to the browser's console too ----
@@ -251,6 +394,8 @@ async function sync() {
   syncSources();
   state.loadDump(dump.lines);
   await link.command('watch on', { quiet: true });
+  if (link.virtual) savedChainBuilt();
+  else session.pedalConnected(state.chain);
   log(`pedal: chain '${state.chain}', ${state.params.length} parameters, ${state.routes.length} routes`, 'info');
 }
 
@@ -277,6 +422,7 @@ function setOnline(online) {
 
 $('connect').addEventListener('click', async () => {
   if (link.connected) { await link.disconnect(); return; }
+  if (session.mode !== 'live') await setMode('live');
   if (!PedalLink.supported()) { log('This browser has no Web Serial: use Chrome or Edge.', 'err'); return; }
   try {
     await link.connect();
@@ -294,6 +440,7 @@ link.addEventListener('close', async () => {
   pitchLiveStop(false);
   pitchRecEnded();
   setOnline(false);
+  session.pedalDisconnected();
   log('pedal disconnected: working offline', 'info');
   hwTouched.clear();
   await loadOffline(state.chain || 'flinch');
@@ -388,13 +535,29 @@ async function loadOffline(chain) {
 
 // The chain picker in the top bar: every tab works on this chain
 const LAST_CHAIN_KEY = 'pedal.chain';
+// "chain mine and the new preset": what unsaved() lists, in words
+const unsavedText = (list) => list.map((u) => (u.name.startsWith('the new') ? u.name : `${u.kind} ${u.name}`)).join(' and ');
+
 async function selectChain(name, { force = false } = {}) {
   if (!name || (name === state.chain && !force)) return;
   localStorage.setItem(LAST_CHAIN_KEY, name);
+  // The triggers are the instrument's, not the chain's (WORKFLOW.md): the values in use, saved or not, stay
+  const keep = session.trigger ? envelopeLines() : [];
   if (link.virtual) await restartVirtual(name);
   else if (!link.connected) await loadOffline(name);
+  else return;  // A connected pedal runs the chain flashed on it
+  await applyingDo(async () => {
+    for (const line of keep) if (state.byId.has(line.split(' ')[1])) await send(line);
+  });
 }
-$('chain').addEventListener('change', (e) => selectChain(e.target.value));
+$('chain').addEventListener('change', (e) => {
+  const lose = session.wouldLose('chain');
+  if (lose.length && !confirm(`Unsaved changes to ${unsavedText(lose)} will be lost. Switch chain anyway?`)) {
+    e.target.value = state.chain;
+    return;
+  }
+  selectChain(e.target.value);
+});
 
 // ---- The pedal picture ----
 
@@ -1215,15 +1378,16 @@ function buildEnvelopeLists() {
 
 let envInfoChain = null;  // The chain the Envelope file picker was last set for
 function showEnvelopeInfo() {
-  if (state.chain !== envInfoChain && envelopes.includes(state.envelope)) {
+  if (state.chain !== envInfoChain && envelopes.includes(state.envelope) && !session.trigger) {
     envInfoChain = state.chain;
     $('envfile').value = state.envelope;  // A new chain: it starts with its own file
+    session.openTrigger({ name: state.envelope });
   }
   $('envfile-name').textContent = $('envfile').value;
   $('envfile-info').textContent =
     (state.chain ? `Chain '${state.chain}' starts with envelope '${state.envelope || '?'}'. ` : '') +
     'These settings live in envelope files (software/pedal/app/envelopes/<name>.cpp), not in presets. Picking a ' +
-    "file in the top bar puts its settings in place now; a saved file reaches the pedal with the next Build + flash " +
+    "file in the header (Triggers) puts its settings in place now; a saved file reaches the pedal with the next Build + flash " +
     'of a chain that uses it (each chain picks its file in the chain editor). What the envelopes drive is set in ' +
     'Play, on each parameter (⇢), and kept in presets.';
 }
@@ -1239,7 +1403,10 @@ $('envfile').addEventListener('change', async () => {
   // A file older than a setting (hcurve, ...) doesn't name it: that setting goes back to its default
   const named = new Set(env.lines.map((l) => l.trim().split(/\s+/)[1]));
   const missing = state.params.filter((p) => ENV_IDS.test(p.id) && !named.has(p.id)).map((p) => `set ${p.id} ${fmt(p.def)}`);
-  for (const line of [...missing, ...env.lines]) if (!(await send(line)).ok) errors++;
+  await applyingDo(async () => {
+    for (const line of [...missing, ...env.lines]) if (!(await send(line)).ok) errors++;
+  });
+  session.openTrigger({ name });
   log(`loaded envelope '${name}'` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
 });
 
@@ -1255,6 +1422,7 @@ async function saveEnvelope(name) {
   $('envfile').value = name;
   buildEnvelopeLists();
   $('envfile').value = name;
+  session.triggerSaved(name);
   const users = chains.filter((c) => c.envelope === name).map((c) => c.name);
   log(`saved app/envelopes/${name}.cpp` +
     (users.length ? `: ${users.join(', ')} start with it from their next build` : ': no chain uses it yet (pick it in the chain editor)'), 'info');
@@ -1431,6 +1599,7 @@ async function flashChain(chain) {
       if (link.connected && !link.virtual) {
         await serialFlash(chain, (text) => log(`flashing ${chain}: ${text}`, 'info'));
         log(`flashed ${chain}`, 'info');
+        if (session.chain?.name === chain) session.chainFlashed();
         return;
       }
       downloadFirmware(chain);
@@ -1445,6 +1614,7 @@ async function flashChain(chain) {
     const r = await api('flash', { chain });
     if (!r.ok) { log(`flash failed: ${(r.err || r.log || '').split('\n').slice(-3).join(' ')}`, 'err'); return; }
     log(`flashed ${chain} in ${r.seconds} s: reading the pedal again`, 'info');
+    if (session.chain?.name === chain) session.chainFlashed();
     if (link.connected) {
       await new Promise((res) => setTimeout(res, 2500));
       await sync();
@@ -1481,13 +1651,16 @@ async function loadPreset(pr) {
     lines.unshift(...missing.map((p) => `set ${p.id} ${fmt(p.def)}`));
   }
   let errors = 0;
-  for (const line of lines) {
-    const r = await send(line);
-    if (!r.ok) { errors++; log(`preset '${pr.name}': ${line}: ${r.error}`, 'err'); }
-  }
-  if (link.connected) await sync();
-  else state.changed('all');
+  await applyingDo(async () => {
+    for (const line of lines) {
+      const r = await send(line);
+      if (!r.ok) { errors++; log(`preset '${pr.name}': ${line}: ${r.error}`, 'err'); }
+    }
+    if (link.connected) await sync();
+    else state.changed('all');
+  });
   pickPreset(pr.name);
+  session.openPreset({ name: pr.name, madeFor: presetChain(pr.text) });
   log(`loaded preset '${pr.name}'` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
 }
 
@@ -1515,6 +1688,7 @@ async function savePreset(name) {
   list.push({ name, text: await presetText(), saved: new Date().toISOString() });
   pickPreset(name);
   savePresets(list);
+  session.presetSaved(name, state.chain);
   log(`saved preset '${name}'`, 'info');
 }
 
@@ -1554,8 +1728,19 @@ function download(name, text) {
 // ---- Keeping the views up to date ----
 
 let rebuildQueued = false;
+let presetChainSeen = '';
 state.addEventListener('change', (e) => {
   const what = e.detail;
+  if (what === 'all' && state.chain !== presetChainSeen) {
+    // Another chain: it starts with its default preset (or none), whatever was open
+    presetChainSeen = state.chain;
+    const def = chainDefault();
+    if (def) session.openPreset({ name: def, madeFor: state.chain });
+    else session.closePreset();
+  } else if (what !== 'all' && !applying) {
+    if (what.startsWith('param:') && ENV_IDS.test(what.slice(6))) session.editTrigger();
+    else session.editPreset();
+  }
   if (what === 'all' || what === 'routes' || what.startsWith('range:')) {
     // Several route commands in a row: rebuild once, after the last
     if (!rebuildQueued) {
@@ -1640,8 +1825,7 @@ const TARGETS = {
   pc: { label: 'This laptop', short: 'this laptop', pc: true,
     about: 'This computer running the virtual pedal: one core, timed by tools/bench/bench.py. The pitch detector is scaled from its operation count.' },
 };
-const TARGET_KEY = 'pedal.cpuTarget';
-const target = () => TARGETS[localStorage.getItem(TARGET_KEY)] ? localStorage.getItem(TARGET_KEY) : 'v3';
+const target = () => (session.mode === 'virtual' && !hosted ? 'pc' : session.hardware || 'v3');
 const CPU_BUDGET_KEY = 'pedal.cpuBudget';
 const cpuBudget = () => +(localStorage.getItem(`${CPU_BUDGET_KEY}.${target()}`) || 80);
 const pcFactor = () => cpu?.pc?.factor || 20;  // Pedal cycles per PC ns, for effects
@@ -1716,12 +1900,8 @@ function cpuBox() {
   const budget = cpuBudget();
   const used = total;
   const box = h('div', { className: 'cpu-box' });
-  const targetSel = h('select', { title: 'The hardware the budget is for' },
-    ...Object.entries(TARGETS).map(([k, v]) => h('option', { value: k, textContent: v.label, selected: k === t })));
-  targetSel.addEventListener('change', () => {
-    localStorage.setItem(TARGET_KEY, targetSel.value);
-    editor.draw(); buildPalette(); showInspector();
-  });
+  const targetSel = h('span', { className: 'hint', textContent: TARGETS[t].label,
+    title: 'The hardware the budget is for: change it in the header (the virtual pedal: this computer)' });
   const head = h('div', { className: 'cpu-head' },
     h('b', { textContent: `CPU ~${used.toFixed(1)}%` }),
     h('span', { className: 'hint', textContent: ` of ${budget}% budget · ${Math.max(0, budget - used).toFixed(1)}% left` }));
@@ -1814,7 +1994,7 @@ function showInspector() {
     h('p', { className: 'hint', textContent: m?.desc ?? '' }));
   const built = editorChain === state.chain ? state.params.filter((p) => p.module === n.name && !['on', 'mix'].includes(p.key)) : [];
   if (!built.length) {
-    box.append(h('p', { className: 'hint', textContent: 'Its parameters are listed here once the chain is saved and picked in the top bar.' }));
+    box.append(h('p', { className: 'hint', textContent: 'Its parameters are listed here once the chain is saved and chosen in step 1.' }));
     return;
   }
   const list = h('div', { className: 'param-ref' });
@@ -1835,10 +2015,10 @@ function showInspector() {
 }
 
 editor.addEventListener('select', showInspector);
-editor.addEventListener('change', () => { editing.dirty = true; showInspector(); chainMsg('unsaved changes'); });
+editor.addEventListener('change', () => { chainEdited(); showInspector(); chainMsg('unsaved changes'); });
 $('chain-envelope').addEventListener('change', (e) => {
   editor.graph.envelope = e.target.value;
-  editing.dirty = true;
+  chainEdited();
   chainMsg('unsaved changes');
 });
 for (const [id, key, max] of [['chain-lfos', 'lfos', 8], ['chain-envs', 'envelopes', 4]]) {
@@ -1846,14 +2026,14 @@ for (const [id, key, max] of [['chain-lfos', 'lfos', 8], ['chain-envs', 'envelop
     const v = Math.max(0, Math.min(max, Math.round(+$(id).value || 0)));
     $(id).value = v;
     editor.graph[key] = v;
-    editing.dirty = true;
+    chainEdited();
     chainMsg('unsaved changes');
     showInspector();
   });
 }
 $('chain-pitch').addEventListener('change', (e) => {
   editor.graph.pitch = e.target.value;
-  editing.dirty = true;
+  chainEdited();
   chainMsg('unsaved changes');
   showInspector();
 });
@@ -1870,13 +2050,21 @@ function fillChainPitch() {
 let setupTimer = 0;
 $('chain-setup').addEventListener('input', () => {
   editor.graph.setup = $('chain-setup').value.split('\n');
-  editing.dirty = true;
+  chainEdited();
   chainMsg('unsaved changes');
   clearTimeout(setupTimer);
   setupTimer = setTimeout(showInspector, 400);  // Warnings: an LFO or envelope the chain doesn't have
 });
 
-function openGraph(graph, name, generated) {
+// A change to the chain on screen: unsaved, and maybe not what's playing any more
+function chainEdited() {
+  editing.dirty = true;
+  session.editChain(chainKey(editor.graph), true);
+}
+
+// name: what the editor saves it as; chain: the chain it is (a hand-written chain opens as a copy to save
+// under another name, and is still that chain until saved)
+function openGraph(graph, name, generated, chain = name) {
   editor.load({ ...graph, envelope: graph.envelope || 'default', ...chainExtras(graph) });
   $('chain-setup').value = (graph.setup || []).join('\n');
   fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope);
@@ -1885,6 +2073,7 @@ function openGraph(graph, name, generated) {
   fillChainPitch();
   $('chain-name').value = name;
   editing = { name, generated, dirty: false };
+  session.openChain({ name: chain, builtin: !generated, key: chainKey(editor.graph) });
   $('chain-log').textContent = '';
   chainMsg(generated ? `opened ${name}` : 'copy of a hand-written chain: save it under a new name');
   buildChainList();
@@ -1899,7 +2088,7 @@ async function openInEditor(name) {
   if (c.graph) { openGraph(c.graph, name, true); return; }
   const t = TEMPLATES[name];
   if (!t) { chainMsg(`'${name}' is hand-written and has no graph: New starts a chain to edit`, true); return; }
-  openGraph({ ...t, setup: parseSetup(c.source), envelope: parseEnvelope(c.source) }, name + '2', false);
+  openGraph({ ...t, setup: parseSetup(c.source), envelope: parseEnvelope(c.source) }, name + '2', false, name);
 }
 
 $('chain-new').addEventListener('click', () => {
@@ -1936,6 +2125,7 @@ async function saveChain() {
     return null;
   }
   editing = { name: s.name, generated: true, dirty: false };
+  session.chainSaved(s.name);
   chains = await api('chains');
   editorChain = s.name;
   buildChainList();
@@ -1966,6 +2156,8 @@ async function buildChain(flash) {
       downloadFirmware(name);
       chainMsg(`built ${name} in ${r.seconds} s${size}: downloading pedal-${name}.hex, ${FLASH_HINT}`);
     } else chainMsg(`${flash ? 'flashed' : 'built'} ${name} in ${r.seconds} s${size}`);
+    if (r.ok && flash && (!hosted || (link.connected && !link.virtual))) session.chainFlashed();
+    else if (r.ok && !flash) session.chainBuilt();
     if (r.ok && flash && !hosted && link.connected) {
       log(`flashed '${name}': reading the pedal again`, 'info');
       await new Promise((res) => setTimeout(res, 2500));
@@ -2024,7 +2216,7 @@ $('sample-search').addEventListener('input', () => { clearTimeout(searchTimer); 
 function currentInput() {
   const src = document.querySelector('input[name=render-src]:checked').value;
   if (src === 'sample') {
-    if (!chosenSample) throw new Error('pick a sample in the Samples tab');
+    if (!chosenSample) throw new Error('pick a sample in the Input screen');
     return 'sample:' + chosenSample;
   }
   const kind = $('gen-kind').value;
@@ -2033,7 +2225,7 @@ function currentInput() {
 
 function showRenderWhat() {
   $('render-what').textContent = state.chain
-    ? `Chain '${state.chain}' with the Play tab's settings${state.live ? ' (from the pedal)' : ''}.` : '';
+    ? `Chain '${state.chain}' with the preset's settings${state.live ? ' (from the pedal)' : ''}.` : '';
 }
 
 async function doRender() {
@@ -2058,6 +2250,7 @@ async function doRender() {
     const sample = input.startsWith('sample:') ? input.slice(7) : null;
     if (renderResult?.sample !== sample || !sample) waveView = null;  // A new input: show all of it
     renderResult = { buffers, specs: { dry: spectrum(buffers.dry), wet: spectrum(buffers.wet) }, sample };
+    savedChainBuilt();
     const a = levels(buffers.dry), b = levels(buffers.wet);
     $('levels').textContent = `before: peak ${a.peak} dB, rms ${a.rms} dB · after: peak ${b.peak} dB, rms ${b.rms} dB`;
     msg.textContent = `${chain}: ${buffers.wet.duration.toFixed(2)} s, rendered in ${r.seconds} s`;
@@ -2680,7 +2873,7 @@ function showPitchLive() {
 
 function showPitchTab() {
   let what;
-  try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Samples tab)'; }
+  try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Input screen)'; }
   $('pitch-input').textContent = what;
   if (pitchResult) pitchResult.roll = renderRoll($('pitch-roll'), pitchResult.data, pitchResult.low, pitchResult.high);
   updatePitchButton();
@@ -2810,11 +3003,17 @@ window.addEventListener('resize', () => { if ($('tab-pitch').classList.contains(
 
 // ---- Live listening ----
 
+// The helper built the saved chain to play it: the chain on screen, if it's that one unchanged
+function savedChainBuilt() {
+  if (session.chain?.name === state.chain && !session.chainDirty) session.chainBuilt();
+}
+
 async function startListening() {
   player.stop();
   $('listen').textContent = '… starting';
   try {
     await livePlayer.start(state.chain, currentInput(), state.dump());
+    savedChainBuilt();
   } catch (e) {
     log('listen: ' + e.message, 'err');
     $('listen').textContent = '🎧 Listen';
@@ -2977,16 +3176,24 @@ $('vp-start').addEventListener('click', async () => {
   $('vp-start').disabled = false;
 });
 
+// ---- Leaving the page with unsaved work, or live changes the pedal won't start with ----
+
+window.addEventListener('beforeunload', (e) => {
+  if (!session.unsaved().length && !session.lostAtPowerOff().length) return;
+  e.preventDefault();
+  e.returnValue = '';
+});
+
 // ---- Start ----
 
 async function start() {
   setOnline(false);
   hosted = await api('config').then((c) => c.hosted, () => false);
   document.body.classList.toggle('hosted', hosted);
-  if (hosted) {
-    $('chain-flash').title = 'Build the firmware and flash it over the pedal\'s serial port (ST\'s bootloader). '
-      + `With no pedal connected: download it as a .hex file, ${FLASH_HINT}`;
-  }
+  session.hosted = hosted;
+  if (session.mode && session.modeProblem(session.mode)) session.mode = null;
+  showSession();
+  if (!session.ready) openLanding();
   try {
     [chains, modules, envelopes] = await Promise.all([api('chains'), api('modules'), api('envelopes')]);
     cpu = await api('cpu').catch(() => null);
@@ -2999,6 +3206,7 @@ async function start() {
   await makePedal();
   const last = localStorage.getItem(LAST_CHAIN_KEY);
   await loadOffline(chains.some((c) => c.name === last) ? last : 'flinch');
+  showScreen('preset', { force: true });
   searchSamples();
   if (!PedalLink.supported()) log('No Web Serial in this browser: offline only. Chrome or Edge can connect to the pedal.', 'info');
 }
