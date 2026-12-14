@@ -1,8 +1,11 @@
 # Caddy in front of the web app: HTTPS (a certificate from Let's Encrypt, renewed by itself) and the login.
-# setup.sh installs it to /etc/caddy/Caddyfile, with DOMAIN, LOGIN_NAME and PASSWORD_HASH filled in.
+# setup.sh installs it as one site among others: /etc/caddy/sites/pedal.caddy, with DOMAIN, LOGIN_NAME and
+# PASSWORD_HASH filled in. /etc/caddy/Caddyfile only imports sites/*.caddy, so the server can host other sites
+# (a homepage on the bare domain, say) in files of their own.
 #
 # Web Serial only works on https:// pages, so the site needs this even for a quick test.
-# Another login: caddy hash-password, add a "name hash" line under basicauth, then sudo systemctl reload caddy.
+# Another login: caddy hash-password, add a "name hash" line under basicauth in /etc/caddy/sites/pedal.caddy,
+# then sudo systemctl reload caddy.
 
 DOMAIN {
 	encode gzip

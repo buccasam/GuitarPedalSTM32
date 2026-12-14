@@ -58,11 +58,19 @@ systemctl enable pedal-web
 systemctl restart pedal-web
 
 echo "== Caddy (HTTPS and the login)"
-if ! grep -q "^$DOMAIN " /etc/caddy/Caddyfile 2>/dev/null; then
+# One file per site in /etc/caddy/sites/, so other sites on this server (a homepage) are left alone
+install -d /etc/caddy/sites
+if ! grep -q "^import sites/\*.caddy" /etc/caddy/Caddyfile 2>/dev/null; then
+    [ ! -f /etc/caddy/Caddyfile ] || cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.orig
+    printf '# Each site is a file of its own in /etc/caddy/sites/\nimport sites/*.caddy\n' > /etc/caddy/Caddyfile
+fi
+if [ ! -f /etc/caddy/sites/pedal.caddy ]; then
     echo "Password for '$LOGIN' on https://$DOMAIN:"
     HASH=$(caddy hash-password)
-    sed -e "s|^DOMAIN {|$DOMAIN {|" -e "s|LOGIN_NAME PASSWORD_HASH|$LOGIN $HASH|" "$HERE/Caddyfile" > /etc/caddy/Caddyfile
+    sed -e "s|^DOMAIN {|$DOMAIN {|" -e "s|LOGIN_NAME PASSWORD_HASH|$LOGIN $HASH|" "$HERE/Caddyfile" \
+        > /etc/caddy/sites/pedal.caddy
 fi
+caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null
 systemctl reload caddy || systemctl restart caddy
 
 echo "== Firewall: SSH, HTTP (for the certificate), HTTPS"

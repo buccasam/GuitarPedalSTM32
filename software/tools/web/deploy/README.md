@@ -70,7 +70,8 @@ workspace.
 |---|---|
 | Logs | `journalctl -u pedal-web -f`, `journalctl -u caddy -f` |
 | Restart | `sudo systemctl restart pedal-web` |
-| Another login | `caddy hash-password`, add `name hash` under `basicauth` in `/etc/caddy/Caddyfile`, `sudo systemctl reload caddy` |
+| Another login | `caddy hash-password`, add `name hash` under `basicauth` in `/etc/caddy/sites/pedal.caddy`, `sudo systemctl reload caddy` |
+| Other sites on the server | a file each in `/etc/caddy/sites/<name>.caddy` (`/etc/caddy/Caddyfile` imports them all), then `sudo systemctl reload caddy` |
 | Shared samples | WAV/MP3/FLAC files into `/srv/pedal/samples` (`sudo chown -R pedal: /srv/pedal/samples`), then restart |
 | Workspaces | `/srv/pedal/workspaces/<id>/`: deleted after 180 days unused (`--expire-days` in `pedal-web.service`) |
 | Limits | `--max-live` (live renders at once, 6), `--max-upload-mb` (50); CPU and memory caps in `pedal-web.service` |
