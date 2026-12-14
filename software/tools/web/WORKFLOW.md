@@ -1,0 +1,199 @@
+# Web app workflow: modes, files and what goes where
+
+How the web app is organised for the people using it: what they choose, in what order, what each file holds,
+what changes live and what needs Build + flash, and how the page keeps them from losing work. This is the design
+the UI is being changed towards; where the app works differently today, [From today's app](#from-todays-app)
+says what changes.
+
+## The rule: one home for every setting
+
+Every setting is edited in exactly one place, and saved in exactly one file. Anywhere else it appears, it is
+shown read-only, with a link to where it's edited. If a setting seems to belong in two places, this document is
+wrong and gets fixed first.
+
+## The flow
+
+1. **Mode**: how you hear the pedal. **Live pedal**, **Samples** or **Virtual pedal**.
+2. **Hardware**: which pedal the chain is for (v3.x STM32H7B0 or v4.0 GD32H7): what fits on its CPU and flash.
+3. **Chain**: the pedal's structure. Changing it needs a build (and, in Live pedal mode, a flash).
+4. **Preset**: the sound. Everything here changes live.
+5. **Triggers**: how the envelopes react to your instrument. Calibrated once per instrument, used by every chain
+   and preset.
+
+Steps 1 and 2 are chosen on the landing page, then switchable from the header. Steps 3 and 4 are the main
+work. Step 5 is set once and revisited when the instrument changes.
+
+Everything is switchable at any time. A switch that would lose unsaved work asks first (see
+[Unsaved changes](#unsaved-changes)).
+
+## Modes
+
+| | Live pedal | Samples | Virtual pedal |
+|---|---|---|---|
+| For | "I have the pedal ready: guitar, pedal and amp plugged in" | "I want to hear my pedal using audio samples" | "I want to hear my pedal through my audio interface and instrument" |
+| Sound from | the pedal itself | the render tool on the server (or this PC, locally), from a sample or a generator | the pedal's firmware running on this PC, with the audio interface as its codec |
+| Settings go to | the pedal, as UART commands over Web Serial | the render tool, with each request | the virtual pedal's console |
+| A chain change needs | Build + flash | a build (seconds, automatic) | a build (seconds, automatic) |
+| Knobs and switches | on the pedal and on screen, both ways: turning a real knob moves it on screen | on screen | on screen |
+| Hosted site | yes | yes | no: it needs the computer's own audio interface |
+| Needs | Chrome or Edge, the pedal on its ST-LINK | any browser | serve.py on this PC |
+
+Every mode has the same pedal on screen, with knobs, toggles, footswitches and the expression pedal, to play
+with the sound. Only where the commands go differs.
+
+**Live pedal: the chain on the pedal.** The pedal runs whatever chain was last flashed. On connecting, the page
+reads it. If the chain on screen differs from the flashed one, the header says so ("the pedal runs `flinch`;
+`mychain` has changes: Build + flash") and the preset step works on the **flashed** chain until it's flashed,
+so a slider never points at a parameter the pedal doesn't have.
+
+## Hardware
+
+Asked in every mode, because it decides what fits: each module's CPU cost and the chain's total against the
+budget, flash and RAM. In Live pedal mode the page should read it from the pedal and warn if it doesn't match
+the choice; the firmware doesn't report its hardware yet (a line in `list` would do).
+
+## What changes live, and what needs Build + flash
+
+Checked against the firmware (December 2026):
+
+| Needs Build + flash (the chain) | Changes live (the preset, the triggers) |
+|---|---|
+| The modules, their wiring and names | Every parameter value, each module's mix and on/off |
+| How many LFOs (up to 8) and envelopes (0 to 4) | Routes: knobs, expression pedal, footswitches, toggles, LFOs, envelopes -> parameters; footswitch modes |
+| Pitch detection: whether there is one, and all its settings (one note or chords, algorithm, range, tuning, speed). The firmware sets the detector up once, at start-up (`Chain_Pitch().Init(..., kChainPitch)`) | LFO shape, rate, sync, depth; tempo |
+| What the pedal starts with at power-up: the start-up preset and triggers | Envelope shapes and triggers (`set envN.*`, `set detect.*`) |
+| The hardware it's built for | Expression pedal calibration |
+
+**The pedal doesn't keep live changes.** Until presets can be saved in the pedal's flash (ARCHITECTURE.md,
+"Presets and storage", not built yet), a live change on the pedal lasts until it powers off. To keep it, the
+preset and triggers are saved, and Build + flash makes them what the pedal starts with. The page says so when it
+matters (see [Unsaved changes](#unsaved-changes)).
+
+## Files
+
+Four kinds, in a folder on the user's computer:
+
+```
+My pedals/
+  chains/      mychain.chain
+  presets/     mychain/  mypreset.preset   cleanswell.preset
+  envshapes/   slowswell.envshape
+  triggers/    telebridge.trigger
+```
+
+| File | Holds | Edited in | Copied into |
+|---|---|---|---|
+| `chains/<name>.chain` | the chain's graph (modules, wiring), pitch detection and its settings, how many LFOs and envelopes | the Chain step | - |
+| `presets/<chain>/<name>.preset` | every parameter value, routes, LFO settings, tempo, expression calibration, **envelope shapes** (including each envelope's on/off) | the Preset step | - |
+| `envshapes/<name>.envshape` | one envelope shape: attack, hold, release, their curves, peak, hold end, mode, retrigger | the Preset step ("Save to library…") | presets, when applied |
+| `triggers/<name>.trigger` | each envelope's trigger level and re-arm, the noise floor, the detector window | the Triggers screen | - (it's used, not copied) |
+
+**A preset is a complete sound, except for the triggers.** Shared with someone else, it sounds the same with
+their instrument, because their triggers adapt it to their playing.
+
+**Envelope shapes are copied, not linked.** Applying `slowswell` to env1 copies its settings into the preset;
+changing them there changes the preset only. "Save to library…" writes a shape back to `envshapes/`. Linking
+would bring back the problem of today's shared envelope files: tuning one sound quietly changes others.
+
+**Triggers are calibrated once per instrument.** The header's Triggers picker chooses the file for everything:
+every chain and preset loaded uses it. Changing instrument means picking another trigger file, not editing
+presets. A trigger file has a level and re-arm for each envelope (env1 can fire on every note, env2 only on hard
+picking).
+
+**Presets belong to a chain** (their folder), and still load on another chain: settings for modules that don't
+exist there are skipped, which the firmware already does. "New preset from…" uses this to start a new chain's
+preset from another chain's.
+
+**Names.** File names are lowercase letters, digits and `_`, safe on every system. A display name inside the
+file ("Slow swell") is what the page shows.
+
+### Formats
+
+- `.chain`: JSON, the chain editor's graph (`nodes`, `wires`, `lfos`, `envelopes`, `pitch`). The server makes
+  the C++ from it (`js/chaingen.js`), as hosted mode already does.
+- `.preset`, `.envshape`, `.trigger`: protocol commands, one per line, as `dump` prints them and the pedal
+  takes them, with `#` comment lines at the top for the display name and, in a preset, the chain. Readable and
+  editable in a text editor.
+  - `.envshape` lines name no envelope (`set env.attack 20`); applying it to env2 makes them `set env2.attack 20`.
+  - A `.preset` has no `detect.*` lines and no `envN.level` or `envN.rearm`: those are the triggers.
+
+### Where the folder is
+
+Chosen once with the browser's folder picker (Chrome and Edge, which Web Serial needs anyway), and remembered.
+The server keeps none of it: it gets the chain with each build or render request, and keeps only build
+results to make the next build quick. Built-in chains, presets, shapes and triggers come with the app, are
+read-only, and are saved under a new name when changed.
+
+Run locally for development, the app also reads and writes the repository's own chains, as now.
+
+## The page
+
+### Landing page
+
+Shown on the first visit, and from the header's mode switch:
+
+1. Three cards, one per mode, with the sentences from the [Modes](#modes) table. Virtual pedal is greyed out on
+   the hosted site, saying why.
+2. Hardware: v3.x or v4.0.
+3. The folder: "Choose your pedals folder", with what it will hold.
+
+### Header
+
+Two rows:
+
+- **Session** (rarely changed): Mode · Hardware · Folder · Triggers ▾ (and "Calibrate…") · the pedal's
+  connection (Live pedal) or audio (Samples, Virtual pedal).
+- **Steps**: **① Chain: mychain** → **② Preset: mypreset**, each with its state:
+  - *unsaved changes* (a dot, as editors do)
+  - *needs build* / *needs Build + flash* (the chain on screen isn't what's playing)
+  - *built* / *on the pedal*
+
+Clicking a step opens it. A step that can't be used yet is greyed out with the reason in words: the Preset step
+before a chain is chosen, or the Chain step's Build + flash in Live pedal mode with no pedal connected.
+
+### Steps and screens
+
+| Screen | Edits | Shows read-only |
+|---|---|---|
+| **Chain** | the graph, LFO and envelope counts, pitch detection (with a test panel: the detector on a sample or live, the tuner, as the Pitch tab does now) | the CPU and flash budget for the hardware |
+| **Preset** | parameters, routes, LFOs, envelope shapes, tempo, expression calibration; the pedal on screen | the triggers in use (a link to Calibrate…), the chain (a link to the Chain step) |
+| **Triggers** (from the header) | the trigger file: levels, re-arm, floor, window, with the scrolling level graph from today's Envelope tab | the envelope shapes of the preset loaded (to see what fires) |
+| **Input** (Samples mode) | which sample or generator plays | - |
+
+No setting is in two of these. Today's tabs map onto them as below.
+
+## Unsaved changes
+
+Three things can have unsaved changes: the chain, the preset, the trigger file. Each shows it in the header.
+
+Before anything that would lose them (switching chain, preset, trigger file, mode or folder, or leaving the
+page), the page asks, naming each: "Save `mypreset`?" with Save, Don't save, Cancel.
+
+In Live pedal mode there's a second kind of loss: changes made live on the pedal and not flashed are gone at
+power-off. When the preset or triggers differ from what the pedal starts with, the header says so, and leaving
+the page offers Save and Build + flash.
+
+## From today's app
+
+| Today | Becomes |
+|---|---|
+| Top bar Chain picker | the Chain step |
+| Top bar Envelope picker; envelope files (`app/envelopes/*.cpp`) holding trigger and shape together | the Triggers picker; each file splits into a `.trigger` (levels, re-arm, floor, window) and an `.envshape` per envelope |
+| Chain editor tab | the Chain step |
+| Pitch tab: detector presets and the test panel | the Chain step's pitch detection (the presets are "tracking modes", not presets) |
+| Play tab: knobs, sliders, routes, presets | the Preset step |
+| Envelope tab: level graph, triggers, shapes | the Triggers screen (graph, triggers); shapes move to the Preset step |
+| Samples tab: input, render | the Input panel (Samples mode); labelling recordings for `tools/pitch/labels.json` is a developer tool, local only |
+| Presets kept in the browser's storage | `.preset` files in the folder |
+| Chains, envelope files, pitch presets in the server's workspace | files in the folder; the server keeps none |
+| A chain's "default preset" (`kChainSetup`) and `CHAIN_ENVELOPE` | the start-up preset and triggers, chosen at Build + flash |
+| Connect pedal / Virtual pedal buttons | the mode, then the connection in the header |
+
+## Still to decide
+
+- How a preset made for one chain shows on another: a list of what was skipped?
+- The start-up preset and triggers at Build + flash: chosen each time, or remembered per chain?
+- Moving pitch range and tuning to the triggers (per instrument) needs the firmware to change them live. Worth it?
+- Trigger levels relative to the instrument's normal level ("+6 dB is hard picking") instead of absolute, so a
+  preset can carry "env2 fires on hard picking" itself. Needs a firmware change.
+- An `lfoshapes/` library, like `envshapes/`.

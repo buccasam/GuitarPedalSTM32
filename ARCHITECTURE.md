@@ -456,7 +456,9 @@ glitches; **the output is muted during a save** (presets are saved between songs
 
 ## Web app (`tools/web/`)
 
-A page served by a small local helper, `serve.py` (Python standard library only). The page talks to the pedal
+A page served by a small local helper, `serve.py` (Python standard library only). How it's organised for the
+people using it (modes, the chain / preset / envshape / trigger files, what changes live) is in
+[software/tools/web/WORKFLOW.md](software/tools/web/WORKFLOW.md). The page talks to the pedal
 itself over the **Web Serial API** (Chrome or Edge). The helper does what a browser can't: read and write chain
 files, run `make`/`make flash`, and run the render tool.
 
