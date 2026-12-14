@@ -236,6 +236,8 @@ class Samples(Hosted):
                 serve.set_labels(ws, 'imported/evil name_.wav', bad)
         with self.assertRaises(ValueError):
             serve.resolve_sample(ws, '../chains/x.wav')
+        # Sent again from the user's folder: the same file, replaced
+        self.assertEqual(serve.import_sample(ws, 'evil name!.wav', b'RIFF2', overwrite=True)['sample'], 'imported/evil name_.wav')
 
 
 class Cpu(Hosted):
@@ -365,6 +367,17 @@ class Build(Hosted):
         self.assertTrue(serve.firmware_file(ws, 'flinch', 'hex').startswith(ws.root))
         with open(serve.firmware_file(ws, 'flinch', 'bin'), 'rb') as f:
             self.assertGreater(len(f.read()), 10000)
+
+
+@unittest.skipUnless(BUILD, 'set PEDAL_TEST_BUILD=1 to build the render tool for every module')
+class ModuleParams(unittest.TestCase):
+    def test_every_module_has_its_parameters(self):
+        got = serve.module_params()
+        classes = set(got['modules'].values())
+        self.assertEqual(classes, {m['cls'] for m in serve.modules()})
+        inst = next(k for k, v in got['modules'].items() if v == 'Flinch')
+        self.assertTrue(any(l.startswith('param %s.duty ' % inst) for l in got['lines']))
+        self.assertIs(serve.module_params(), got)  # Kept
 
 
 class ZRepositoryUnchanged(unittest.TestCase):

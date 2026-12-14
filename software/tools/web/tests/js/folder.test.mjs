@@ -104,3 +104,19 @@ test('a folder on the computer: subfolders made as needed, files read back, list
   await lib.remove('trigger', 'tele');
   assert.equal(await lib.exists('trigger', 'tele'), false);
 });
+
+test('samples and builds: only in a folder, never outside their own folder', async () => {
+  const lib = new Library(new MemoryStore(), builtins());
+  await lib.writeFile('builds', 'mine.hex', ':00000001FF\n');
+  await lib.writeFile('samples', 'riff.wav', 'RIFF');
+  await lib.writeFile('samples', 'notes.txt', 'x');
+  assert.deepEqual(await lib.listFiles('samples', ['.wav', '.flac']), ['riff.wav']);
+  assert.equal(await lib.readFile('samples', 'riff.wav'), 'RIFF');
+  await assert.rejects(lib.writeFile('samples', '../chains/x.chain', 'x'), /not a file name/);
+  await assert.rejects(lib.readFile('samples', '.hidden'), /not a file name/);
+  const ls = { getItem: () => null, setItem: () => {} };
+  const browser = new Library(new BrowserStore(ls), builtins());
+  assert.equal(browser.binary, false);
+  assert.deepEqual(await browser.listFiles('samples', ['.wav']), []);
+  await assert.rejects(browser.writeFile('builds', 'x.hex', 'x'), /choose a folder/);
+});

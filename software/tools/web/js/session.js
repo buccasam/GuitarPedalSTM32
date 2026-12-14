@@ -124,6 +124,13 @@ export class Session {
     this.changed();
   }
 
+  // Undo changes: back to the preset as loaded or saved (with none open: back to the chain's start-up settings)
+  presetReverted() {
+    if (this.preset?.name) this.preset.dirty = false;
+    else this.preset = null;
+    this.changed();
+  }
+
   closePreset() {
     this.preset = null;
     this.changed();

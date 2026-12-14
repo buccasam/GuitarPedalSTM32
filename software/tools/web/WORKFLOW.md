@@ -79,7 +79,12 @@ My pedals/
   presets/     mychain/  mypreset.preset   cleanswell.preset
   envshapes/   slowswell.envshape
   triggers/    telebridge.trigger
+  samples/     riff.wav                    (your recordings and imports: sent to the server to play)
+  builds/      mychain.hex  mychain.bin    (firmware from each build, to flash or keep)
 ```
+
+Samples and builds are kept only in a folder: until one is chosen, imported samples stay on the server and
+firmware is downloaded.
 
 | File | Holds | Edited in | Copied into |
 |---|---|---|---|
@@ -204,6 +209,14 @@ the page offers Save and Build + flash.
   firmware change, not worth it yet.
 - **Trigger levels stay absolute.** A second envelope at a higher level already gives "fires on hard picking".
 - **No `lfoshapes/` library** for now; LFO settings are in the preset. Easy to add later, like `envshapes/`.
+
+## The tabs
+
+The steps are document tabs under the header: **1 Chain** (the wiring; click a block for its parameters and
+their ranges in a panel below; Undo changes), **2 Pitch detection** (part of the chain: changed settings show
+"not applied" until Apply to chain, then a save and build), **3 Triggers & envelopes**, **4 Preset** (Undo
+changes), and **Input** in Samples mode. Moving blocks around is not a change: it's kept when the chain is saved,
+but doesn't count as unsaved work.
 
 ## Status (branch web-workflow)
 

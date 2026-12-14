@@ -9,7 +9,7 @@ import { KINDS, validName, parseCommands, parseChain } from './files.js';
 
 // In memory: for tests
 export class MemoryStore {
-  constructor() { this.files = new Map(); this.label = 'memory'; }
+  constructor() { this.files = new Map(); this.label = 'memory'; this.binary = true; }
   async list(dir) {
     const pre = dir + '/';
     return [...this.files.keys()].filter((p) => p.startsWith(pre) && !p.slice(pre.length).includes('/'))
@@ -20,6 +20,7 @@ export class MemoryStore {
     return this.files.get(path);
   }
   async write(path, text) { this.files.set(path, text); }
+  async readFile(path) { return this.read(path); }
   async remove(path) { this.files.delete(path); }
 }
 
@@ -30,6 +31,7 @@ export class BrowserStore extends MemoryStore {
     this.storage = storage;
     this.key = key;
     this.label = 'this browser';
+    this.binary = false;  // Samples and builds need a folder: this storage holds a few MB at most
     try { this.files = new Map(Object.entries(JSON.parse(storage.getItem(key) || '{}'))); } catch { /* empty */ }
   }
   save() { this.storage.setItem(this.key, JSON.stringify(Object.fromEntries(this.files))); }
@@ -39,7 +41,7 @@ export class BrowserStore extends MemoryStore {
 
 // A folder on the computer (a FileSystemDirectoryHandle)
 export class FolderStore {
-  constructor(handle) { this.handle = handle; this.label = handle.name; }
+  constructor(handle) { this.handle = handle; this.label = handle.name; this.binary = true; }
   async dirOf(path, create) {
     const parts = path.split('/');
     let d = this.handle;
@@ -53,10 +55,11 @@ export class FolderStore {
     for await (const [name, h] of d.entries()) if (h.kind === 'file') out.push(name);
     return out;
   }
-  async read(path) {
+  async readFile(path) {  // A File (a Blob): samples, builds
     const { d, name } = await this.dirOf(path, false);
-    return (await (await d.getFileHandle(name)).getFile()).text();
+    return (await d.getFileHandle(name)).getFile();
   }
+  async read(path) { return (await this.readFile(path)).text(); }
   async write(path, text) {
     const { d, name } = await this.dirOf(path, true);
     const w = await (await d.getFileHandle(name, { create: true })).createWritable();
@@ -67,6 +70,12 @@ export class FolderStore {
     const { d, name } = await this.dirOf(path, false);
     await d.removeEntry(name);
   }
+}
+
+// A file's own name, nothing that leaves its folder
+function safeFile(name) {
+  if (!name || /[\\/]/.test(name) || name.startsWith('.')) throw new Error(`not a file name: ${name}`);
+  return name;
 }
 
 // ---- The library: built-in files and the user's ----
@@ -137,6 +146,22 @@ export class Library {
   async remove(kind, name, chain = '') {
     if (this.isBuiltin(kind, name, chain)) throw new Error(`${name} is built in`);
     await this.store.remove(pathOf(kind, name, chain));
+  }
+
+  // ---- Other files: samples/ (audio) and builds/ (firmware): kept only in a folder ----
+
+  get binary() { return Boolean(this.store.binary); }
+
+  async listFiles(dir, exts) {
+    if (!this.binary) return [];
+    return (await this.store.list(dir)).filter((f) => exts.some((e) => f.toLowerCase().endsWith(e))).sort();
+  }
+
+  async readFile(dir, name) { return this.store.readFile(`${dir}/${safeFile(name)}`); }
+
+  async writeFile(dir, name, data) {
+    if (!this.binary) throw new Error('choose a folder to keep samples and builds');
+    await this.store.write(`${dir}/${safeFile(name)}`, data);
   }
 
   // Everything of the user's in another place (moving from this browser's storage to a folder): names that

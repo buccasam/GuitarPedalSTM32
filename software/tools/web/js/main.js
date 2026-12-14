@@ -70,6 +70,22 @@ async function serialFlash(chain, say) {
   }
 }
 
+// A build's firmware into the user's folder (builds/<chain>.hex and .bin). False without a folder
+async function saveBuild(chain) {
+  if (!lib.binary) return false;
+  try {
+    for (const fmt of ['hex', 'bin']) {
+      const r = await fetch(`/api/firmware?chain=${encodeURIComponent(chain)}&format=${fmt}`);
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'no firmware');
+      await lib.writeFile('builds', `${chain}.${fmt}`, await r.blob());
+    }
+    return true;
+  } catch (e) {
+    log(`build not saved in ${lib.where}: ${e.message}`, 'err');
+    return false;
+  }
+}
+
 // Hosted: the chain's firmware, built if needed, downloaded as pedal-<chain>.hex
 function downloadFirmware(chain) {
   const a = h('a', { href: `/api/firmware?chain=${encodeURIComponent(chain)}&format=hex`, download: `pedal-${chain}.hex` });
@@ -166,6 +182,7 @@ async function useFolder(handle) {
   buildTriggerList();
   buildPresets();
   buildParams();
+  searchSamples();
 }
 
 async function chooseFolder() {
@@ -203,33 +220,25 @@ async function applyingDo(fn) {
   try { return await fn(); } finally { applying--; }
 }
 
-// The screens, and the page each shows (the Chain screen has two: the wiring and the pitch detection)
-const SCREENS = { chain: 'tab-chain', preset: 'tab-play', triggers: 'tab-env', input: 'tab-render' };
+// The screens (the tabs), and the page each shows
+const SCREENS = { chain: 'tab-chain', pitch: 'tab-pitch', triggers: 'tab-env', preset: 'tab-play', input: 'tab-render' };
 let screen = 'preset';
-let chainView = 'wiring';
 function showScreen(name, { force = false } = {}) {
   const why = name === 'preset' && !force ? session.blocked('preset') : null;
   if (why) { log(why, 'err'); return; }
   if (name === 'input' && session.mode !== 'samples') name = 'preset';
   screen = name;
-  const page = name === 'chain' && chainView === 'pitch' ? 'tab-pitch' : SCREENS[name];
+  const page = SCREENS[name];
   document.querySelectorAll('.tab-page').forEach((p) => p.classList.toggle('active', p.id === page));
   document.querySelectorAll('.step').forEach((b) => b.classList.toggle('active', b.dataset.screen === name));
-  $('chain-views').hidden = name !== 'chain';
+  if (name !== 'chain') $('module-panel').hidden = true;
   if (page === 'tab-render') redrawPlots();
   if (page === 'tab-env') drawEnvCurves();
   if (page === 'tab-pitch') showPitchTab();
 }
 for (const b of document.querySelectorAll('.step')) {
-  b.addEventListener('click', (e) => { if (e.target.tagName !== 'SELECT') showScreen(b.dataset.screen); });
+  b.addEventListener('click', () => showScreen(b.dataset.screen));
   b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === b) showScreen(b.dataset.screen); });
-}
-for (const b of $('chain-views').querySelectorAll('button')) {
-  b.addEventListener('click', () => {
-    chainView = b.dataset.view;
-    for (const x of $('chain-views').querySelectorAll('button')) x.classList.toggle('on', x === b);
-    showScreen('chain');
-  });
 }
 $('calibrate').addEventListener('click', () => showScreen('triggers'));
 
@@ -1470,13 +1479,6 @@ function envelopeLines() {
 }
 const triggerLines = () => envelopeLines().filter(isTriggerLine);
 
-// The repository's envelope files, for the chain editor's Envelope picker (what the chain starts with)
-function fillEnvelopeSelect(sel, want) {
-  sel.innerHTML = '';
-  for (const n of envelopes) sel.append(h('option', { value: n, textContent: n }));
-  sel.value = envelopes.includes(want) ? want : (envelopes.includes('default') ? 'default' : envelopes[0] ?? '');
-}
-
 let triggerList = [];  // [{name, display, builtin}]
 async function buildTriggerList() {
   triggerList = await lib.list('trigger');
@@ -1489,7 +1491,6 @@ async function buildTriggerList() {
 }
 
 function buildEnvelopeLists() {
-  fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope || 'default');
   buildTriggerList();
 }
 
@@ -1726,8 +1727,27 @@ async function loadPreset(entry) {
   });
   await buildPresets();
   session.openPreset({ name: pr.name, builtin: entry.builtin, madeFor: pr.meta.chain || state.chain });
+  await setPresetBaseline();
   log(`loaded preset '${pr.meta.name || pr.name}'` + (errors ? ` with ${errors} errors` : ''), errors ? 'err' : 'info');
 }
+
+// The preset as loaded or last saved (or the chain's start-up settings), for Undo changes
+let presetBaseline = [];
+async function setPresetBaseline() { presetBaseline = await presetNow(); }
+
+$('preset-undo').addEventListener('click', async () => {
+  if (!session.preset?.dirty) { log('no changes to undo', 'info'); return; }
+  const what = session.preset.name ? `'${presetList.find((p) => p.name === session.preset.name)?.display ?? session.preset.name}' was loaded or saved`
+    : 'the chain started';
+  if (!confirm(`Undo every change since ${what}? This can't be undone.`)) return;
+  await applyingDo(async () => {
+    for (const line of presetBaseline) await send(line);
+    if (link.connected) await sync();
+    else state.changed('all');
+  });
+  session.presetReverted();
+  log('preset changes undone', 'info');
+});
 
 // The current settings as a preset's lines
 async function presetNow() {
@@ -1753,14 +1773,16 @@ async function savePreset(asNew = false) {
       if (!confirm(`Replace preset '${name}'?`)) return false;
     }
   }
+  const lines = await presetNow();
   try {
-    await lib.save('preset', name, writeCommands({ name: label, chain }, await presetNow()), { chain, overwrite: true });
+    await lib.save('preset', name, writeCommands({ name: label, chain }, lines), { chain, overwrite: true });
   } catch (e) {
     log('preset: ' + e.message, 'err');
     return false;
   }
   await buildPresets();
   session.presetSaved(name, chain);
+  presetBaseline = lines;
   log(`saved presets/${chain}/${name}.preset in ${lib.where}`, 'info');
   return true;
 }
@@ -1859,6 +1881,7 @@ state.addEventListener('change', (e) => {
     const def = chainDefault();
     if (def) session.openPreset({ name: def, madeFor: state.chain });
     else session.closePreset();
+    presetBaseline = presetLines(state.dump());
   } else if (what !== 'all' && !applying) {
     if (what.startsWith('param:') && isTriggerId(what.slice(6))) session.editTrigger();
     else session.editPreset();
@@ -1967,7 +1990,7 @@ function showChain() {
   if (state.chain) sel.value = state.chain;
   // The chain editor follows the picker, unless it has unsaved changes
   if (state.chain && state.chain !== editorChain && chains.length) {
-    if (editing.dirty) chainMsg(`unsaved changes to ${editing.name}: the picker is on ${state.chain}`, true);
+    if (session.chainDirty) chainMsg(`unsaved changes to ${editing.name}: the picker is on ${state.chain}`, true);
     else openInEditor(state.chain);
   }
 }
@@ -2143,61 +2166,26 @@ function showInspector() {
   if (problems.length) box.append(h('div', { className: 'problems' }, ...problems.map((p) => h('div', { textContent: '⚠ ' + p }))));
   else box.append(h('div', { className: 'hint', textContent: '✓ Ready to build' }));
   box.append(cpuBox());
-  const n = editor.selectedNode();
-  if (!n?.cls) {
-    box.append(h('p', { className: 'hint', textContent: 'Click a module, then click it again or just type to rename it '
-      + '(e.g. two filters "bass" and "treble": their parameters become bass.freq, treble.freq). '
-      + 'Select a module to see what it does and its parameters, for the setup commands below.' }));
-    return;
-  }
-  // The selected module: what it does, and its parameters (click one to add it to the setup commands)
-  const m = modules.find((x) => x.cls === n.cls);
-  box.append(h('h3', { className: 'mod-title' }, h('span', { textContent: n.name }), h('span', { className: 'hint', textContent: ' ' + n.cls })),
-    h('p', { className: 'hint', textContent: m?.desc ?? '' }));
-  const built = editorChain === state.chain ? state.params.filter((p) => p.module === n.name && !['on', 'mix'].includes(p.key)) : [];
-  if (!built.length) {
-    box.append(h('p', { className: 'hint', textContent: 'Its parameters are listed here once the chain is saved and chosen in step 1.' }));
-    return;
-  }
-  const list = h('div', { className: 'param-ref' });
-  for (const p of built) {
-    const range = p.labels ? p.labels.join(' / ') : `${fmt(p.min)}..${fmt(p.max)} ${p.unit}`.trim();
-    const row = h('button', { title: `Add "set ${p.id} ${fmt(p.def)}" to the setup commands` },
-      h('code', { textContent: p.id }), h('span', { textContent: p.name }),
-      h('span', { className: 'hint', textContent: `${range} · ${p.labels ? p.labels[p.def - p.min] ?? fmt(p.def) : fmt(p.def)}` }));
-    row.addEventListener('click', () => {
-      const ta = $('chain-setup');
-      ta.value = ta.value.replace(/\s*$/, '') + (ta.value.trim() ? '\n' : '') + `set ${p.id} ${fmt(p.def)}`;
-      ta.dispatchEvent(new Event('input'));
-      ta.scrollTop = ta.scrollHeight;
-    });
-    list.append(row);
-  }
-  box.append(list);
+  box.append(h('p', { className: 'hint', textContent: 'Click a module to see its parameters in the panel below; click it '
+    + 'again, or just type, to rename it (two filters "bass" and "treble": their parameters become bass.freq, treble.freq).' }));
 }
 
-editor.addEventListener('select', showInspector);
-editor.addEventListener('change', () => { chainEdited(); showInspector(); chainMsg('unsaved changes'); });
-$('chain-envelope').addEventListener('change', (e) => {
-  editor.graph.envelope = e.target.value;
-  chainEdited();
-  chainMsg('unsaved changes');
-});
+editor.addEventListener('select', () => { showInspector(); showModulePanel(); });
+editor.addEventListener('change', () => { chainEdited(); showInspector(); });
 for (const [id, key, max] of [['chain-lfos', 'lfos', 8], ['chain-envs', 'envelopes', 4]]) {
   $(id).addEventListener('change', () => {
     const v = Math.max(0, Math.min(max, Math.round(+$(id).value || 0)));
     $(id).value = v;
     editor.graph[key] = v;
     chainEdited();
-    chainMsg('unsaved changes');
     showInspector();
   });
 }
 $('chain-pitch').addEventListener('change', (e) => {
   editor.graph.pitch = e.target.value;
   chainEdited();
-  chainMsg('unsaved changes');
   showInspector();
+  showPitchChainNote();
 });
 // The pitch picker: off, the presets (Pitch tab), or the chain's own settings when they match none
 function fillChainPitch() {
@@ -2212,16 +2200,72 @@ function fillChainPitch() {
 let setupTimer = 0;
 $('chain-setup').addEventListener('input', () => {
   editor.graph.setup = $('chain-setup').value.split('\n');
-  chainEdited();
-  chainMsg('unsaved changes');
+  chainEdited(true);
   clearTimeout(setupTimer);
   setupTimer = setTimeout(showInspector, 400);  // Warnings: an LFO or envelope the chain doesn't have
 });
 
-// A change to the chain on screen: unsaved, and maybe not what's playing any more
-function chainEdited() {
-  editing.dirty = true;
-  session.editChain(chainKey(editor.graph), true);
+// A change to the chain on screen: unsaved, and maybe not what's playing any more. Moving a block around
+// changes neither (it's still kept when the chain is saved). touched: a change the key doesn't see (a
+// built-in chain's setup commands)
+function chainEdited(touched = false) {
+  session.editChain(chainKey(editor.graph), touched);
+  editing.dirty = session.chainDirty;
+  chainMsg(session.chainDirty ? 'unsaved changes' : '');
+}
+
+// The chain as opened or last saved, for Undo changes
+let chainBaseline = null;
+$('chain-undo').addEventListener('click', () => {
+  if (!chainBaseline || !session.chainDirty) { chainMsg('no changes to undo'); return; }
+  if (!confirm(`Undo every change to ${session.chain.name} since it was ${chainBaseline.saved ? 'saved' : 'opened'}? This can't be undone.`)) return;
+  const { graph, name, generated, chain, startup } = structuredClone(chainBaseline);
+  openGraph(graph, name, generated, chain);
+  session.chain.startup = startup;
+  chainBaseline.saved = false;
+  chainMsg('changes undone');
+  showModulePanel();
+});
+
+// ---- The module panel: the block clicked, its parameters and their ranges (from the pedal's own code) ----
+
+let moduleParams = null;  // {Class: [param]}: from /api/module-params, read once
+async function loadModuleParams() {
+  if (moduleParams) return moduleParams;
+  const r = await api('module-params');
+  const st = new PedalState();
+  st.loadList(r.lines);
+  moduleParams = {};
+  for (const p of st.params) (moduleParams[r.modules[p.module]] ??= []).push(p);
+  return moduleParams;
+}
+
+async function showModulePanel() {
+  const panel = $('module-panel');
+  const n = editor.selectedNode();
+  if (!n?.cls) { panel.hidden = true; return; }
+  const m = modules.find((x) => x.cls === n.cls);
+  const close = h('button', { className: 'close', textContent: '✕', title: 'Close' });
+  close.addEventListener('click', () => { panel.hidden = true; });
+  const head = h('div', { className: 'mp-head' }, h('b', { textContent: n.name }), h('span', { className: 'hint', textContent: n.cls }),
+    h('span', { className: 'hint', textContent: m?.desc ?? '' }), close);
+  panel.replaceChildren(head, h('p', { className: 'hint', textContent: 'Reading its parameters (the first time builds the module list: a minute)…' }));
+  panel.hidden = false;
+  let params;
+  try { params = (await loadModuleParams())[n.cls] ?? []; } catch (e) {
+    panel.replaceChildren(head, h('p', { className: 'hint err', textContent: e.message }));
+    return;
+  }
+  if (editor.selectedNode() !== n) return;  // Another block clicked meanwhile
+  const val = (p, v) => (p.labels ? p.labels[Math.round(v - p.min)] ?? fmt(v) : fmt(v));
+  const rows = params.map((p) => h('tr', {},
+    h('td', { textContent: p.name }), h('td', { className: 'id', textContent: `${n.name}.${p.key}` }),
+    h('td', { textContent: val(p, p.min) }), h('td', { textContent: val(p, p.max) }), h('td', { textContent: val(p, p.def) }),
+    h('td', { textContent: p.unit || '' }),
+    h('td', { className: 'hint', textContent: p.labels ? p.labels.join(', ') : p.curve === 'log' ? 'logarithmic' : '' })));
+  panel.replaceChildren(head, params.length
+    ? h('table', {}, h('tr', {}, ...['Parameter', 'Name in commands', 'Min', 'Max', 'Default', 'Unit', ''].map((t) => h('th', { textContent: t }))), ...rows)
+    : h('p', { className: 'hint', textContent: 'No parameters.' }));
 }
 
 // name: what the editor saves it as; chain: the chain it is (a hand-written chain opens as a copy to save
@@ -2229,13 +2273,14 @@ function chainEdited() {
 function openGraph(graph, name, generated, chain = name) {
   editor.load({ ...graph, envelope: graph.envelope || 'default', ...chainExtras(graph) });
   $('chain-setup').value = (graph.setup || []).join('\n');
-  fillEnvelopeSelect($('chain-envelope'), editor.graph.envelope);
   $('chain-lfos').value = editor.graph.lfos;
   $('chain-envs').value = editor.graph.envelopes;
   fillChainPitch();
   $('chain-name').value = name;
   editing = { name, generated, dirty: false };
   session.openChain({ name: chain, builtin: !isUserChain(chain), key: chainKey(editor.graph) });
+  chainBaseline = { graph: structuredClone(editor.graph), name, generated, chain, startup: session.chain.startup, saved: false };
+  showChainPitch();
   $('tab-chain').classList.toggle('user', isUserChain(chain));
   $('chain-log').textContent = '';
   chainMsg(generated ? `opened ${name}` : 'copy of a hand-written chain: save it under a new name');
@@ -2301,6 +2346,7 @@ async function saveChain() {
   editing = { name: s.name, generated: true, dirty: false };
   await refreshUserChains();
   session.chainSaved(s.name, { startup });
+  chainBaseline = { graph: structuredClone(editor.graph), name: s.name, generated: true, chain: s.name, startup, saved: true };
   $('tab-chain').classList.add('user');
   editorChain = s.name;
   chainMsg(`saved chains/${s.name}.chain in ${lib.where}`);
@@ -2363,9 +2409,16 @@ async function buildChain(flash) {
       await serialFlash(name, (text) => chainMsg(`flashing ${name}: ${text}`));
       chainMsg(`built and flashed ${name}${size}`);
     } else if (flash && hosted) {
-      downloadFirmware(name);
-      chainMsg(`built ${name} in ${r.seconds} s${size}: downloading pedal-${name}.hex, ${FLASH_HINT}`);
+      if (await saveBuild(name)) {
+        chainMsg(`built ${name} in ${r.seconds} s${size}: builds/${name}.hex in ${lib.where}, ${FLASH_HINT}`);
+      } else {
+        downloadFirmware(name);
+        chainMsg(`built ${name} in ${r.seconds} s${size}: downloading pedal-${name}.hex, ${FLASH_HINT}`);
+      }
     } else chainMsg(`${flash ? 'flashed' : 'built'} ${name} in ${r.seconds} s${size}`);
+    if (r.ok && !(flash && hosted && !(link.connected && !link.virtual)) && await saveBuild(name)) {
+      log(`saved builds/${name}.hex and .bin in ${lib.where}`, 'info');
+    }
     if (r.ok && flash && (!hosted || (link.connected && !link.virtual))) session.chainFlashed();
     else if (r.ok && !flash) session.chainBuilt();
     if (r.ok && flash && !hosted && link.connected) {
@@ -2401,11 +2454,29 @@ async function searchSamples() {
   const r = await api('samples?q=' + encodeURIComponent(q));
   const ul = $('sample-list');
   ul.innerHTML = '';
-  if (!r.dirs.length) {
+  if (!r.dirs.length && !lib.binary) {
     $('sample-count').textContent = 'No sample folder: start serve.py with --samples DIR';
     return;
   }
-  $('sample-count').textContent = `${r.total} files` + (r.total > r.samples.length ? ` (first ${r.samples.length})` : '');
+  const mine = await folderSamples(q);
+  $('sample-count').textContent = (mine.length ? `${mine.length} in ${lib.where}, ` : '') + `${r.total} on the server`
+    + (r.total > r.samples.length ? ` (first ${r.samples.length})` : '');
+  for (const f of mine) {
+    const li = h('li', { textContent: `📁 ${f}`, title: `samples/${f} in ${lib.where}`, className: sentSamples.get(f) === chosenSample ? 'chosen' : '' });
+    li.addEventListener('click', async () => {
+      try {
+        const rel = await sendSample(f, await lib.readFile('samples', f));
+        ul.querySelectorAll('li').forEach((x) => x.classList.toggle('chosen', x === li));
+        chosenSample = rel;
+        document.querySelector('input[name=render-src][value=sample]').checked = true;
+        $('sample-chosen').textContent = f;
+        if (livePlayer.running) startListening();
+        previewSample(rel);
+      } catch (e) { log(`${f}: ${e.message}`, 'err'); }
+    });
+    li.addEventListener('dblclick', () => doRender());
+    ul.append(li);
+  }
   for (const s of r.samples) {
     const li = h('li', { textContent: s, title: s, className: s === chosenSample ? 'chosen' : '' });
     li.addEventListener('click', () => {
@@ -2746,16 +2817,37 @@ $('sample-file').addEventListener('change', async (e) => {
   let last = null;
   for (const f of e.target.files) {
     try {
-      const r = await fetch('/api/sample-import?name=' + encodeURIComponent(f.name), { method: 'POST', body: f });
-      const data = await r.json();
-      if (!r.ok) throw new Error(data.error);
-      last = data.sample;
-      log(`imported samples/${data.sample}`);
+      if (lib.binary) {  // Kept in the user's folder; the server gets a copy to play
+        await lib.writeFile('samples', f.name, f);
+        last = await sendSample(f.name, f);
+        log(`imported samples/${f.name} into ${lib.where}`);
+      } else {
+        last = await sendSample(f.name, f, false);
+        log(`imported ${last}`);
+      }
     } catch (err) { log(`${f.name}: ${err.message}`, 'err'); }
   }
   e.target.value = '';
   if (last) await pickSample(last);
 });
+
+// A sample to the server, to render or listen to: its path there. Once per visit for the folder's own
+const sentSamples = new Map();  // file name -> path on the server
+async function sendSample(name, file, overwrite = true) {
+  if (overwrite && sentSamples.has(name)) return sentSamples.get(name);
+  const r = await fetch(`/api/sample-import?name=${encodeURIComponent(name)}${overwrite ? '&overwrite=1' : ''}`, { method: 'POST', body: file });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  if (overwrite) sentSamples.set(name, data.sample);
+  return data.sample;
+}
+
+// The folder's samples (samples/ in it): listed first in the Input screen
+const AUDIO_EXTS = ['.wav', '.mp3', '.flac'];
+async function folderSamples(q) {
+  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
+  return (await lib.listFiles('samples', AUDIO_EXTS)).filter((f) => words.every((w) => f.toLowerCase().includes(w)));
+}
 // Shows a sample in the list and picks it (after an import or a recording)
 async function pickSample(rel) {
   const base = rel.split(/[\\/]/).pop();
@@ -2813,7 +2905,7 @@ function pitchSettingsChanged() {
   $('pitch-settings').classList.toggle('algo-peak', saved.algo === 'peak');
   $('pitch-peakdb-v').textContent = saved.peakdb;
   $('pitch-skew-v').textContent = (+saved.skew).toFixed(2);
-  if (!applyingPreset) showPresetMatch();
+  if (!applyingPreset) { showPresetMatch(); showPitchChainNote(); }
   $('pitch-thresh-v').textContent = (+saved.thresh).toFixed(2);
   $('pitch-polythresh-v').textContent = (+saved.polythresh).toFixed(2);
   $('tab-pitch').classList.toggle('live', saved.source === 'live');
@@ -2858,6 +2950,42 @@ function presetValues(settings) {
 }
 const currentValues = () => presetValues(pitchConfig().text);
 const sameSettings = (a, b) => Object.keys(PITCH_DEFAULTS).every((k) => String(a[k]) === String(b[k]) || +a[k] === +b[k]);
+// The tab against the chain's own pitch settings (step 2 is part of the chain: Apply to chain, then build)
+function showPitchChainNote() {
+  const chainPitch = chainExtras(editor.graph).pitch;
+  const same = Boolean(chainPitch) && sameSettings(currentValues(), presetValues(chainPitch));
+  $('pitch-chain-note').hidden = same;
+  $('pitch-chain-text').textContent = chainPitch
+    ? '⚠ These settings aren\'t applied to the chain yet: it still has its own. Apply them, then save and build the chain.'
+    : 'This chain has no pitch detection. Apply to chain adds it with these settings (then save and build it).';
+  const changed = Boolean(chainPitch) && !same;
+  $('step-pitch-state').textContent = changed ? '● not applied' : '';
+  $('step-pitch-state').className = 'step-state' + (changed ? ' dirty' : '');
+}
+$('pitch-apply').addEventListener('click', () => {
+  editor.graph.pitch = pitchConfig().text;
+  fillChainPitch();
+  chainEdited();
+  showInspector();
+  showPitchChainNote();
+  log(`pitch detection applied to ${session.chain?.name ?? 'the chain'}: save and build it to hear it`, 'info');
+});
+
+// The chain's own settings in the tab, when a chain opens
+function showChainPitch() {
+  const pitch = chainExtras(editor.graph).pitch;
+  if (pitch && !sameSettings(currentValues(), presetValues(pitch))) {
+    applyingPreset = true;
+    const v = presetValues(pitch);
+    setSeg('pitch-mode', v.mode);
+    for (const [k, id] of Object.entries(PITCH_FIELDS)) if (k !== 'of' && v[k] != null) $(id).value = v[k];
+    pitchSettingsChanged();
+    applyingPreset = false;
+    showPresetMatch();
+  }
+  showPitchChainNote();
+}
+
 function applyPreset(p) {
   const v = presetValues(p.settings);
   applyingPreset = true;

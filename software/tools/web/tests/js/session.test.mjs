@@ -168,3 +168,24 @@ test('listeners hear every change', () => {
   s.setMode('live');
   assert.equal(n, 2);
 });
+
+test('undoing preset changes: back to the preset, or to no preset', () => {
+  const s = ready();
+  s.openChain({ name: 'mine', key: 'k' });
+  s.openPreset({ name: 'warm', madeFor: 'mine' });
+  s.editPreset();
+  s.presetReverted();
+  assert.deepEqual(s.unsaved(), []);
+  assert.equal(s.preset.name, 'warm');
+  s.closePreset();
+  s.editPreset();
+  s.presetReverted();
+  assert.equal(s.preset, null);
+});
+
+test('moving a block is no change: the key is the same', () => {
+  const s = ready();
+  s.openChain({ name: 'mine', key: 'k' });
+  s.editChain('k');
+  assert.equal(s.chainDirty, false);
+});

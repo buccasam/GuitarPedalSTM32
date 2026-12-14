@@ -527,6 +527,36 @@ def modules():
     return out
 
 
+# ---- Every module's parameters, for the chain editor ----
+#
+# What a module's parameters are (names, ranges, defaults, labels) is in its C++ and only the pedal's code knows
+# it exactly: so the render tool is built once for a chain with one of every module (tools/bench's), and asked.
+# Rebuilt only when the module list changes; make rebuilds what changed in the modules' code.
+
+catalog_lock = threading.Lock()
+_catalog = {}  # The chain's source -> {'modules': {instance: class}, 'lines': `list` output}
+
+
+def module_params():
+    mods = modules()
+    source = bench_module().all_modules_source(mods)
+    with catalog_lock:
+        if source not in _catalog:
+            ws = Workspace(os.path.join(CACHE, 'catalog'))
+            path = ws.chain_target('catalog')
+            old = open(path, encoding='utf-8').read() if os.path.exists(path) else None
+            if old != source:
+                with open(path, 'w', encoding='utf-8', newline='\n') as f:
+                    f.write(source)
+            r = run([ws.render_exe('catalog'), '--cmd', 'list'], timeout=120)
+            if not r['ok']:
+                raise ValueError('could not read the modules\' parameters: ' + r['err'][-500:])
+            _catalog.clear()
+            _catalog[source] = {'modules': {'m%d' % i: m['cls'] for i, m in enumerate(mods)},
+                                'lines': [l for l in r['out'].split('\n') if l.startswith('param m')]}
+        return _catalog[source]
+
+
 # ---- Sample labels (tools/pitch/labels.json): the notes played, for scoring the pitch detector ----
 
 labels_lock = threading.Lock()
@@ -614,14 +644,14 @@ def set_labels(ws, rel, segments):
     return {'key': key, 'segments': segs}
 
 
-def import_sample(ws, name, data):
+def import_sample(ws, name, data, overwrite=False):
     base = re.sub(r'[^A-Za-z0-9._ -]+', '_', os.path.basename(name)).strip(' .')
     root, ext = os.path.splitext(base)
     if ext.lower() not in AUDIO_TYPES or not root:
         raise ValueError('a WAV, MP3 or FLAC file')
     os.makedirs(ws.imported, exist_ok=True)
     path, n = os.path.join(ws.imported, base), 2
-    while os.path.exists(path):
+    while os.path.exists(path) and not overwrite:  # overwrite: the page sending a sample from the user's folder
         path = os.path.join(ws.imported, '%s-%d%s' % (root, n, ext))
         n += 1
     with open(path, 'wb') as f:
@@ -1183,7 +1213,7 @@ class Handler(SimpleHTTPRequestHandler):
             if n > MAX_UPLOAD:
                 return self.send_json({'error': 'too big (%d MB at most)' % (MAX_UPLOAD // 2**20)}, HTTPStatus.BAD_REQUEST)
             try:
-                return self.send_json(import_sample(ws, q.get('name', ''), self.rfile.read(n)))
+                return self.send_json(import_sample(ws, q.get('name', ''), self.rfile.read(n), q.get('overwrite') == '1'))
             except (ValueError, OSError) as e:
                 return self.send_json({'error': str(e)}, HTTPStatus.BAD_REQUEST)
         if method == 'POST':
@@ -1243,6 +1273,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'ok': True})
             if route == ('GET', '/api/modules'):
                 return self.send_json(modules())
+            if route == ('GET', '/api/module-params'):
+                return self.send_json(module_params())
             if route == ('GET', '/api/pitch-presets'):
                 return self.send_json(pitch_presets(ws))
             if route == ('POST', '/api/pitch-presets'):
