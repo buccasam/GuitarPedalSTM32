@@ -178,9 +178,12 @@ class Workspace:
                 dst = os.path.join(env_dir, f)
                 with open(src, 'rb') as a:
                     data = a.read()
-                if not os.path.exists(dst) or open(dst, 'rb').read() != data:
-                    with open(dst, 'wb') as b:
-                        b.write(data)
+                if os.path.exists(dst):
+                    with open(dst, 'rb') as b:
+                        if b.read() == data:
+                            continue
+                with open(dst, 'wb') as b:
+                    b.write(data)
         return ['OUT=' + os.path.join(self.root, 'build', tool),
                 'CHAIN_DIR=' + os.path.dirname(self.chain_file(chain)), 'ENV_DIR=' + env_dir]
 

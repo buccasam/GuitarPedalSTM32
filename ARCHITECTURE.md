@@ -462,6 +462,10 @@ people using it (modes, the chain / preset / envshape / trigger files, what chan
 itself over the **Web Serial API** (Chrome or Edge). The helper does what a browser can't: read and write chain
 files, run `make`/`make flash`, and run the render tool.
 
+Its tests are `software/tools/web/test.sh`: the page's JavaScript under Node's test runner and `serve.py` under
+Python's unittest, nothing to install (`--build` also builds firmware in a test workspace). Run them after changing
+either.
+
 - **Play**: a picture of the pedal (`img/pedal.png`, cut from `images/pedal_webapp.png` by `make_assets.py`) with
   live knobs, toggles, footswitches, LEDs and an expression slider; a slider for every parameter (built from
   `list`), each with its own route editor (LFO, envelope, or a pedal control between two values); the envelopes

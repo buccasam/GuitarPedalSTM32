@@ -1,0 +1,166 @@
+chain playground
+envelope default
+lfos 4
+envelopes 2
+param clip.on "On" 0 1 1 "" step
+param clip.mix "Mix" 0 1 1 "" lin
+param clip.drive "Input gain" 0 40 12 "dB" lin
+param clip.bias "Bias" -1 1 0 "" lin
+param clip.hardness "Hardness" 1 10 2.75 "" log
+param clip.level "Output gain" -40 6 -6 "dB" lin
+param trem.on "On" 0 1 1 "" step
+param trem.mix "Mix" 0 1 1 "" lin
+param trem.rate "Rate" 0.1 20 4 "Hz" log
+param trem.sync "Sync" 0 9 0 "" step off 4/1 2/1 1/1 1/2 1/4 1/4T 1/8 1/8T 1/16
+param trem.depth "Depth" 0 1 0.5 "" lin
+param trem.shape "Shape" 0 2 0 "" step sine triangle square
+param hpf.on "On" 0 1 1 "" step
+param hpf.mix "Mix" 0 1 1 "" lin
+param hpf.freq "Frequency" 20 20000 200 "Hz" log
+param hpf.q "Q" 0.5 10 0.707 "" log
+param hpf.slope "Slope" 0 3 0 "" step 12dB 24dB 36dB 48dB
+param hpf.gain "Gain" -24 24 0 "dB" lin
+param bpf.on "On" 0 1 1 "" step
+param bpf.mix "Mix" 0 1 1 "" lin
+param bpf.freq "Low edge" 20 20000 300 "Hz" log
+param bpf.freq2 "High edge" 20 20000 3000 "Hz" log
+param bpf.q "Q" 0.5 10 0.707 "" log
+param bpf.slope "Slope" 0 3 0 "" step 12dB 24dB 36dB 48dB
+param bpf.gain "Gain" -24 24 0 "dB" lin
+param lpf.on "On" 0 1 1 "" step
+param lpf.mix "Mix" 0 1 1 "" lin
+param lpf.freq "Frequency" 20 20000 2000 "Hz" log
+param lpf.q "Q" 0.5 10 0.707 "" log
+param lpf.slope "Slope" 0 3 0 "" step 12dB 24dB 36dB 48dB
+param lpf.gain "Gain" -24 24 0 "dB" lin
+param led.1 "LED 1" 0 1 0 "" lin
+param led.2 "LED 2" 0 1 0 "" lin
+param lfoA.rate "Rate" 0.02 20 1 "Hz" log
+param lfoA.sync "Sync" 0 9 0 "" step off 4/1 2/1 1/1 1/2 1/4 1/4T 1/8 1/8T 1/16
+param lfoA.shape "Shape" 0 5 0 "" step sine triangle square saw-up saw-down random
+param lfoB.rate "Rate" 0.02 20 1 "Hz" log
+param lfoB.sync "Sync" 0 9 0 "" step off 4/1 2/1 1/1 1/2 1/4 1/4T 1/8 1/8T 1/16
+param lfoB.shape "Shape" 0 5 0 "" step sine triangle square saw-up saw-down random
+param lfoC.rate "Rate" 0.02 20 1 "Hz" log
+param lfoC.sync "Sync" 0 9 0 "" step off 4/1 2/1 1/1 1/2 1/4 1/4T 1/8 1/8T 1/16
+param lfoC.shape "Shape" 0 5 0 "" step sine triangle square saw-up saw-down random
+param lfoD.rate "Rate" 0.02 20 1 "Hz" log
+param lfoD.sync "Sync" 0 9 0 "" step off 4/1 2/1 1/1 1/2 1/4 1/4T 1/8 1/8T 1/16
+param lfoD.shape "Shape" 0 5 0 "" step sine triangle square saw-up saw-down random
+param detect.window "RMS window" 1 50 5 "ms" log
+param detect.reset "Reset after trigger" 0 1 1 "" step off on
+param detect.floor "Floor" -120 -40 -80 "dB" lin
+param env1.on "On" 0 1 1 "" step off on
+param env1.level "Trigger level" -80 0 -40 "dB" lin
+param env1.rearm "Re-arm" 1 24 6 "dB" lin
+param env1.mode "Mode" 0 1 0 "" step shot gate
+param env1.retrig "Retrigger" 0 1 0 "" step always when-idle
+param env1.attack "Attack" 0.1 2000 5 "ms" log
+param env1.acurve "Attack curve" 0 3 0 "" step linear fast slow s-curve
+param env1.peak "Peak" 0 1 1 "" lin
+param env1.hold "Hold" 0 1000 30 "ms" lin
+param env1.holdend "Hold end" 0 1 1 "" lin
+param env1.hcurve "Hold curve" 0 3 0 "" step linear fast slow s-curve
+param env1.release "Release" 1 5000 300 "ms" log
+param env1.rcurve "Release curve" 0 3 1 "" step linear fast slow s-curve
+param env2.on "On" 0 1 1 "" step off on
+param env2.level "Trigger level" -80 0 -40 "dB" lin
+param env2.rearm "Re-arm" 1 24 6 "dB" lin
+param env2.mode "Mode" 0 1 0 "" step shot gate
+param env2.retrig "Retrigger" 0 1 0 "" step always when-idle
+param env2.attack "Attack" 0.1 2000 5 "ms" log
+param env2.acurve "Attack curve" 0 3 0 "" step linear fast slow s-curve
+param env2.peak "Peak" 0 1 1 "" lin
+param env2.hold "Hold" 0 1000 30 "ms" lin
+param env2.holdend "Hold end" 0 1 1 "" lin
+param env2.hcurve "Hold curve" 0 3 0 "" step linear fast slow s-curve
+param env2.release "Release" 1 5000 300 "ms" log
+param env2.rcurve "Release curve" 0 3 1 "" step linear fast slow s-curve
+chain playground
+bpm 120
+set clip.on 0
+set clip.mix 1
+set clip.drive 12
+set clip.bias 0
+set clip.hardness 2.75
+set clip.level -6
+set trem.on 0
+set trem.mix 1
+set trem.rate 4
+set trem.sync 0
+set trem.depth 0.5
+set trem.shape 0
+set hpf.on 0
+set hpf.mix 1
+set hpf.freq 200
+set hpf.q 0.707
+set hpf.slope 0
+set hpf.gain 0
+set bpf.on 0
+set bpf.mix 1
+set bpf.freq 300
+set bpf.freq2 3000
+set bpf.q 0.707
+set bpf.slope 0
+set bpf.gain 0
+set lpf.on 0
+set lpf.mix 1
+set lpf.freq 2000
+set lpf.q 0.707
+set lpf.slope 0
+set lpf.gain 0
+set led.1 0
+set led.2 0
+set lfoA.rate 1
+set lfoA.sync 0
+set lfoA.shape 0
+set lfoB.rate 1
+set lfoB.sync 0
+set lfoB.shape 0
+set lfoC.rate 1
+set lfoC.sync 0
+set lfoC.shape 0
+set lfoD.rate 1
+set lfoD.sync 0
+set lfoD.shape 0
+set detect.window 5
+set detect.reset 1
+set detect.floor -80
+set env1.on 1
+set env1.level -40
+set env1.rearm 6
+set env1.mode 0
+set env1.retrig 0
+set env1.attack 5
+set env1.acurve 0
+set env1.peak 1
+set env1.hold 30
+set env1.holdend 1
+set env1.hcurve 0
+set env1.release 300
+set env1.rcurve 1
+set env2.on 1
+set env2.level -40
+set env2.rearm 6
+set env2.mode 0
+set env2.retrig 0
+set env2.attack 5
+set env2.acurve 0
+set env2.peak 1
+set env2.hold 30
+set env2.holdend 1
+set env2.hcurve 0
+set env2.release 300
+set env2.rcurve 1
+unroute all
+route 0 fs2 tempo.tap 1 trigger
+route 1 fs1 led.1 1 abs
+route 2 knob1 clip.drive 1 abs
+route 3 knob2 trem.rate 1 abs
+route 4 knob3 trem.depth 1 abs
+route 5 knob4 hpf.freq 1 abs
+route 6 knob5 lpf.freq 1 abs
+route 7 knob6 lpf.q 1 abs
+longpress 1.5
+doubletap 0.4
+exprange 0 1
