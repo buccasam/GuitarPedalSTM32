@@ -1,0 +1,933 @@
+#!/usr/bin/env python3
+"""Local helper for the web app: serves the page and does what a browser can't.
+
+    python3 software/tools/web/serve.py [--port 8000] [--samples DIR ...]
+
+then open http://localhost:8000 in Chrome or Edge (Web Serial needs one of them).
+
+The page talks to the pedal itself, over Web Serial. This helper only:
+  - lists, reads and writes chain files (app/chains/<name>.cpp) and envelope files (app/envelopes/<name>.cpp)
+  - lists the modules a chain can use (found in the effects' headers), and what each costs on the pedal's CPU
+    (tools/bench/cpu.json: measured with bench fx on the pedal, or estimated from this PC)
+  - builds and flashes the firmware (make / make flash CHAIN=<name>)
+  - renders audio through a chain with the PC render tool, and lists sample files (WAV, MP3, FLAC) to render
+  - runs a live render for listening while you play with the settings: the render tool keeps running, the
+    page asks for the next ~40 ms of audio at a time and sends its changes along with each request
+  - runs the virtual pedal (tools/vpedal): the firmware app on this PC with the audio interface as its codec,
+    so a guitar can be played through it. The page talks to its console as it would to the pedal's UART:
+    lines in with /api/vpedal/send, lines out as server-sent events from /api/vpedal/events
+
+It listens on 127.0.0.1 only, and uses nothing outside the Python standard library.
+"""
+import argparse
+import collections
+import hashlib
+import json
+import os
+import queue
+import re
+import subprocess
+import sys
+import threading
+import time
+import urllib.parse
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+SOFTWARE = os.path.normpath(os.path.join(HERE, '..', '..'))
+REPO = os.path.dirname(SOFTWARE)
+PEDAL = os.path.join(SOFTWARE, 'pedal')
+CHAINS = os.path.join(PEDAL, 'app', 'chains')
+ENVELOPES = os.path.join(PEDAL, 'app', 'envelopes')
+FIRMWARE = os.path.join(SOFTWARE, 'stm32h7b0vbt6_guitar_pedal')
+RENDER = os.path.join(SOFTWARE, 'tools', 'render', 'render.sh')
+RENDER_CMD = [RENDER]
+if os.name == 'nt':
+    # Windows can't run a .sh: use Git for Windows' sh, with its usr/bin first on PATH so the render Makefile
+    # gets Unix find (as the firmware Makefile does). GIT_USR_BIN overrides where Git is.
+    GIT_USR_BIN = os.environ.get('GIT_USR_BIN', r'C:\Program Files\Git\usr\bin')
+    os.environ['PATH'] = GIT_USR_BIN + os.pathsep + os.environ.get('PATH', '')
+    RENDER_CMD = [os.path.join(GIT_USR_BIN, 'sh.exe'), RENDER]
+VPEDAL_DIR = os.path.join(SOFTWARE, 'tools', 'vpedal')  # The virtual pedal: the firmware app on this PC's sound card
+PITCH_PRESETS = os.path.join(SOFTWARE, 'tools', 'pitch', 'presets.json')
+LABELS = os.path.join(SOFTWARE, 'tools', 'pitch', 'labels.json')  # What's played in each sample, for eval.py
+SAMPLES_HOME = os.path.join(REPO, 'samples')        # The repository's own sample folder: git-ignored
+IMPORTED = os.path.join(SAMPLES_HOME, 'imported')  # Files added with the Samples tab's Import  # Pitch detector settings, built in and saved
+BENCH_DIR = os.path.join(SOFTWARE, 'tools', 'bench')  # What each module costs on the pedal's CPU (bench.py, cpu.json)
+CACHE = os.path.join(HERE, 'cache')  # Rendered WAVs, served as /cache/...; safe to delete
+
+GRAPH_MARK = '// graph: '  # First line of a chain made by the chain editor
+NAME_RE = re.compile(r'^[a-z][a-z0-9_]{0,23}$')
+GENERATORS = ['gen:pluck', 'gen:sine', 'gen:sweep', 'gen:noise', 'gen:impulse', 'gen:chords']
+
+sample_dirs = []
+RECORDINGS = os.path.join(REPO, 'samples', 'recordings')  # The virtual pedal's recordings (Pitch tab, Live): git-ignored
+make_lock = threading.Lock()  # One build or flash at a time: they share the firmware's build folder
+
+
+# ---- Chains ----
+
+def chain_names():
+    return sorted(f[:-4] for f in os.listdir(CHAINS) if f.endswith('.cpp'))
+
+
+def chain_path(name):
+    if not NAME_RE.match(name or ''):
+        raise ValueError('chain names are lowercase letters, digits and _, starting with a letter')
+    return os.path.join(CHAINS, name + '.cpp')
+
+
+CHAIN_ENVELOPE_RE = re.compile(r'^\s*CHAIN_ENVELOPE\((\w+)\)', re.M)
+DEFAULT_NOTE = "Default preset '%s', set from the web app"  # Comment at the top of kChainSetup
+DEFAULT_RE = re.compile(r"^\s*// Default preset '(.+?)', set from the web app", re.M)
+
+
+def read_chain(name):
+    with open(chain_path(name), encoding='utf-8') as f:
+        source = f.read()
+    graph = None
+    first = source.split('\n', 1)[0]
+    if first.startswith(GRAPH_MARK):
+        graph = json.loads(first[len(GRAPH_MARK):])
+    m = CHAIN_ENVELOPE_RE.search(source)
+    d = DEFAULT_RE.search(source)
+    return {'name': name, 'source': source, 'graph': graph, 'envelope': m.group(1) if m else None,
+            'preset': d.group(1) if d else None}
+
+
+def write_chain(name, source, overwrite):
+    path = chain_path(name)
+    if not source.startswith(GRAPH_MARK):
+        raise ValueError('only chains made by the chain editor can be written')
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            existing = f.readline()
+        if not existing.startswith(GRAPH_MARK):
+            raise ValueError("'%s' is a hand-written chain: save under another name" % name)
+        if not overwrite:
+            raise ValueError("'%s' exists" % name)
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:  # Keep LF on Windows too
+        f.write(source)
+
+
+SETUP_RE = re.compile(r'(const char \*const kChainSetup\[\] = \{\n)(.*?)(\};)', re.S)
+SETUP_LINE_RE = re.compile(r'^[ -~]{1,95}$')  # Printable, and short enough for the pedal's command buffer
+
+
+def c_string(s):
+    return '"' + s.replace('\\', '\\\\').replace('"', '\\"') + '"'
+
+
+def set_chain_setup(name, lines, preset):
+    """Makes lines the chain's setup commands (what it starts with): kChainSetup, and the graph line of a chain
+    made with the chain editor. Hand-written chains too: only the array is replaced."""
+    path = chain_path(name)
+    lines = [l.strip() for l in lines if l.strip() and not l.strip().startswith('#')]
+    bad = [l for l in lines if not SETUP_LINE_RE.match(l)]
+    if bad:
+        raise ValueError('not a setup line: %r' % bad[0])
+    with open(path, encoding='utf-8') as f:
+        source = f.read()
+    m = SETUP_RE.search(source)
+    if not m:
+        raise ValueError("no kChainSetup array found in app/chains/%s.cpp" % name)
+    body = ''.join('    %s,\n' % c_string(l) for l in lines) + '    nullptr,\n'
+    if preset:
+        body = '    // %s\n' % (DEFAULT_NOTE % preset.replace('\n', ' ')) + body
+    source = source[:m.start(2)] + body + source[m.end(2):]
+    first, rest = source.split('\n', 1)
+    if first.startswith(GRAPH_MARK):
+        graph = json.loads(first[len(GRAPH_MARK):])
+        graph['setup'] = lines
+        source = GRAPH_MARK + json.dumps(graph, separators=(',', ':'), ensure_ascii=False) + '\n' + rest
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(source)
+
+
+# ---- Envelope files (app/envelopes/<name>.cpp: the input envelopes' calibration and shape) ----
+
+ENV_MARK = '// envelope: '  # First line of an envelope file
+ENV_LINE_RE = re.compile(r'^set (detect|env[1-4])\.[a-z]+ [A-Za-z0-9./\-]+$')
+
+
+def envelope_names():
+    return sorted(f[:-4] for f in os.listdir(ENVELOPES) if f.endswith('.cpp'))
+
+
+def envelope_path(name):
+    if not NAME_RE.match(name or ''):
+        raise ValueError('envelope names are lowercase letters, digits and _, starting with a letter')
+    return os.path.join(ENVELOPES, name + '.cpp')
+
+
+def read_envelope(name):
+    with open(envelope_path(name), encoding='utf-8') as f:
+        source = f.read()
+    m = re.search(r'ENVELOPE\(\w+\)\s*=\s*\{([\s\S]*?)\};', source)
+    lines = [s.replace('\\"', '"').replace('\\\\', '\\') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))] if m else []
+    return {'name': name, 'lines': lines, 'chains': [c for c in chain_names() if read_chain(c)['envelope'] == name]}
+
+
+def write_envelope(name, lines, overwrite):
+    path = envelope_path(name)
+    lines = [l.strip() for l in lines if l.strip()]
+    bad = [l for l in lines if not ENV_LINE_RE.match(l)]
+    if bad:
+        raise ValueError('an envelope file only holds "set detect.* / env1.* ... env4.*" lines: %s' % bad[0])
+    if os.path.exists(path):
+        with open(path, encoding='utf-8') as f:
+            if not f.readline().startswith(ENV_MARK):
+                raise ValueError("'%s' isn't an envelope file" % name)
+        if not overwrite:
+            raise ValueError("'%s' exists" % name)
+        # Chains share envelope files and have from 0 to 4 envelopes: keep the settings of envelopes the saving
+        # chain doesn't have (a chain with env1 only doesn't wipe env2 for the others)
+        module = lambda l: l.split()[1].split('.')[0]
+        saved = {module(l) for l in lines}
+        lines += [l for l in read_envelope(name)['lines'] if ENV_LINE_RE.match(l) and module(l) not in saved]
+    source = '\n'.join([
+        ENV_MARK + name,
+        "// The input envelopes' calibration and shape, made with the web app's Envelope tab (software/tools/web).",
+        '// Saving from there replaces this file. A chain starts with it if it has CHAIN_ENVELOPE(%s).' % name,
+        '',
+        '#include "app/Envelopes.h"',
+        '',
+        'ENVELOPE(%s) = {' % name,
+        *['    "%s",' % l for l in lines],
+        '    nullptr,',
+        '};',
+        '',
+    ])
+    with open(path, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(source)
+
+
+# ---- Modules a chain can use ----
+
+CLASS_RE = re.compile(r'^class\s+(\w+)\s*:\s*public\s+(\w+)', re.M)
+
+
+def modules():
+    """Every concrete Effect or Source whose constructor takes just a name, plus Mixer."""
+    found = {}  # class -> (base, header, description, extra-arg constructor?)
+    for root in (os.path.join(PEDAL, 'effects'), os.path.join(PEDAL, 'lib', 'dsp')):
+        for dirpath, _, files in os.walk(root):
+            for f in sorted(files):
+                if not f.endswith('.h'):
+                    continue
+                path = os.path.join(dirpath, f)
+                with open(path, encoding='utf-8', errors='replace') as fh:
+                    text = fh.read()
+                header = os.path.relpath(path, PEDAL).replace(os.sep, '/')  # An #include path, on Windows too
+                first = text.split('\n', 1)[0]
+                desc = first[3:].strip() if first.startswith('// ') else ''
+                for m in CLASS_RE.finditer(text):
+                    cls, base = m.group(1), m.group(2)
+                    needs_more = re.search(r'\b%s\s*\(\s*const char\s*\*\s*\w+\s*,' % cls, text) is not None
+                    found[cls] = (base, header, desc, needs_more)
+
+    def kind(cls):
+        seen = set()
+        while cls in found and cls not in seen:
+            seen.add(cls)
+            cls = found[cls][0]
+        return {'Effect': 'effect', 'Source': 'source'}.get(cls)
+
+    out = []
+    for cls, (base, header, desc, needs_more) in sorted(found.items()):
+        k = 'mixer' if cls == 'Mixer' else kind(cls)
+        if k and (not needs_more or cls == 'Mixer'):  # Mixer's channel count has a default
+            out.append({'cls': cls, 'kind': k, 'header': header, 'desc': desc})
+    return out
+
+
+# ---- Sample labels (tools/pitch/labels.json): the notes played, for scoring the pitch detector ----
+
+labels_lock = threading.Lock()
+NOTE_RE = re.compile(r'^[A-G]#?-?\d$')
+AUDIO_TYPES = {'.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.flac': 'audio/flac'}
+
+
+def label_key(rel):
+    """A sample's key in labels.json: its path in samples/, or just the name for one in samples/recordings"""
+    path = resolve_sample(rel)
+    home = os.path.realpath(SAMPLES_HOME)
+    if not path.startswith(home + os.sep):
+        raise ValueError('labels are kept for files in the samples folder only')
+    key = os.path.relpath(path, home).replace(os.sep, '/')
+    return key[len('recordings/'):] if key.startswith('recordings/') and key.count('/') == 1 else key
+
+
+def read_labels():
+    with open(LABELS, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def write_labels(data):
+    """One line per segment, as the file was written by hand"""
+    seg = lambda s: json.dumps(s, separators=(', ', ': '), ensure_ascii=False)
+    lines = ['{', '  "_about": ' + json.dumps(data.get('_about', ''), ensure_ascii=False) + ',', '  "recordings": {']
+    items = list(data['recordings'].items())
+    for i, (name, segs) in enumerate(items):
+        comma = ',' if i < len(items) - 1 else ''
+        if len(segs) == 1:
+            lines.append('    %s: [%s]%s' % (json.dumps(name), seg(segs[0]), comma))
+        else:
+            lines.append('    %s: [' % json.dumps(name))
+            lines += ['      ' + seg(s) + (',' if j < len(segs) - 1 else '') for j, s in enumerate(segs)]
+            lines.append('    ]' + comma)
+    lines += ['  }', '}', '']
+    tmp = LABELS + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+        f.write('\n'.join(lines))
+    os.replace(tmp, LABELS)
+
+
+def clean_segment(s):
+    on, end = float(s['on']), float(s['end'])
+    if not 0 <= on < end:
+        raise ValueError('a segment ends after it starts')
+    notes = [n for n in s.get('notes', []) if NOTE_RE.match(n)]
+    optional = [n for n in s.get('optional', []) if NOTE_RE.match(n)]
+    if not notes or len(notes) != len(s.get('notes', [])) or len(optional) != len(s.get('optional', [])):
+        raise ValueError('notes are names like E2, C#4 (at least one)')
+    out = {'on': round(on, 3), 'end': round(end, 3), 'notes': notes}
+    if optional:
+        out['optional'] = optional
+    for k in ('approx', 'strums'):  # Kept from labels made by hand
+        if k in s:
+            out[k] = s[k]
+    return out
+
+
+def set_labels(rel, segments):
+    key = label_key(rel)
+    segs = sorted((clean_segment(s) for s in segments), key=lambda s: s['on'])
+    with labels_lock:
+        data = read_labels()
+        if segs:
+            data['recordings'][key] = segs
+        else:
+            data['recordings'].pop(key, None)
+        write_labels(data)
+    return {'key': key, 'segments': segs}
+
+
+def import_sample(name, data):
+    base = re.sub(r'[^A-Za-z0-9._ -]+', '_', os.path.basename(name)).strip(' .')
+    root, ext = os.path.splitext(base)
+    if ext.lower() not in AUDIO_TYPES or not root:
+        raise ValueError('a WAV, MP3 or FLAC file')
+    os.makedirs(IMPORTED, exist_ok=True)
+    path, n = os.path.join(IMPORTED, base), 2
+    while os.path.exists(path):
+        path = os.path.join(IMPORTED, '%s-%d%s' % (root, n, ext))
+        n += 1
+    with open(path, 'wb') as f:
+        f.write(data)
+    global _samples_cache
+    _samples_cache = None
+    if os.path.realpath(SAMPLES_HOME) not in map(os.path.realpath, sample_dirs):
+        raise ValueError('saved to %s, but the server is not offering that folder (--samples)' % path)
+    return {'ok': True, 'sample': os.path.relpath(path, SAMPLES_HOME).replace(os.sep, '/')}
+
+
+# ---- Pitch detector presets (tools/pitch/presets.json) ----
+
+presets_lock = threading.Lock()
+SETTINGS_RE = re.compile(r'^[a-z]+=[A-Za-z0-9.\-]+( [a-z]+=[A-Za-z0-9.\-]+)*$')
+
+
+def pitch_presets():
+    with open(PITCH_PRESETS, encoding='utf-8') as f:
+        return json.load(f)
+
+
+def save_pitch_preset(name, settings, about):
+    name, settings = name.strip(), ' '.join(settings.split())
+    if not name or len(name) > 60:
+        raise ValueError('a name, up to 60 characters')
+    if not SETTINGS_RE.match(settings):
+        raise ValueError('settings are name=value words')
+    with presets_lock:
+        data = pitch_presets()
+        old = next((p for p in data['presets'] if p['name'] == name), None)
+        if old and old.get('builtin'):
+            raise ValueError(f'"{name}" is built in: save under another name')
+        entry = {'name': name, 'builtin': False, 'settings': settings, 'about': about.strip()[:300]}
+        if old:
+            data['presets'][data['presets'].index(old)] = entry
+        else:
+            data['presets'].append(entry)
+        write_json(PITCH_PRESETS, data)
+    return data
+
+
+def delete_pitch_preset(name):
+    with presets_lock:
+        data = pitch_presets()
+        if any(p['name'] == name and p.get('builtin') for p in data['presets']):
+            raise ValueError('built-in presets stay')
+        data['presets'] = [p for p in data['presets'] if p['name'] != name]
+        write_json(PITCH_PRESETS, data)
+    return data
+
+
+def write_json(path, data):
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8', newline='\n') as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write('\n')
+    os.replace(tmp, path)
+
+
+# ---- CPU cost of each module (tools/bench) ----
+
+def bench_module():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('pedal_bench', os.path.join(BENCH_DIR, 'bench.py'))
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+bench_lock = threading.Lock()
+
+
+def cpu_measure_pc():
+    with bench_lock:
+        try:
+            return bench_module().measure_pc(modules(), log=lambda s: None)
+        except RuntimeError as e:
+            raise ValueError(str(e)) from e
+
+
+# ---- Build, flash, render ----
+
+def run(cmd, cwd=None, timeout=600):
+    start = time.time()
+    p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=timeout)
+    return {'ok': p.returncode == 0, 'code': p.returncode, 'out': p.stdout, 'err': p.stderr,
+            'seconds': round(time.time() - start, 1)}
+
+
+def make(chain, target=None):
+    chain_path(chain)
+    cmd = ['make', '-j8', 'CHAIN=' + chain] + ([target] if target else [])
+    with make_lock:
+        r = run(cmd, cwd=FIRMWARE)
+    # Keep the log short: the size table and any errors/warnings
+    lines = (r['out'] + r['err']).splitlines()
+    keep = [l for l in lines if len(l) < 300 and re.search(r'error|warning|Error|text\s+data|build/pedal\.elf|Verified|\*\* ', l)]
+    r['log'] = '\n'.join(keep[-60:]) if r['ok'] else '\n'.join(lines[-80:])
+    size = re.search(r'^\s*(\d+)\s+(\d+)\s+(\d+)\s+\d+\s+\w+\s+build/pedal\.elf', r['out'], re.M)
+    if size:
+        r['flash'] = int(size.group(1)) + int(size.group(2))
+        r['ram'] = int(size.group(2)) + int(size.group(3))
+    return r
+
+
+def chain_info(chain):
+    """The chain's parameters and default state, as the pedal would print for `list` and `dump`."""
+    chain_path(chain)
+    return run(RENDER_CMD + [chain, '--cmd', 'list', '--cmd', 'dump'], timeout=600)
+
+
+def resolve_sample(rel):
+    for d in sample_dirs:
+        path = os.path.realpath(os.path.join(d, rel))
+        if path.startswith(os.path.realpath(d) + os.sep) and os.path.isfile(path):
+            return path
+    raise ValueError('no such sample: %s' % rel)
+
+
+_samples_cache = None
+
+
+def samples():
+    global _samples_cache
+    if _samples_cache is None:
+        out = []
+        for d in sample_dirs:
+            for dirpath, _, files in os.walk(d):
+                for f in files:
+                    if f.lower().endswith(('.wav', '.mp3', '.flac')):
+                        out.append(os.path.relpath(os.path.join(dirpath, f), d))
+        _samples_cache = sorted(out)
+    return _samples_cache
+
+
+def resolve_input(source):
+    """'gen:<kind>[:<Hz>]' or 'sample:<path in a sample folder>' -> what the render tool takes."""
+    if source.startswith('gen:'):
+        if ':'.join(source.split(':')[:2]) not in GENERATORS:
+            raise ValueError('unknown generator')
+        return source
+    if source.startswith('sample:'):
+        return resolve_sample(source[len('sample:'):])
+    raise ValueError('input is gen:... or sample:<path>')
+
+
+PITCH_WORD = re.compile(r'^[a-z]+=[A-Za-z0-9.+-]+$')
+
+
+def render(req):
+    """Renders an input through a chain. With 'pitch' (PitchConfig settings, name=value words), also runs the
+    pitch detector on the input ('pitch_of': 'in') or the chain's output ('out'), and returns what it found."""
+    chain = req.get('chain', '')
+    chain_path(chain)
+    inp = resolve_input(req.get('input', 'gen:pluck'))
+
+    args = RENDER_CMD + [chain]
+    for c in req.get('commands', []):
+        c = c.strip()
+        if c and not c.startswith('#') and not c.startswith('chain '):
+            args += ['--cmd', c]
+    for t, c in req.get('at', []):
+        args += ['--at', str(float(t)), c]
+    args += ['--len', str(float(req.get('len', 4))), '--tail', str(float(req.get('tail', 0)))]
+    pitch = req.get('pitch')
+    if pitch is not None:
+        words = pitch.split()
+        if not all(PITCH_WORD.match(w) for w in words):
+            raise ValueError('pitch settings are name=value words')
+        args += ['--pitch', ' '.join(words), '--pitch-of', 'out' if req.get('pitch_of') == 'out' else 'in']
+
+    key = hashlib.sha1(json.dumps([args, inp, os.path.getmtime(inp) if os.path.isfile(inp) else 0]).encode()).hexdigest()[:16]
+    os.makedirs(CACHE, exist_ok=True)
+    dry, wet = os.path.join(CACHE, key + '-dry.wav'), os.path.join(CACHE, key + '-wet.wav')
+    out = []
+    if pitch is not None:
+        found = os.path.join(CACHE, key + '-pitch.json')
+        out = ['--pitch-out', found]
+    r = run(args + out + ['--dry', dry, inp, wet])
+    if r['ok']:
+        r['dry'] = '/cache/' + os.path.basename(dry)
+        r['wet'] = '/cache/' + os.path.basename(wet)
+        if pitch is not None:
+            with open(found) as f:
+                r['pitch'] = json.load(f)
+    return r
+
+
+# ---- Live listening ----
+
+class LiveSession:
+    """One render tool process in --live mode: commands in, audio out, a block at a time."""
+
+    def __init__(self, chain, source, commands):
+        chain_path(chain)
+        args = RENDER_CMD + [chain, '--live']
+        for c in commands:
+            c = c.strip()
+            if c and not c.startswith('#') and not c.startswith('chain '):
+                args += ['--cmd', c]
+        args.append(resolve_input(source))
+        self.lock = threading.Lock()
+        self.errors = collections.deque(maxlen=50)
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        threading.Thread(target=self._drain, daemon=True).start()
+        header = self.proc.stdout.readline().decode().split()
+        if len(header) != 3 or header[0] != 'live':
+            self.proc.wait(timeout=5)
+            time.sleep(0.1)
+            raise ValueError('live render did not start: ' + ' '.join(self.errors)[-800:])
+        self.rate = float(header[1])
+        self.frames = int(header[2])
+
+    def _drain(self):
+        for raw in self.proc.stderr:
+            line = raw.decode(errors='replace').rstrip()
+            if line.startswith('err') or 'error' in line.lower():  # Command echoes aren't interesting
+                self.errors.append(line)
+
+    def chunk(self, commands, frames):
+        frames = max(64, min(int(frames), 48000))
+        with self.lock:
+            for c in commands:
+                c = c.replace('\n', ' ').replace('\r', ' ').strip()
+                if c and not c.startswith('chain '):
+                    self.proc.stdin.write((c + '\n').encode())
+            self.proc.stdin.write(('run %d\n' % frames).encode())
+            self.proc.stdin.flush()
+            data = self.proc.stdout.read(frames * 8)
+            status = self.proc.stdout.readline().decode().strip()
+        if len(data) != frames * 8:
+            raise ValueError('live render stopped: ' + ' '.join(self.errors)[-800:])
+        errors = list(self.errors)
+        self.errors.clear()
+        return data, status, errors
+
+    def close(self):
+        try:
+            self.proc.stdin.write(b'quit\n')
+            self.proc.stdin.flush()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=1)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+live = None
+live_lock = threading.Lock()
+
+
+def live_start(req):
+    global live
+    with live_lock:
+        if live:
+            live.close()
+            live = None
+        live = LiveSession(req.get('chain', ''), req.get('input', 'gen:pluck'), req.get('commands', []))
+        return {'ok': True, 'rate': live.rate, 'frames': live.frames}
+
+
+def live_stop():
+    global live
+    with live_lock:
+        if live:
+            live.close()
+            live = None
+    return {'ok': True}
+
+
+# ---- Virtual pedal: the firmware app on this PC, with the audio interface as its codec (tools/vpedal) ----
+
+def vpedal_build(chain):
+    """Builds the virtual pedal for a chain (quick once built); returns the binary's path."""
+    chain_path(chain)
+    with make_lock:
+        r = run(['make', '-s', '-C', VPEDAL_DIR, 'CHAIN=' + chain], timeout=900)
+    if not r['ok']:
+        raise ValueError('virtual pedal build failed:\n' + (r['out'] + r['err'])[-2000:])
+    return os.path.join(VPEDAL_DIR, 'build', 'vpedal-' + chain + ('.exe' if os.name == 'nt' else ''))
+
+
+def vpedal_devices(chain):
+    r = run([vpedal_build(chain), '--list-devices'], timeout=60)
+    out = {'backend': None, 'inputs': [], 'outputs': [], 'asio': [], 'error': None if r['ok'] else r['err'] or r['out']}
+    for line in r['out'].splitlines():
+        m = re.match(r'^(in|out) (\d+)(\*?) (.*)$', line)
+        if m:
+            out['inputs' if m.group(1) == 'in' else 'outputs'].append(
+                {'index': int(m.group(2)), 'default': m.group(3) == '*', 'name': m.group(4)})
+        elif re.match(r'^asio \d+ ', line):
+            n, name = line[5:].split(' ', 1)
+            out['asio'].append({'index': int(n), 'name': name})
+        elif line.startswith('backend '):
+            out['backend'] = line[8:]
+        elif line.startswith('none:'):
+            out['error'] = line
+    return out
+
+
+class VirtualPedal:
+    """One running virtual pedal. Its console lines go to every page listening on /api/vpedal/events; its
+    errors (stderr) go along as '@log ...' lines, so the page doesn't take them for replies."""
+
+    def __init__(self, req):
+        exe = vpedal_build(req.get('chain', ''))
+        args = [exe, '--channel', str(int(req.get('channel', 1))), '--gain', str(float(req.get('gain', 0))),
+                '--volume', str(float(req.get('volume', 1))), '--rec-dir', RECORDINGS]
+        os.makedirs(RECORDINGS, exist_ok=True)
+        if req.get('asio') is not None and int(req['asio']) >= 0:
+            args += ['--asio', str(int(req['asio']))]  # One ASIO driver does input and output
+        else:
+            for key in ('in', 'out'):
+                if req.get(key) is not None and int(req[key]) >= 0:
+                    args += ['--' + key, str(int(req[key]))]
+            if req.get('shared'):
+                args.append('--shared')
+        self.chain = req['chain']
+        self.listeners = []
+        self.lock = threading.Lock()
+        self.started = threading.Event()
+        self.audio = None
+        self.errors = collections.deque(maxlen=20)
+        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        threading.Thread(target=self._read, args=(self.proc.stdout, ''), daemon=True).start()
+        threading.Thread(target=self._read, args=(self.proc.stderr, '@log '), daemon=True).start()
+        self.started.wait(timeout=15)
+        if self.audio is None:
+            self.close()
+            raise ValueError('the virtual pedal did not start: ' + ' '.join(self.errors)[-800:])
+
+    def _read(self, stream, prefix):
+        for raw in stream:
+            line = prefix + raw.decode('utf-8', errors='replace').rstrip('\r\n')
+            if prefix:
+                self.errors.append(line[len(prefix):])
+            elif line.startswith('@pitchrec saved'):
+                global _samples_cache
+                _samples_cache = None  # The new recording shows in the Samples tab's list
+            elif line.startswith('audio '):
+                self.audio = line[6:]
+                self.started.set()
+            self._send(line)
+        if not prefix:  # stdout closed: the process has ended
+            self.started.set()
+            self._send(None)
+
+    def _send(self, line):
+        with self.lock:
+            for q in self.listeners:
+                q.put(line)
+
+    def listen(self):
+        q = queue.Queue()
+        with self.lock:
+            self.listeners.append(q)
+        return q
+
+    def unlisten(self, q):
+        with self.lock:
+            if q in self.listeners:
+                self.listeners.remove(q)
+
+    def write(self, lines):
+        data = ''.join(l.replace('\n', ' ').replace('\r', ' ').strip() + '\n' for l in lines if l.strip())
+        try:
+            self.proc.stdin.write(data.encode())
+            self.proc.stdin.flush()
+        except OSError:
+            raise ValueError('the virtual pedal has stopped')
+
+    def close(self):
+        try:
+            self.proc.stdin.write(b'quit\n')
+            self.proc.stdin.flush()
+            self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            self.proc.kill()
+
+
+vpedal = None
+vpedal_lock = threading.Lock()
+
+
+def vpedal_start(req):
+    global vpedal
+    with vpedal_lock:
+        if vpedal:
+            vpedal.close()
+            vpedal = None
+        vpedal = VirtualPedal(req)
+        return {'ok': True, 'audio': vpedal.audio, 'chain': vpedal.chain}
+
+
+def vpedal_stop():
+    global vpedal
+    with vpedal_lock:
+        if vpedal:
+            vpedal.close()
+            vpedal = None
+    return {'ok': True}
+
+
+# ---- HTTP ----
+
+class Handler(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **kw):
+        super().__init__(*a, directory=HERE, **kw)
+
+    def log_message(self, fmt, *args):
+        if '/api/' in str(args[0] if args else ''):
+            sys.stderr.write('%s\n' % (fmt % args))
+
+    def end_headers(self):
+        self.send_header('Cache-Control', 'no-store')
+        super().end_headers()
+
+    def send_json(self, obj, status=HTTPStatus.OK):
+        body = json.dumps(obj).encode()
+        self.send_response(status)
+        self.send_header('Content-Type', 'application/json')
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def handle_api(self, method):
+        url = urllib.parse.urlparse(self.path)
+        q = {k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()}
+        body = {}
+        route = (method, url.path)
+        if route == ('POST', '/api/sample-import'):  # The file itself, not JSON
+            n = int(self.headers.get('Content-Length', 0))
+            if n > 500 * 1024 * 1024:
+                return self.send_json({'error': 'too big (500 MB at most)'}, HTTPStatus.BAD_REQUEST)
+            try:
+                return self.send_json(import_sample(q.get('name', ''), self.rfile.read(n)))
+            except (ValueError, OSError) as e:
+                return self.send_json({'error': str(e)}, HTTPStatus.BAD_REQUEST)
+        if method == 'POST':
+            n = int(self.headers.get('Content-Length', 0))
+            body = json.loads(self.rfile.read(n) or b'{}')
+        try:
+            if route == ('GET', '/api/sample-file'):
+                path = resolve_sample(q.get('path', ''))
+                with open(path, 'rb') as f:
+                    data = f.read()
+                self.send_response(HTTPStatus.OK)
+                self.send_header('Content-Type', AUDIO_TYPES.get(os.path.splitext(path)[1].lower(), 'application/octet-stream'))
+                self.send_header('Content-Length', str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return None
+            if route == ('GET', '/api/labels'):
+                key = label_key(q.get('sample', ''))
+                return self.send_json({'key': key, 'segments': read_labels()['recordings'].get(key, [])})
+            if route == ('POST', '/api/labels'):
+                return self.send_json(set_labels(body.get('sample', ''), body.get('segments', [])))
+            if route == ('GET', '/api/chains'):
+                return self.send_json([{'name': c['name'], 'generated': c['graph'] is not None, 'envelope': c['envelope'],
+                                        'preset': c['preset']} for c in map(read_chain, chain_names())])
+            if route == ('GET', '/api/chain'):
+                return self.send_json(read_chain(q.get('name', '')))
+            if route == ('POST', '/api/chain'):
+                write_chain(body.get('name', ''), body.get('source', ''), body.get('overwrite', False))
+                return self.send_json({'ok': True})
+            if route == ('POST', '/api/chain-setup'):
+                set_chain_setup(body.get('name', ''), body.get('lines', []), body.get('preset', ''))
+                return self.send_json({'ok': True})
+            if route == ('GET', '/api/vpedal/devices'):
+                return self.send_json(vpedal_devices(q.get('chain', 'flinch')))
+            if route == ('POST', '/api/vpedal/start'):
+                return self.send_json(vpedal_start(body))
+            if route == ('POST', '/api/vpedal/stop'):
+                return self.send_json(vpedal_stop())
+            if route == ('POST', '/api/vpedal/send'):
+                session = vpedal
+                if not session:
+                    return self.send_json({'error': 'not running'}, HTTPStatus.CONFLICT)
+                session.write(body.get('lines', []))
+                return self.send_json({'ok': True})
+            if route == ('GET', '/api/vpedal/events'):
+                return self.send_events()
+            if route == ('GET', '/api/envelopes'):
+                return self.send_json(envelope_names())
+            if route == ('GET', '/api/envelope'):
+                return self.send_json(read_envelope(q.get('name', '')))
+            if route == ('POST', '/api/envelope'):
+                write_envelope(body.get('name', ''), body.get('lines', []), body.get('overwrite', False))
+                return self.send_json({'ok': True})
+            if route == ('GET', '/api/modules'):
+                return self.send_json(modules())
+            if route == ('GET', '/api/pitch-presets'):
+                return self.send_json(pitch_presets())
+            if route == ('POST', '/api/pitch-presets'):
+                return self.send_json(save_pitch_preset(body.get('name', ''), body.get('settings', ''), body.get('about', '')))
+            if route == ('POST', '/api/pitch-presets/delete'):
+                return self.send_json(delete_pitch_preset(body.get('name', '')))
+            if route == ('GET', '/api/cpu'):
+                return self.send_json(bench_module().load())
+            if route == ('POST', '/api/cpu/pc'):
+                return self.send_json(cpu_measure_pc())
+            if route == ('POST', '/api/cpu/pedal'):
+                with bench_lock:
+                    return self.send_json(bench_module().store_pedal(body.get('chain', ''), body.get('base'),
+                                                                     body.get('fx', {})))
+            if route == ('GET', '/api/info'):
+                return self.send_json(chain_info(q.get('chain', '')))
+            if route == ('POST', '/api/build'):
+                return self.send_json(make(body.get('chain', '')))
+            if route == ('POST', '/api/flash'):
+                return self.send_json(make(body.get('chain', ''), 'flash'))
+            if route == ('GET', '/api/samples'):
+                words = q.get('q', '').lower().split()
+                hits = [s for s in samples() if all(w in s.lower() for w in words)]
+                return self.send_json({'total': len(hits), 'samples': hits[:300], 'dirs': sample_dirs})
+            if route == ('POST', '/api/render'):
+                return self.send_json(render(body))
+            if route == ('POST', '/api/live/start'):
+                return self.send_json(live_start(body))
+            if route == ('POST', '/api/live/stop'):
+                return self.send_json(live_stop())
+            if route == ('POST', '/api/live/chunk'):
+                session = live
+                if not session:
+                    return self.send_json({'error': 'not running'}, HTTPStatus.CONFLICT)
+                data, status, errors = session.chunk(body.get('commands', []), body.get('frames', 2048))
+                self.send_response(HTTPStatus.OK)
+                self.send_header('Content-Type', 'application/octet-stream')
+                self.send_header('Content-Length', str(len(data)))
+                self.send_header('X-Live-State', status)
+                self.send_header('X-Live-Errors', json.dumps(errors))
+                self.end_headers()
+                self.wfile.write(data)
+                return None
+            return self.send_json({'error': 'no such endpoint'}, HTTPStatus.NOT_FOUND)
+        except (ValueError, OSError, subprocess.TimeoutExpired) as e:
+            return self.send_json({'ok': False, 'error': str(e)}, HTTPStatus.BAD_REQUEST)
+
+    def send_events(self):
+        """The virtual pedal's console as server-sent events: one 'data:' per line, 'event: end' when it stops."""
+        session = vpedal
+        if not session:
+            return self.send_json({'error': 'not running'}, HTTPStatus.CONFLICT)
+        self.send_response(HTTPStatus.OK)
+        self.send_header('Content-Type', 'text/event-stream')
+        self.end_headers()
+        q = session.listen()
+        try:
+            self.wfile.write(b': connected\n\n')
+            self.wfile.flush()
+            while True:
+                try:
+                    line = q.get(timeout=10)
+                except queue.Empty:
+                    self.wfile.write(b': ping\n\n')  # Finds out when the page has gone
+                    self.wfile.flush()
+                    continue
+                if line is None:
+                    self.wfile.write(b'event: end\ndata: \n\n')
+                    self.wfile.flush()
+                    return None
+                self.wfile.write(('data: ' + line + '\n\n').encode())
+                self.wfile.flush()
+        except OSError:
+            return None  # The page closed the stream
+        finally:
+            session.unlisten(q)
+
+    def do_GET(self):
+        if self.path.startswith('/api/'):
+            return self.handle_api('GET')
+        return super().do_GET()
+
+    def do_POST(self):
+        if self.path.startswith('/api/'):
+            return self.handle_api('POST')
+        self.send_error(HTTPStatus.NOT_FOUND)
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap.add_argument('--port', type=int, default=8000)
+    ap.add_argument('--samples', action='append', default=[],
+                    help='folder of WAV/MP3/FLAC files to offer as render inputs (repeatable). '
+                         'Default: the repository\'s samples folder and IDMT-SMT-GUITAR_V2 next to the '
+                         'repository, those that exist')
+    args = ap.parse_args()
+    if not args.samples:
+        os.makedirs(RECORDINGS, exist_ok=True)  # So samples/ exists, and recordings show up as samples
+    dirs = args.samples or [os.path.join(REPO, 'samples'), os.path.join(os.path.dirname(REPO), 'IDMT-SMT-GUITAR_V2')]
+    sample_dirs.extend(os.path.abspath(d) for d in dirs if os.path.isdir(d))
+
+    server = ThreadingHTTPServer(('127.0.0.1', args.port), Handler)
+    print('Pedal web app: http://localhost:%d  (Chrome or Edge, for Web Serial)' % args.port)
+    print('Samples: %s' % (', '.join(sample_dirs) or 'none (use --samples DIR)'))
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
+if __name__ == '__main__':
+    main()

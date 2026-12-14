@@ -1,0 +1,68 @@
+{
+ "clockHz": 280000000.0,
+ "modules": {
+  "Bpf": {
+   "pc": 10483351,
+   "pcWorst": "all at max"
+  },
+  "Chorus": {
+   "pc": 39391324,
+   "pcWorst": "all at max"
+  },
+  "Detune": {
+   "pc": 25648586,
+   "pcWorst": "window at min"
+  },
+  "Flanger": {
+   "pc": 14859895,
+   "pcWorst": "all at max"
+  },
+  "Flinch": {
+   "pc": 11949469,
+   "pcWorst": "all at max"
+  },
+  "Gain": {
+   "pc": 2653553,
+   "pcWorst": "all at max"
+  },
+  "Hpf": {
+   "pc": 8292655,
+   "pcWorst": "slope at max"
+  },
+  "Lpf": {
+   "pc": 6882274,
+   "pcWorst": "slope at max"
+  },
+  "Mixer": {
+   "pc": 3608347,
+   "pcWorst": "all at max"
+  },
+  "Oscillator": {
+   "pc": 6741720,
+   "pcWorst": "at its defaults"
+  },
+  "Rectifier": {
+   "pc": 17423785,
+   "pcWorst": "octave at max"
+  },
+  "SoftClip": {
+   "pc": 28561436,
+   "pcWorst": "hardness at max"
+  },
+  "Synth": {
+   "pc": 24453882,
+   "pcWorst": "release at max"
+  },
+  "Tremolo": {
+   "pc": 6402453,
+   "pcWorst": "at its defaults"
+  }
+ },
+ "pc": {
+  "base": 6160000,
+  "baseFactor": 3.484,
+  "calibration": "the pedal's cpu command (commit ff1c9c1): playground all off 2.2 %, fully on (clip hardness 5, tremolo, HPF/BPF/LPF at 48 dB/oct) 18.4 %",
+  "date": "2026-12-14",
+  "factor": 19.387
+ }
+}

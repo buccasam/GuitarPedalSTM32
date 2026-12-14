@@ -1,5 +1,8 @@
 # Command-line build for the STM32H7B0 guitar pedal (mirrors the CubeIDE Debug config).
 #   make            build build/pedal.elf/.hex/.bin
+#   make BENCH=1    also build in "bench pitch" (app/Bench.h): measures what the pitch detector costs on this
+#                   chip. It adds ~34 KB, about a quarter of the 128 KB flash, so it's off by default.
+#                   ("bench fx", what each effect costs, is always there)
 #   make flash      build and program via ST-LINK (OpenOCD)
 #   make clean
 
@@ -21,16 +24,29 @@ SIZE    := $(TOOLCHAIN)size
 
 DAISYSP := ../deps/DaisySP/Source
 UTIL    := ../util
+# Our own code: platform/ (hardware), app/ (the pedal). See ARCHITECTURE.md
+PEDAL   := ../pedal
 
 C_SRCS   := $(shell find Core Drivers -name '*.c')
-CXX_SRCS := $(shell find Core -name '*.cpp') $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
+# Chain to build: one file in $(PEDAL)/app/chains/ (make CHAIN=<name>)
+CHAIN   ?= flinch
+CHAINS  := $(notdir $(basename $(wildcard $(PEDAL)/app/chains/*.cpp)))
+ifeq ($(filter $(CHAIN),$(CHAINS)),)
+$(error Unknown CHAIN '$(CHAIN)'. Available: $(CHAINS))
+endif
+
+CXX_SRCS := $(shell find Core $(PEDAL) -name '*.cpp' -not -path '*/app/chains/*') $(PEDAL)/app/chains/$(CHAIN).cpp $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
 ASM_SRCS := Core/Startup/startup_stm32h7b0vbtx.s
 
 MCU  := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard
 DEFS := -DDEBUG -DUSE_PWR_LDO_SUPPLY -DUSE_HAL_DRIVER -DSTM32H7B0xx
+BENCH ?= 0
+ifeq ($(BENCH),1)
+DEFS += -DPEDAL_BENCH_PITCH
+endif
 INCS := -ICore/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc/Legacy \
         -IDrivers/CMSIS/Device/ST/STM32H7xx/Include -IDrivers/CMSIS/Include \
-        -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL)
+        -I$(PEDAL) -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL)
 COMMON := $(MCU) $(DEFS) $(INCS) -g3 -ffunction-sections -fdata-sections -Wall -MMD -MP --specs=nano.specs
 
 CFLAGS   := $(COMMON) -std=gnu11 -O0
@@ -51,7 +67,15 @@ $(BUILD)/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/%.cpp.o: %.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/%.s.o: %.s ; @mkdir -p $(@D); $(CC) $(MCU) -x assembler-with-cpp -c $< -o $@
 
-$(BUILD)/$(TARGET).elf: $(OBJS)
+# Marks which chain the last link used, so switching CHAIN always relinks
+CHAIN_STAMP := $(BUILD)/chain.$(CHAIN)
+$(CHAIN_STAMP): ; @mkdir -p $(@D); rm -f $(BUILD)/chain.*; touch $@
+# The same for BENCH: app/Bench.cpp is built with or without bench pitch
+BENCH_STAMP := $(BUILD)/bench.$(BENCH)
+$(BENCH_STAMP): ; @mkdir -p $(@D); rm -f $(BUILD)/bench.*; touch $@
+$(call obj,$(PEDAL)/app/Bench.cpp): $(BENCH_STAMP)
+
+$(BUILD)/$(TARGET).elf: $(OBJS) $(CHAIN_STAMP)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@
 	$(SIZE) $@
 

@@ -1,0 +1,387 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Pedal</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>Pedal</h1>
+  <nav>
+    <button class="tab" data-tab="chain">Chain editor</button>
+    <button class="tab active" data-tab="play">Play</button>
+    <button class="tab" data-tab="env">Envelope</button>
+    <button class="tab" data-tab="pitch">Pitch</button>
+    <button class="tab" data-tab="render">Samples</button>
+  </nav>
+  <label class="chain-pick" title="The chain every tab works on. With the virtual pedal it restarts on the new chain; a connected pedal runs the chain flashed on it">Chain <select id="chain"></select></label>
+  <label class="chain-pick" title="The envelope file in use (app/envelopes/&lt;name&gt;.cpp): picking one puts its detector and envelope settings in place now. Save them from the Envelope tab">Envelope <select id="envfile"></select></label>
+  <div class="status">
+    <span id="status-audio"></span>
+    <span class="listen" title="Hear the Play tab's chain and settings on this computer, live: the pedal's code runs on the PC (input: Samples tab)">
+      <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
+      <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
+    </span>
+    <button id="vconnect" title="Play your guitar through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">🎸 Virtual pedal</button>
+    <button id="connect">Connect pedal</button>
+  </div>
+</header>
+
+<div id="vp-dialog" hidden><div class="modal-box vp-box">
+  <h2>Virtual pedal</h2>
+  <p class="hint">The pedal's own firmware (the chain picked in the top bar, its envelope file, the app that reads the knobs and
+    switches) runs on this computer, with your audio interface in place of the pedal's codec. Plug the guitar into
+    the interface and play: the Play tab's knobs, toggles and footswitches act exactly as the pedal's.</p>
+  <div class="vp-grid">
+    <label title="ASIO is the interface's own low-latency driver: use it when there is one. Windows audio (WASAPI) can be far slower through some drivers: ~200 ms on a Scarlett Solo">Driver</label><select id="vp-driver"></select>
+    <label class="vp-wasapi">Input</label><select id="vp-in" class="vp-wasapi"></select>
+    <label>Guitar on channel</label><input id="vp-channel" type="number" min="1" max="16" value="1">
+    <label class="vp-wasapi">Output</label><select id="vp-out" class="vp-wasapi"></select>
+    <label title="The interface's level isn't the pedal's: set this so the Envelope tab shows what the pedal would see">Input gain (dB)</label><input id="vp-gain" type="number" step="1" value="0">
+    <label class="vp-wasapi" title="Leave off: exclusive mode gives ~7 ms, and needs the interface to itself (close other programs using it). Shared mode lets other programs play too, but adds ~50 ms: too much to play through">Shared mode (~50 ms)</label><input id="vp-shared" type="checkbox" class="vp-wasapi">
+  </div>
+  <p class="hint" id="vp-msg"></p>
+  <div class="vp-buttons"><button id="vp-cancel">Cancel</button><button id="vp-start" class="primary">Start</button></div>
+</div></div>
+
+<main>
+  <!-- ===== Play: the pedal, presets, tap tempo and the parameters ===== -->
+  <section id="tab-play" class="tab-page active">
+    <div class="pedal-col" id="pedal-col">
+      <div class="seg" id="left-view" title="The pedal, or a console to type commands to it and read what it says">
+        <button data-view="pedal" class="on">Pedal</button><button data-view="console">Console</button>
+      </div>
+      <div class="pedal-row">
+        <label class="exp-slider" title="Expression pedal: heel at the bottom, toe at the top">
+          <input id="exp" type="range" min="0" max="1" step="0.001" value="0">
+          <span>EXP</span>
+          <span id="exp-value" class="hint">0%</span>
+        </label>
+        <div id="pedal"></div>
+      </div>
+      <div class="pedal-setup">
+        <label title="How long a footswitch is held for a long press (routes set to Long press)">Long press
+          <input id="press-long" type="number" step="0.1" min="0.3" max="5"> s</label>
+        <label title="The most time between the two presses of a double tap (routes set to Double tap)">Double tap
+          <input id="press-double" type="number" step="0.05" min="0.1" max="1"> s</label>
+        <label title="Expression pedal calibration: the raw readings at heel and toe">EXP
+          <input id="exp-heel" type="number" step="0.01" min="0" max="1"> ..
+          <input id="exp-toe" type="number" step="0.01" min="0" max="1"></label>
+        <button id="route-unknobs" title="Remove every knob route: while the knobs aren't fitted, their inputs float and would keep taking over">Unroute knobs</button>
+      </div>
+      <p class="hint" id="pedal-hint">Drag a knob up/down (shift = fine, double-click = default). Click a toggle to move it,
+        hold a footswitch to press it.</p>
+      <div id="console-pane" class="panel">
+        <div class="row-controls small">
+          <button id="con-status" class="primary" title="cpu, then status: the processing load since the last 'cpu', then every setting and route">CPU + status</button>
+          <button id="con-routes">Routes</button>
+          <button id="con-sources" title="The pedal's controls, LFOs and envelopes now">Sources</button>
+          <button id="con-help">Help</button>
+          <label title="Also show the pedal's @ stream (controls, LEDs, envelopes, tempo): many lines a second"><input type="checkbox" id="con-events"> @ stream</label>
+          <label title="Also show the commands the page sends itself (sliders, presets, syncing)"><input type="checkbox" id="con-app"> Page's commands</label>
+          <button id="con-clear">Clear</button>
+        </div>
+        <pre id="con-log"></pre>
+        <form id="con-form"><input id="con-input" placeholder="Command, e.g. get lpf.freq  (↑↓ history)" spellcheck="false" autocomplete="off"><button class="primary">Send</button></form>
+      </div>
+    </div>
+
+    <div class="play-main">
+      <div class="play-top">
+        <div class="panel presets-panel">
+          <div class="panel-head"><h2>Presets</h2><span id="preset-count" class="hint"></span></div>
+          <div class="row-controls">
+            <select id="preset-select" title="This chain's presets"></select>
+            <button id="preset-load" class="primary">Load</button>
+            <button id="preset-save" title="Save the current settings over the selected preset">Save</button>
+            <button id="preset-saveas">Save as…</button>
+          </div>
+          <div class="row-controls small">
+            <button id="preset-edit" title="Show / edit the preset's commands">✎ Edit</button>
+            <button id="preset-download" title="Download as .txt">↓ Download</button>
+            <button id="preset-import" title="Add presets from .txt files">Import…</button>
+            <button id="preset-delete">✕ Delete</button>
+            <button id="preset-default" title="Make this the preset the chain starts with: its commands become the chain's setup commands (app/chains/&lt;chain&gt;.cpp). The pedal starts with it after Build + flash">★ Make default</button>
+            <input id="preset-file" type="file" accept=".txt" hidden multiple>
+          </div>
+        </div>
+        <div class="panel tap-panel">
+          <div class="panel-head">
+            <h2>Tap tempo</h2>
+            <span class="beat" id="beat" title="The beat"></span>
+          </div>
+          <div class="row-controls">
+            <label>BPM <input id="bpm" type="number" step="0.1" min="20" max="300"></label>
+            <button id="tap" title="Click in time (or press T) to set the tempo">Tap</button>
+            <label title="The switch that taps the tempo on the pedal">Tapped by <select id="tap-src"></select></label>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel params-panel">
+        <div class="panel-head">
+          <h2>Parameters</h2>
+          <span class="hint"><span id="live-hint"></span>⇢ on a parameter: drive it from an LFO, an envelope or a pedal control</span>
+        </div>
+        <div id="params"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Chain editor ===== -->
+  <section id="tab-chain" class="tab-page">
+    <div class="chain-toolbar">
+      <button id="chain-new">New</button>
+      <label>Name <input id="chain-name" size="14" spellcheck="false"></label>
+      <label title="The envelope file (calibration and shape) the chain starts with: app/envelopes/&lt;name&gt;.cpp, made in the Envelope tab">Envelope <select id="chain-envelope"></select></label>
+      <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
+      <label title="How many input envelopes the chain has (env1, env2...): up to 4. They share one level detector">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
+      <label title="The pitch detector the chain runs with (a preset from the Pitch tab), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
+      <button id="chain-code">Show code</button>
+      <button id="chain-save">Save</button>
+      <button id="chain-build">Build</button>
+      <button id="chain-flash" class="primary">Build + flash</button>
+      <span id="chain-msg"></span>
+    </div>
+    <div class="chain-body">
+      <div class="palette" id="palette"></div>
+      <div class="graph-wrap"><svg id="graph"></svg></div>
+      <div class="inspector">
+        <div id="inspector"></div>
+        <h3>Setup commands</h3>
+        <p class="hint">Run at start-up: starting values and default routes (<code>set lpf.on 0</code>,
+          <code>route knob1 lpf.freq</code>). FS2 → tempo.tap and FS1 → led.1 are always added.</p>
+        <textarea id="chain-setup" rows="10" spellcheck="false"></textarea>
+        <pre id="chain-log"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Envelope: input trigger calibration and the envelope's shape ===== -->
+  <section id="tab-env" class="tab-page">
+    <div class="col env-scope-col">
+      <div class="panel env-scope-panel">
+        <div class="panel-head">
+          <h2>Input level</h2>
+          <span id="env-readout" class="env-readout"></span>
+          <span>
+            <label title="Seconds shown">Span <select id="env-span"><option value="2000">2 s</option><option value="4000" selected>4 s</option><option value="10000">10 s</option></select></label>
+            <span id="env-shows"></span>
+            <label><input id="env-freeze" type="checkbox"> Freeze</label>
+          </span>
+        </div>
+        <canvas id="env-scope"></canvas>
+        <p class="hint">Blue: the input's level (RMS over the window). Yellow: envelope 1, red: envelope 2. Drag an
+          envelope's solid line to set its trigger level; the dashed line under it is where it re-arms, and the level
+          has to fall below it between notes. Play the softest note that should trigger and put the line just under
+          its peak (the readout shows the loudest level of the last 3 s). Source: <span id="env-source">none yet</span>.</p>
+      </div>
+    </div>
+    <div class="col env-edit-col">
+      <div class="panel">
+        <div class="panel-head">
+          <h2>Envelope file: <span id="envfile-name"></span></h2>
+          <span><button id="envfile-save" title="Write the settings below into this file">Save</button>
+            <button id="envfile-saveas">Save as…</button></span>
+        </div>
+        <p class="hint" id="envfile-info"></p>
+      </div>
+      <div class="panel">
+        <div class="panel-head"><h2>Detector</h2></div>
+        <div id="env-global"></div>
+      </div>
+      <div id="env-layers"></div>
+    </div>
+  </section>
+
+  <!-- ===== Pitch: the pitch detector's settings, and the notes and chords it finds ===== -->
+  <section id="tab-pitch" class="tab-page">
+    <div class="col pitch-set-col">
+      <div class="panel">
+        <div class="panel-head"><h2>Pitch detection</h2></div>
+        <p class="hint file-only">Finds the notes in the Samples tab's input: <b id="pitch-input"></b>. Not wired to any
+          effect yet: this is for choosing the detector and its settings.</p>
+        <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
+          interface's input (start it with 🎸 Virtual pedal, top right). Not wired to any effect yet.</p>
+        <div class="row-controls pitch-preset-row">
+          <label title="Settings for a purpose, chosen with tools/pitch/eval.py on the labelled recordings. Your own are saved with them (tools/pitch/presets.json)">Preset
+            <select id="pitch-preset"></select></label>
+          <button id="pitch-preset-save" title="Save the settings below as a preset">Save as…</button>
+          <button id="pitch-preset-delete" title="Delete this preset (only your own)">✕</button>
+        </div>
+        <p class="hint" id="pitch-preset-info"></p>
+        <div class="pitch-grid" id="pitch-settings">
+          <label title="File: the Samples tab's input, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
+          <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live">Live</button></div>
+          <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
+          <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
+
+          <label>Algorithm</label>
+          <select id="pitch-algo" class="mono-only" title="Lowest peak: the spectrum's lowest strong peak (or the strongest), its pitch refined with YIN; right with several notes ringing. YIN: how well the signal matches itself shifted by each period (de Cheveigné and Kawahara). Autocorrelation: the McLeod pitch method. YIN and autocorrelation only work on one note at a time: with two or more they find the period the notes share, below them all">
+            <option value="peak" selected>Lowest peak (FFT) + YIN</option><option value="yin">YIN</option><option value="acf">Autocorrelation (McLeod)</option></select>
+          <select class="poly-only" disabled title="YIN and autocorrelation only ever find one period. Chords use harmonic summation (Klapuri): each note scores its harmonics in the spectrum, the best is taken out, repeat">
+            <option>Harmonic summation (FFT)</option></select>
+
+          <label title="The input is filtered and decimated to this rate before the analysis. The highest note (E6, 1.3 kHz) needs far less than 48 kHz, and each step down cuts the work">Sample rate</label>
+          <select id="pitch-rate"><option value="48000">48 kHz</option><option value="24000">24 kHz</option>
+            <option value="16000">16 kHz</option><option value="12000" selected>12 kHz</option><option value="8000">8 kHz</option></select>
+
+          <label>Lowest note</label><select id="pitch-low"></select>
+          <label>Highest note</label><select id="pitch-high"></select>
+          <span></span>
+          <span class="pitch-presets"><button data-range="23,88" title="5-string bass low B to the guitar's 24th fret high E">B0–E6 bass + guitar</button><button data-range="40,88">E2–E6 guitar</button><button data-range="23,67">B0–G4 bass</button></span>
+
+          <label class="mono-only clarity-only" title="How clearly the signal has to repeat (0..1) for a period to count. Higher misses more notes; lower finds more wrong ones">Clarity threshold</label>
+          <span class="mono-only clarity-only range-val"><input id="pitch-thresh" type="range" min="0.5" max="0.99" step="0.01" value="0.85"><span id="pitch-thresh-v"></span></span>
+          <label class="mono-only peak-only" title="A spectral peak within this many dB of the strongest counts as a note (or one's harmonic). Higher finds quieter low notes, and more noise">Peak range (dB)</label>
+          <span class="mono-only peak-only range-val"><input id="pitch-peakdb" type="range" min="6" max="40" step="1" value="15"><span id="pitch-peakdb-v"></span></span>
+          <label class="mono-only peak-only" title="A jump this big in the level (2 ms against the 20 ms before) is a picked note's attack: until a whole window has passed, only what came since is analysed. Faster on picked notes. 0: off">Attack (dB)</label>
+          <input class="mono-only peak-only" id="pitch-onset" type="number" min="0" max="40" step="1" value="9">
+          <label class="mono-only peak-only" title="Where the window peaks: 0.5 the middle; higher counts the newest samples most, so a slurred or hammered note (no attack) takes over sooner">Favour newest</label>
+          <span class="mono-only peak-only range-val"><input id="pitch-skew" type="range" min="0.5" max="0.95" step="0.05" value="0.5"><span id="pitch-skew-v"></span></span>
+          <label class="mono-only" title="At least two periods of the lowest note; longer separates the notes of a chord better (for the lowest note), but reacts slower. 50 ms suits guitar">Window (ms)</label>
+          <input class="mono-only" id="pitch-mwin" type="number" min="0" max="300" step="5" value="50">
+
+          <label class="poly-only" title="A note has to score at least this much of the strongest note's score">Note threshold</label>
+          <span class="poly-only range-val"><input id="pitch-polythresh" type="range" min="0.05" max="0.8" step="0.01" value="0.3"><span id="pitch-polythresh-v"></span></span>
+          <label class="poly-only">Most notes</label><input class="poly-only" id="pitch-maxnotes" type="number" min="1" max="6" value="6">
+          <label class="poly-only" title="FFT length: longer tells close low notes apart better, but reacts slower">Window (ms)</label>
+          <input class="poly-only" id="pitch-window" type="number" min="20" max="680" step="10" value="170">
+
+          <label title="When several notes pass: in mono, the note it reports; with chords, the one shown in amber (the one an effect would follow)">Lead note</label>
+          <select id="pitch-pick"><option value="lowest">Lowest</option><option value="strongest">Strongest</option></select>
+          <label title="Below this level (RMS of the window) nothing is detected">Gate (dBFS)</label>
+          <input id="pitch-gate" type="number" min="-100" max="0" step="1" value="-50">
+          <label title="A new reading this often">Update every (ms)</label>
+          <input id="pitch-hop" type="number" min="1" max="100" step="1" value="10">
+          <label title="A note shows once it's been found this many readings in a row, and goes once it's been missing as many: stops flicker, adds delay">Steady readings</label>
+          <input id="pitch-steady" type="number" min="1" max="20" step="1" value="2">
+          <label class="file-only" title="Find the notes in the input, or in what the chain (top bar) makes of it: try the rectifier's octaves">Listen to</label>
+          <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
+        </div>
+        <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
+        <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Samples tab.</p>
+        <p class="hint" id="pitch-stats"></p>
+      </div>
+      <div class="panel mono-view pitch-tuner-panel" title="How far the note is from the nearest note (A4 = 440 Hz), in cents. Green: within 5">
+        <div class="panel-head"><h2>Tuner</h2><span id="tuner-note">–</span><span id="tuner-cents" class="hint"></span></div>
+        <canvas id="pitch-tuner"></canvas>
+      </div>
+    </div>
+    <div class="col pitch-view-col">
+      <div class="panel pitch-now">
+        <div class="transport">
+          <button id="pitch-play" class="file-only" disabled>▶ Play</button>
+          <label class="file-only"><input id="pitch-loop" type="checkbox" checked> loop</label>
+          <label class="file-only">Volume <input id="pitch-volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+          <span class="seg" id="pitch-instrument"><button data-v="guitar" class="on">Guitar</button><button data-v="bass5">5-string bass</button></span>
+        </div>
+        <div class="pitch-readout"><span id="pitch-chord">–</span><span id="pitch-notes" class="hint"></span></div>
+        <canvas id="pitch-keys"></canvas>
+        <canvas id="pitch-frets"></canvas>
+      </div>
+      <div class="panel pitch-roll-panel">
+        <div class="panel-head"><h2>Notes over time</h2><span class="hint"><span class="file-only">Click to jump there.</span><span class="live-only">The last 10 seconds.</span> Faint blue: each reading; teal: the notes shown (amber: the lead note)</span></div>
+        <canvas id="pitch-roll"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== Samples: the input (a sample, a generator, a recording), its waveform and labels, and renders ===== -->
+  <section id="tab-render" class="tab-page">
+    <div class="render-grid">
+      <div class="panel">
+        <div class="panel-head"><h2>Input</h2>
+          <span><button id="sample-import" title="Copy WAV, MP3 or FLAC files into samples/imported, to render, listen to and label">Import…</button>
+            <input id="sample-file" type="file" accept=".wav,.mp3,.flac,audio/*" hidden multiple></span></div>
+        <label><input type="radio" name="render-src" value="gen" checked> Generator</label>
+        <div class="indent">
+          <select id="gen-kind">
+            <option value="pluck">pluck (plucked notes)</option>
+            <option value="sine">sine</option>
+            <option value="sweep">sweep 20 Hz-20 kHz</option>
+            <option value="noise">white noise</option>
+            <option value="impulse">impulse</option>
+            <option value="chords">chords (strummed guitar)</option>
+          </select>
+          <label>Hz <input id="gen-freq" type="number" value="110" min="20" max="20000" size="6"></label>
+          <label>Length s <input id="gen-len" type="number" value="4" min="0.5" max="60" step="0.5" size="4"></label>
+        </div>
+        <label><input type="radio" name="render-src" value="sample"> Sample</label>
+        <div class="indent">
+          <input id="sample-search" placeholder="search, e.g. chords strat" spellcheck="false">
+          <div id="sample-count" class="hint"></div>
+          <ul id="sample-list"></ul>
+          <div id="sample-chosen" class="hint"></div>
+        </div>
+        <h3>Record</h3>
+        <div class="row-controls rec-row">
+          <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
+          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch tab, Live), what it showed is saved next to it">⏺ Record</button>
+        </div>
+        <p class="hint">With 🎸 Virtual pedal on: saves <b>samples/recordings/&lt;name&gt;.wav</b> and picks it here, to label.
+          <span id="rec-msg"></span></p>
+      </div>
+
+      <div class="panel">
+        <h2>Render</h2>
+        <p class="hint" id="render-what"></p>
+        <h3>Timed events</h3>
+        <p class="hint">One per line: seconds, then a command. <code>1.5 set flinch.hold 1</code>,
+          <code>2 source knob1 0.8</code>, <code>3 source fs1 1</code></p>
+        <textarea id="render-events" rows="4" spellcheck="false"></textarea>
+        <label>Tail s <input id="render-tail" type="number" value="0.5" min="0" max="10" step="0.5" size="4"></label>
+        <button id="render-go" class="primary">Render</button>
+        <span id="render-msg"></span>
+        <p class="hint">The input above is also what 🎧 Listen plays, on a loop.</p>
+      </div>
+    </div>
+
+    <div class="panel results">
+      <div class="transport">
+        <button id="play" disabled>▶ Play</button>
+        <span class="ab">
+          <button id="ab-dry" class="toggle">Before</button><button id="ab-wet" class="toggle on">After</button>
+        </span>
+        <label><input id="loop" type="checkbox" checked> loop</label>
+        <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+        <span id="levels" class="hint"></span>
+      </div>
+      <div class="row-controls small wave-tools">
+        <button id="wave-out" title="Zoom out (mouse wheel down)">−</button><button id="wave-in" title="Zoom in (mouse wheel up)">+</button>
+        <button id="wave-fit" title="The whole sample">Fit</button>
+        <span class="hint" id="wave-view"></span>
+        <span class="hint">Wheel: zoom · Shift+wheel: scroll · Drag: select · Click: play from there</span>
+      </div>
+      <canvas id="wave"></canvas>
+      <div class="label-tools" id="label-tools">
+        <div class="row-controls small">
+          <b>Labels</b><span class="hint" id="label-what">pick a sample to label it</span>
+        </div>
+        <div class="row-controls small">
+          <label title="The selection: drag on the waveform, or click a label">From <input id="label-on" type="number" step="0.001" min="0"> to
+            <input id="label-end" type="number" step="0.001" min="0"> s</label>
+          <label title="What's played: note names, lowest first (E2 B2 E3; C#4 = the C# above middle C)">Notes <input id="label-notes" size="18" spellcheck="false" placeholder="E2 B2 E3"></label>
+          <label title="Notes that may or may not sound (a string still ringing, a strong harmonic): neither credit nor error">Optional <input id="label-optional" size="10" spellcheck="false"></label>
+          <button id="label-suggest" title="Run the chord detector (preset Chords) over the selection and fill in the notes it found most of the time: check them!">Suggest</button>
+          <button id="label-add" class="primary">Add</button>
+          <button id="label-update" title="Change the chosen label (amber)">Update</button>
+          <button id="label-delete">✕ Delete</button>
+          <button id="label-save" title="Write this sample's labels to tools/pitch/labels.json, which tools/pitch/eval.py scores the detector against">Save labels</button>
+          <span class="hint" id="label-msg"></span>
+        </div>
+      </div>
+      <canvas id="spectrum" height="220"></canvas>
+    </div>
+  </section>
+</main>
+
+<div id="toasts"></div>
+<div id="modal" hidden><div class="modal-box"><button id="modal-close">Close</button><pre id="modal-text"></pre></div></div>
+
+<script src="vendor/tonal/tonal.min.js"></script>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

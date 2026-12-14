@@ -11,19 +11,58 @@ git clone --recurse-submodules https://github.com/buccasam/GuitarPedalSTM32.git
 git submodule update --init      # pulls DaisySP into software/deps/DaisySP
 ```
 
-Tools:
-- [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) (tested with 13.2). Set `TOOLCHAIN=` on the make command line if it isn't at `/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi/bin/arm-none-eabi-`.
-- OpenOCD 0.11+, ST-LINK V3 on the 10-pin JTAG header. The pedal must also be powered from 9 V.
+### Prerequisites
+
+What each part needs:
+
+| Tool | Firmware (`make`, `make flash`) | Render tool | Web app (`serve.py`) |
+|------|:---:|:---:|:---:|
+| Git (+ the DaisySP submodule) | ✓ | ✓ | ✓ |
+| GNU `make` | ✓ | ✓ | ✓ (runs both) |
+| [Arm GNU Toolchain](https://developer.arm.com/downloads/-/arm-gnu-toolchain-downloads) 13.2 (`arm-none-eabi-`) | ✓ | | for Build / Flash |
+| OpenOCD 0.11+ and an ST-LINK V3 | flash only | | for Flash |
+| Host C++ compiler with C++20 (`g++` 11+) | | ✓ | offline Play, Render, Listen, Envelope |
+| Python 3.8+ (standard library only) | | | ✓ |
+| [miniaudio](https://miniaud.io) submodule (`software/deps/miniaudio`) + an audio interface | | | for the 🎸 Virtual pedal |
+| Chrome or Edge (Web Serial) | | | to talk to the pedal |
+
+Fetch the submodules with `git submodule update --init` (DaisySP and miniaudio). The virtual pedal uses the same host
+`g++` as the render tool; on Linux it also links `-lpthread -lm -ldl` (no extra packages).
+
+The ST-LINK V3 goes on the 10-pin JTAG header, and the pedal must also be powered from 9 V.
+`make_assets.py` (only when the pedal photo changes) also needs `pip install pillow numpy`.
+
+### Ubuntu
+
+```bash
+sudo apt install git make g++ python3 openocd   # openocd's package includes the ST-LINK udev rules
+sudo usermod -aG dialout $USER                  # serial port access for Web Serial / picocom; log out and back in
+```
+- Arm GNU Toolchain 13.2: download `arm-gnu-toolchain-13.2.rel1-x86_64-arm-none-eabi.tar.xz` and unpack it in `/opt`
+  (`sudo tar -xJf <file> -C /opt`). The Makefile and `.vscode` configs expect
+  `/opt/arm-gnu-toolchain-13.2.Rel1-x86_64-arm-none-eabi`; otherwise set `TOOLCHAIN=` on the make command line.
+- Browser: Google Chrome (the `.deb`) or Edge. Snap Chromium can't open serial ports without extra `snap connect` steps.
+- The ST-LINK's virtual COM port is `/dev/ttyACM0`.
 
 ### Windows
 
 ```powershell
-winget install ezwinports.make xpack-dev-tools.openocd-xpack   # both are added to the user PATH
+winget install Git.Git ezwinports.make xpack-dev-tools.openocd-xpack   # make and openocd are added to the user PATH
+winget install Python.Python.3.13 BrechtSanders.WinLibs.POSIX.UCRT     # Python, and MinGW-w64 g++ for the render tool
 ```
 - Arm GNU Toolchain 13.2: unzip `arm-gnu-toolchain-13.2.rel1-mingw-w64-i686-arm-none-eabi.zip` to
   `%USERPROFILE%\tools\` and add its `bin` folder to the user PATH. The `.vscode` configs expect it there.
-- [Git for Windows](https://git-scm.com/download/win) at the default location. On Windows the Makefile runs its recipes with
-  Git's `sh.exe`, so `make` works from PowerShell, cmd or Git Bash. Set `GIT_USR_BIN=` if Git is installed elsewhere.
+- Git for Windows at the default location (`C:\Program Files\Git`). The firmware Makefile and `serve.py` (which runs
+  `render.sh`) both use Git's `sh.exe`, so everything works from PowerShell, cmd or Git Bash. Set `GIT_USR_BIN=` if Git
+  is installed elsewhere.
+- Python: the installer adds Python to the user PATH ahead of Windows' Store aliases, so `python` works, but it has no
+  `python3`, which still opens the Microsoft Store. To use the commands in these notes as written, copy `python.exe` to
+  `python3.exe` in the install folder:
+  ```powershell
+  Copy-Item "$env:LOCALAPPDATA\Programs\Python\Python313\python.exe" "$env:LOCALAPPDATA\Programs\Python\Python313\python3.exe"
+  ```
+  (or run `python ...` instead, or turn the aliases off in Settings → Apps → Advanced app settings → App execution aliases).
+- Check from a new terminal: `python3 --version`, `g++ --version`, `make --version`, `arm-none-eabi-gcc --version`.
 - The ST-LINK V3 driver installs automatically. Its virtual COM port shows up as `COMx` in Device Manager (instead of `/dev/ttyACM0`).
 - Restart VS Code after installing, so it picks up the new PATH.
 
@@ -106,49 +145,60 @@ For a hard-to-follow function, add `__attribute__((optimize("O0")))` to it tempo
 
 - `main` holds the board/tooling changes (Makefile, notes) on top of `upstream/main`. Sync it with
   `git fetch upstream && git rebase upstream/main`.
-- One branch per effect, named `fx/<name>` and branched from `main`. This matches upstream, where each effect lives on its own branch.
+- Every effect lives on `main`, in its own folder. Branches are short-lived and hold one change
+  (`feat/tap-tempo-lib`, `fx/flinch-edge-fade`): merge them, then delete them. See [ARCHITECTURE.md](ARCHITECTURE.md).
 - To try an upstream effect: `git fetch upstream && git switch -c try-<name> upstream/<branch>`.
-- Fixes to shared code (codec, controls, bypass) go on `main` first. Then rebase or merge them into each `fx/` branch.
+  Upstream still keeps one effect per branch, all in `main.cpp`.
 
 ## Writing an effect
 
-Everything lives in [`Core/Src/main.cpp`](software/stm32h7b0vbt6_guitar_pedal/Core/Src/main.cpp).
-Only edit inside the `USER CODE BEGIN/END` blocks if you plan to regenerate code from the `.ioc`.
-CubeMX overwrites everything outside them; see the README for the `main.c`/`main.cpp` rename trick.
+Our code lives in [`software/pedal/`](software/pedal/), in layers. [ARCHITECTURE.md](ARCHITECTURE.md) has the full plan and
+the roadmap; this is where things are today.
 
-### Where things go
-
-| What | Where in `main.cpp` |
-|------|---------------------|
-| DSP objects (DaisySP classes, delay lines, your structs) | Globals in `USER CODE BEGIN PV` |
-| One-time `Init()` / default parameters | `main()`, after `MX_*_Init()` and before the SAI DMA starts |
-| Per-sample processing | `Process_HalfBuffer()`, between `BEGIN DSP` and `END DSP`. Read `leftIn` and write `leftOut` (mono, floats in -1..1) |
-| Knob → parameter mapping | `switch (controlSettingNum)` in the main loop |
-| Toggle switches → modes | "Toggle Switches" block in the main loop |
-| Aux footswitch action | "Aux Footswitch" block in the main loop |
-
-Keep the bypass footswitch, relay and mute logic as they are unless you are changing bypass behaviour.
+| Folder | What | Rule |
+|--------|------|------|
+| [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
+| [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
+| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Rectifier, Gain, Oscillator, Synth, filters | No hardware: builds on a PC |
+| [`app/`](software/pedal/app/) | `chains/` (one file per build), `envelopes/` (input envelope settings a chain starts with), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
+| `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
 ### Controls
 
-| Control | Source | Notes |
-|---------|--------|-------|
-| Knob 1-6 | `controlSetting[0..5]` | 0.0-1.0. Only acted on when it changes by more than 0.5 % |
-| Expression | `controlSetting[6]` | Takes over from knob 5 when moved |
-| Left toggle | `leftTogglePosition` | 0 = up, 1 = middle, 2 = down (PE9 / PA3) |
-| Right toggle | `rightTogglePosition` | 0 = up, 1 = middle, 2 = down (PE13 / PE11) |
-| Bypass footswitch | PC11 → `bypass` | Drives relay PD0, mute PD2 and LED PA11 |
-| Aux footswitch | PA8 → `aux` | Active while held. LED PA9 |
+| Control | In code | Notes |
+|---------|---------|-------|
+| Knob 1-6, expression | `Controls_Raw(0..6)` | Raw 0-65535, in ADC1 rank order. The app feeds them to the mod matrix as `knob1..6`, `exp` |
+| Footswitch 1 | `Footswitch` with `FootswitchId::Fs1` | PC11 |
+| Footswitch 2 | `Footswitch` with `FootswitchId::Fs2` | PA8 |
+| LEDs | `Leds_Set(Led::Led1 / Led2, on)` | LED1 = PA11, LED2 = PA9 (board labels) |
+| Relay | `Relay_Set(on, nowMs)` + `Relay_Update(nowMs)` | Relay PD0, mute PD2 |
+| Toggles | `Toggle` with `ToggleId::Tog1 / Tog2` | SW1 PE9 / PA3, SW2 PE13 / PE11 (the schematic's UP / DOWN pins = left / right). Position 0 left, 1 middle, 2 right |
+
+Effects never read controls. A chain's setup lines route them to parameters (`route knob1 lpf.freq`), and the routes
+can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
 
 ### Real-time budget
 
 - 48 kHz. Each callback processes 12 samples, so it must finish in **250 µs**, or about **5,800 CPU cycles per sample** at 280 MHz.
   Going over gives clicks and dropouts.
-- `Process_HalfBuffer()` runs in the SAI DMA interrupt. Don't block, print, or call HAL I2C/UART functions in it.
+- The audio callback runs in the SAI DMA interrupt. Don't block, print, or call HAL I2C/UART functions in it.
 - Use `float` with `f` suffixes (`0.5f`, `sinf`). A bare constant like `0.5` is a `double`, which drags the whole expression into
   double precision. The FPU handles doubles in hardware, but they are slower and `sin()`/`pow()` on doubles are much slower than `sinf()`/`powf()`.
 - Do expensive parameter maths, such as filter coefficients and `powf`, in the main loop when a knob changes, not per sample.
-- To measure load, read `DWT->CYCCNT` at the start and end of `Process_HalfBuffer()` and print the max from the main loop over UART.
+- To measure load, send `cpu` over UART: average and peak since the last `cpu`, in percent of the time available.
+- `bench fx` (always built, ~2.6 KB) times each module of the flashed chain on its own, at its defaults and with each
+  parameter at its min and max, and prints the worst case per module (`fx <name> max X.XX% (... <param> at max)`),
+  plus the whole engine now and with every effect off (`base`). Each timed block runs with interrupts off, so expect clicks while it runs.
+- **Each effect's cost on the PC.** `python3 software/tools/bench/bench.py` builds every module into a PC bench,
+  runs `bench fx` and scales the result to the pedal with the measured playground numbers (2.2% all off, 18.4% all
+  on): about 20 pedal cycles per PC ns for effects, 3x for the engine's base work. It writes
+  `software/tools/bench/cpu.json`, which the chain editor reads. These are estimates (±10-20%); the chain editor's
+  **Measure on pedal** button runs `bench fx` on the connected pedal and stores the real numbers next to them
+  (`bench.py --show` lists both). The budget is 80% by default (the rest is headroom for the main loop and spikes).
+- **The hardware the budget is for** (chain editor, **For**): v3.x (STM32H7B0, 280 MHz, the pedal as built),
+  v4.0 (GD32H7, 600 MHz: the same Cortex-M7 core, so taken to need the same cycles; estimates until there is a
+  board) or this laptop (the virtual pedal, one core). Each has its own budget. The pitch detector's share is
+  from its operation count (~1.75 cycles each), worked out with a short render of its settings.
 
 ### Memory
 
@@ -164,13 +214,343 @@ Keep the bypass footswitch, relay and mute logic as they are unless you are chan
 - `make` prints the `text`/`bss` sizes. `arm-none-eabi-nm -SC --size-sort build/pedal.elf | tail` shows the biggest symbols.
 - Don't use `new`/`malloc` or `std::vector` for audio buffers. The heap is tiny.
 
+### Trying effects on the PC
+
+`software/tools/render/render.sh` runs a chain over a WAV file with the same code as the pedal, so you can hear and
+measure a change before flashing. It needs `g++` and `make`.
+
+```bash
+cd software/tools/render
+./render.sh flinch --list                                   # the chain's parameters
+./render.sh flinch --bpm 120 --at 1 "set flinch.hold 1" --at 3 "set flinch.hold 0" my_di.wav out.wav
+./render.sh flinch --set "flinch.div 1/8" gen:pluck out.wav  # generated input, no recording needed
+./render.sh tremolo --at 1 "source knob1 0.9" --at 2 "source fs1 1" gen:pluck out.wav  # turn a knob, press FS1
+```
+
+`--cmd "<command>"` runs any UART command before starting, `--set "<id> <value>"` is short for `--cmd "set ..."`, and
+`--at <seconds> "<command>"` runs one part-way through. The knobs and switches start at 0 and do nothing until a
+`source` command moves them; knob routes then use soft takeover, as on the pedal. Inputs can be a WAV (16/24/32-bit,
+first channel used), an MP3 or FLAC, or a generator: `gen:pluck`, `gen:sine:440`, `gen:sweep`, `gen:noise`,
+`gen:impulse`, `gen:chords` (strummed C, Am, F, G7, Cmaj7, Em, D, E7, one a second). See the top of
+[render.cpp](software/tools/render/render.cpp) for all options.
+
+The pitch detector (`lib/pitch`) runs in the render tool too, over the input (or with `--pitch-of out`, the
+chain's output), and writes the notes it finds as JSON:
+
+```bash
+./render.sh rectifier --pitch "mode=poly rate=12000 polythresh=0.3" --pitch-out notes.json gen:chords out.wav
+./render.sh rectifier --pitch "mode=mono algo=peak low=40 high=88" --pitch-out notes.json my_scale.mp3 out.wav
+```
+
+**Scoring the detector.** `tools/pitch/eval.py` runs the render tool over the labelled recordings in
+`samples/recordings` (the notes in each are in `tools/pitch/labels.json`) and scores each setting: for one note,
+how often the lowest note is found, octave errors and latency; for chords, precision, recall, F1, exact frames and
+latency. It also estimates the CPU share on the STM32H7B0 (280 MHz) and a GD32H7 (600 MHz). Results are cached in
+`tools/pitch/cache` (git-ignored).
+
+```bash
+python3 software/tools/pitch/eval.py                                   # the standard settings
+python3 software/tools/pitch/eval.py -c try:"mode=poly polythresh=0.2" --why   # one setting, and what it missed
+```
+
+**Measuring it on the pedal.** `make BENCH=1` adds a `bench pitch [settings]` command on the UART: it runs a second
+of a synthetic chord through the detector with interrupts off and prints the CPU share, the cycles per second of
+audio and the slowest frame. It costs ~34 KB of the 128 KB flash, so it is off by default, and only a
+single-effect chain fits with it (flinch: 130.5 of 131 KB; playground and softclip don't). The virtual pedal always
+has it (timed on the PC, so only a rough guide).
+
+**Presets.** `tools/pitch/presets.json` holds the settings for each job, with what they scored on the recordings:
+built-in ones (one note fast / light, lowest or strongest note of a chord, chords, chords more complete, tuner) and
+any saved from the Pitch tab. `eval.py` with no `-c` runs the built-in ones plus a few to compare against.
+
+**Labels.** Each recording's segments in `labels.json` are keyed by its path under `samples/` (`recordings/` left
+out): `on`/`end` in seconds, `notes` played, `optional` notes that may ring on (no credit, no error), and `approx: 1`
+for an onset estimated without a clear attack. Add and edit them in the web app's Samples tab.
+
+### Web app
+
+```bash
+python3 software/tools/web/serve.py            # then open http://localhost:8000 in Chrome or Edge
+python3 software/tools/web/serve.py --samples ~/my_wavs   # other sample folders (default: ../IDMT-SMT-GUITAR_V2)
+```
+
+- **Envelope** (top bar, next to Chain): the envelope file in use. Picking one puts its detector and envelope
+  settings in place now (a setting the file doesn't name goes back to its default). It follows the chain: a new
+  chain shows the file it starts with. Save it from the Envelope tab.
+- **Chain** (top bar): the chain every tab works on: Play, the chain editor, Envelope and Render. Offline it loads
+  that chain's model; with the virtual pedal it restarts it on that chain. A connected pedal runs the chain flashed
+  on it, so the picker shows that one and is locked (Build + flash to change it). Saving a chain in the editor
+  picks it.
+- **Play**: "Connect pedal" picks the ST-Link's serial port. Without a pedal the page works offline on the chain
+  picked in the top bar (same code, run on the PC). The layout:
+  - Left, the pedal: drag knobs, click toggles, hold footswitches. The **EXP** slider on its left is the expression
+    pedal (heel at the bottom). Under it: the footswitches' long-press time (1.5 s) and double-tap window
+    (0.4 s), the expression calibration (raw heel and toe readings), and "Unroute knobs", which helps while the knobs aren't fitted (unconnected ADC inputs float and
+    would keep taking over).
+  - **Presets**: a list of this chain's presets (kept in the browser): Load, Save (over the selected one), Save as,
+    Edit, Download as `.txt`, Import, Delete, and **★ Make default**: the chain starts with that preset. Its
+    commands (less the envelope settings and any value that is the default anyway) replace the chain's setup
+    commands in `app/chains/<chain>.cpp`, hand-written chains included; the list marks it ★ default. The pedal
+    starts with it from its next Build + flash (offered straight away when a pedal is connected).
+    Loading a whole preset (one that starts its routes over with `unroute all`, as saved ones do) puts any
+    parameter it doesn't name back to its default: a setting added since it was saved (`clip.bias`) starts neutral.
+  - **Tap tempo**: BPM, a Tap button (or T), and the switch that taps it on the pedal.
+  - **Parameters**, across both columns. The button at the end of each row (⇢ when nothing drives it) opens its
+    route: **None**, **LFO** (which one, and the two ends it swings between), **Envelope** (env1 or env2, the value
+    at rest and at peak), or **Pedal control**: a knob, the expression pedal, a footswitch (flips on each press,
+    while held, long press or double tap: each route on a switch picks its own) or a toggle, between two values (knob down / up, heel / toe, toggle left / right; ⇄
+    swaps them). A route with ends shows as two handles on the parameter's slider, with a dot where it is now.
+    Under **Input envelope**, live as you play whether or not anything is routed: the input level (with each
+    envelope's trigger level marked), then each envelope's on/off, a bar that fills as it rises, its stage and
+    what it drives (`lpf.Q`). Below, **Detector / Envelope 1 / Envelope 2 settings** fold out, each setting with
+    its own ⇢: an LFO or a pedal control can sweep it (a knob on the trigger level, an LFO on the release). These
+    routes are range routes, kept in presets; the settings' own values stay in the envelope file, edited in the
+    Envelope tab. An envelope can't drive envelope settings.
+  - Messages and errors pop up in the bottom right corner (and go to the browser's console).
+- **Chain editor**: shows the chain picked in the top bar (a hand-written one opens as a copy; New starts a fresh
+  one), add modules from the left, wire outputs to
+  inputs (a Mixer has eight, A-H: wire the ones you need, and it gets a gain for each up to the last one wired, plus a master),
+  name the modules (click a module and type, or click it again: two filters can be `bass` and `treble`, giving
+  `bass.freq` and `treble.freq`, grouped under those names in Play; ✕ or Delete removes it), write the setup
+  commands, then Save / Build / Build + flash. The side panel shows the selected module: what it does and its
+  parameters (once the chain is saved and picked in the top bar); click a parameter to add a `set` line for it to
+  the setup commands. It writes `software/pedal/app/chains/<name>.cpp`.
+  - **LFOs / Envelopes** (toolbar): how many the chain has, up to 8 and 4 (4 and 2 by default). Only those are
+    built into the firmware: unused ones take no flash, RAM or CPU (no envelopes: no level detector either,
+    10 KB of RAM). A setup line using one the chain doesn't have is flagged.
+  - **Pitch** (toolbar): the pitch detector preset the chain runs with (Pitch tab presets), or Off. With one, the
+    chain gets a pitch detector for a **Synth** to follow; Off builds none in. Its CPU counts in the budget, and
+    the Pitch tab offers it as "Chain <name>".
+  - **Synth** (palette, a source like the Oscillator: mix it with the input through a Mixer): plays the notes
+    found. One note (a mono preset) gives it one voice, following the note's exact pitch; chords (a poly preset)
+    a voice per note, up to the preset's Most notes. Settings: wave (sine, triangle, square, saw up / down), octave
+    (-2..+2), gain (each voice's level is its note's strength from the detector, times this), and the envelope:
+    **own** (attack, hold after the note goes, release) or an input envelope (env1...) from the Envelope tab, so
+    it follows the guitar's own level; then attack, hold and release grey out in Play. ~1.5% of the STM32H7B0 per
+    voice. On v3.x a Synth chain is about 115 KB of the 128 KB flash (the detector is ~16 KB): room for a mixer and
+    a few small effects.
+  - **CPU** (side panel): each module's worst case and the total, for the hardware picked under **For**.
+- **🎧 Listen** (top right): plays the input chosen in the Samples tab on a loop through the Play tab's chain and
+  settings, on this computer, and keeps up with every change you make (about 0.3 s behind). Before/After
+  switches instantly. This is the pedal's code running on the PC, not audio from the pedal.
+- **LFOs**: press `~` on a parameter to sweep it with a free LFO (press it again to stop). The slider then
+  has two handles: where the sweep starts (hollow, the LFO at -1) and ends (filled, at +1); the white dot is
+  where it is now. Set the LFO's rate, sync and shape under LFOs. One LFO per parameter. An LFO's rate can
+  itself be routed from another LFO.
+- Parameter sections fold (click the header; remembered per chain). LEDs are at the bottom, folded.
+- **Envelope** tab: calibrate the two input envelopes (`env1` in yellow, `env2` in red).
+  - **Input:** the graph shows the input level, from 🎧 Listen with a sample (the Samples tab's input; the IDMT
+    dataset has real playing) or from the connected pedal.
+  - **Lines:** each envelope has a trigger line (drag it) and a dashed re-arm line under it. The level must fall
+    below the re-arm line between notes.
+  - **On** (top of each envelope's settings): turns the envelope off or on (`env1.on`, saved in the envelope
+    file). Off, it ignores the input and outputs 0, so what it's routed to rests at that end.
+  - **Env 1 / Env 2** (graph header): only show or hide each envelope and its lines on the graph (remembered in
+    the browser); they don't turn it off.
+  - **Settings:** on the right are the shared detector (RMS window, reset after a trigger, floor), each envelope's trigger, re-arm, mode and shape (attack
+    to peak, hold sliding to hold end, release) with a preview, and Retrigger: `when-idle` stops an envelope
+    interrupting itself.
+  - What the envelopes drive is set in Play, on each parameter (⇢ → Envelope), not here.
+  - **Envelope file** (top right): the envelope settings are saved in their own files,
+    `software/pedal/app/envelopes/<name>.cpp`, not in presets. The **Envelope** picker in the top bar puts a file's
+    settings in place now; **Save** / **Save as…** here write the current ones. Each chain starts with the file it names (the chain editor's **Envelope**
+    picker), so a saved change reaches the pedal at that chain's next Build + flash. Presets keep only the routes
+    from the envelopes (what they move), and skip any envelope settings an older preset has.
+- **Pitch** tab: try the pitch detector. It isn't wired to any effect yet.
+  - **Presets** (top): settings for a job (single notes, the lowest or strongest note of a chord, chords, tuner),
+    with what each scored on the labelled recordings. Pick one, change what you like (the picker then shows
+    "your settings"), **Save as…** to keep it in `tools/pitch/presets.json`; ✕ deletes your own (not the built-in ones).
+  - **Source:** **File** runs it through the render tool on the Samples tab's input (no guitar needed).
+    **Live** follows what you play: start 🎸 Virtual pedal (top right), then press **● Listen**. The virtual pedal
+    runs the detector on its interface input and sends a reading every hop; changing a setting restarts it with
+    the new one. The roll then shows the last 10 seconds.
+  - **Tuner** (One note, under the settings): the nearest note and how many cents off it, green within 5.
+  - **Settings** (left): one note (YIN or autocorrelation) or chords (harmonic summation), the analysis sample rate,
+    the lowest and highest note expected (presets for bass and guitar), the threshold, which note leads (lowest or
+    strongest), the gate, how often it updates and how many steady readings a note needs. Remembered in the
+    browser. **Detect** runs it through the render tool; the line under it says what it costs.
+  - **Display:** a keyboard and a fretboard (guitar or 5-string bass) light up the notes at the play position,
+    the lead note in amber, with the chord name above. Underneath, every reading over time; in File mode, click
+    it to jump there, and Play / loop plays the input in step with it.
+  - **Chord names** come from [tonal](https://github.com/tonaljs/tonal) (MIT), vendored as
+    `software/tools/web/vendor/tonal/tonal.min.js` (v6.19.1). The detector only reports notes and strengths; the
+    page names the chord, dropping the one or two weakest notes if tonal can't name them all.
+- **Tap tempo** (Play, top right): BPM, a Tap button (or press T) and which switch taps the tempo on the pedal; the
+  light blinks on the beat. Picking an LFO's sync moves its rate to the speed the tempo gives; moving the rate
+  turns sync off again.
+- **Samples**: the input every tab uses (a generator or a sample), and where samples are recorded, imported and
+  labelled.
+  - **Import…** copies WAV, MP3 or FLAC files into `samples/imported/` (git-ignored).
+  - **● Record** (with 🎸 Virtual pedal on): records the interface input, dry, to `samples/recordings/<name>.wav`
+    (a name already used gets `-2`...). Next to it, `<name>.pitch.txt` keeps the pitch settings and readings shown
+    meanwhile. The recording is then picked, ready to label.
+  - **Render**: the Play tab's chain and settings over the input, with optional timed events
+    (`1.5 set flinch.hold 1`), then before/after waveforms and spectra. Before/After switches instantly while
+    playing (or press `a`); space plays. Picking a sample shows it straight away, before any render.
+  - **Waveform:** the wheel zooms in on the pointer (down to single samples), Shift+wheel scrolls, − / + / Fit;
+    drag to select a span, click to play from there. Zoomed in, the view follows the playhead.
+  - **Labels** (what is played where, for scoring the pitch detector): the sample's labels show as bands on the
+    waveform; click one to edit it. Drag a span, type the notes (`E2 B2 E3`) and any optional ones, **Add**,
+    then **Save labels** (to `tools/pitch/labels.json`). **Suggest** fills in the notes the chord detector holds
+    over most of the span: check them by ear.
+
+The helper only listens on 127.0.0.1. Rendered files go to `software/tools/web/cache/` (ignored by git). If the
+pedal photo changes, run `make_assets.py` (needs Pillow and numpy) to cut the parts out again.
+
+### Virtual pedal (play your guitar through the firmware)
+
+`software/tools/vpedal/` builds the real firmware `App` (the same `app/`, `lib/`, `effects/`, chain and envelope files
+that get flashed) for the PC, swapping only the HAL: audio comes from your audio interface, and the knobs, toggles,
+footswitches and LEDs are virtual. Footswitch holds, tap tempo, soft takeover, smoothing and the 12-sample block size
+all behave as on the pedal, because it is the same code.
+
+From the web app: click **🎸 Virtual pedal**, pick the chain, the driver (on Windows, the interface's ASIO driver
+when it has one: it's picked by default), the channel the guitar is on and an input gain. With Windows audio instead,
+pick the input and output devices too. The page then talks to it exactly as it would
+to a pedal on USB (presets, watch, the scope, the pedal view), and the knobs, toggles and footswitches on the pedal
+photo move the virtual hardware. Before/After is the bypass switch; the volume slider is the output level.
+
+From a shell:
+
+```
+software/tools/vpedal/vpedal.sh tremolo --list-devices
+software/tools/vpedal/vpedal.sh tremolo --asio 2 --channel 1 --gain 6     # ASIO driver 2
+software/tools/vpedal/vpedal.sh tremolo --in 1 --out 0 --channel 1        # Windows audio (WASAPI)
+```
+
+Options: `--asio N` (an ASIO driver from `--list-devices`: input and output both), `--in N`, `--out N`, `--channel N` (input channel, from 1), `--period frames`,
+`--gain dB`, `--volume 0..1`, `--shared`, `--measure-latency`. Stdin takes the normal UART commands plus `hw` lines that move the hardware:
+`hw knob1..6 0..1`, `hw exp 0..1`, `hw fs1|fs2 down|up`, `hw tog1|tog2 0|1|2`, `hw gain dB`, `hw volume 0..1`,
+`hw bypass 0|1`; `quit` exits.
+
+**Measuring the real latency.** The header's figure is only the PC's buffers; the interface's driver, USB and
+converters add their own, which only a loop through a cable shows. Turn Direct Monitor off and the speakers down,
+plug an output (e.g. line out 1) into a free input (line level, gain low), then:
+
+```
+software/tools/vpedal/vpedal.sh flinch --asio 2 --channel 1 --measure-latency
+```
+
+It sends a short click every second instead of running the pedal, and prints `latency out->in 11.2 ms ...;
+playing through the pedal: ~12.0 ms` for each one that comes back. At start-up it also prints what the drivers
+report for each stream. Under ~12 ms feels immediate; over ~20 ms feels like a delay.
+
+Latency, measured through a cable on a Scarlett Solo 2nd Gen at 48 kHz:
+
+| Driver | Round trip |
+|---|---|
+| ASIO, 32-sample buffer | **5.6 ms** |
+| Windows audio (WASAPI), exclusive | ~207 ms |
+| Windows audio (WASAPI), shared | ~270 ms |
+
+The Windows path's own buffers were only ~8 ms of that: Focusrite's driver adds the rest below WASAPI, whatever its
+buffer setting. So on Windows use the **ASIO** driver: the virtual pedal runs in the driver's callback at the buffer
+size set in the interface's control panel (Focusrite Notifier: 32 here), with nothing queued in between. The header
+shows the driver's reported latency. ASIO comes without the Steinberg SDK: `tools/vpedal/AudioAsio.cpp` declares the
+interface itself and finds drivers in the registry.
+
+Windows audio stays for interfaces without ASIO. Its exclusive mode needs the interface to itself: the page closes
+its own audio first (Listen, Render playback) and Listen stays off while it runs, but another program using the
+interface makes it fail with "the interface is in use". Shared mode lets other programs play too but adds ~50 ms, so
+it's never picked on its own. On Linux, miniaudio uses ALSA/PulseAudio/JACK.
+
+With the virtual pedal on, the Play tab looks as it does offline, and the Chain picker in the top bar restarts the
+virtual pedal on another chain with the same interface settings.
+
+The input and output are two streams, each on its own thread, with a small ring buffer between them: the output side
+keeps a margin of 32 frames in it, grows it if it ever runs dry, and skips whatever builds up beyond it, so the
+latency stays put. Every second that something goes wrong it prints `@audio exclusive latency 8.9 ms underruns 0
+drops 0 overflows 0 load 3%` (underruns: dropouts; drops: skips to keep the latency down; load: the pedal's peak
+time per buffer). `VPEDAL_DEBUG=1` prints it every second, with frame counts.
+
+Without the miniaudio submodule it still builds, with silent audio (`AudioNone.cpp`), so the controls can be tested.
+
+How it fits: the pin reads from `platform/Footswitch.cpp` and `Toggle.cpp` moved to `FootswitchPins.cpp` and
+`TogglePins.cpp`, so the PC build keeps the debouncing and replaces only the reads (`tools/vpedal/Platform.cpp`).
+`serve.py` runs the exe and bridges it to the page (`/api/vpedal/start|stop|send|events|devices`).
+
+### Chains
+
+Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one build. Pick it with `make CHAIN=<name>`
+(default `flinch`), e.g. `make flash CHAIN=playground`.
+
+| Chain | What | FS1 | Knobs 1-6 | Left toggle |
+|-------|------|-----|-----------|-------------|
+| `flinch` | Flinch stutter | Hold = stutter | duty, div, edge, mix | - |
+| `softclip` | SoftClip | Hold = on | drive, hardness, level | - |
+| `tremolo` | Tremolo (`trem.sync` locks it to the tap tempo: 1/4, 1/8T, ...) | Hold = on | rate, depth | shape |
+| `detune` | Detune: copies a few cents up and down (micro-pitch doubling) | Hold = on | cents, delay, mix, window | - |
+| `chorus` | Chorus: 1-3 swaying delayed voices (`chorus.sync` locks the sway to the tap tempo) | Hold = on | rate, depth, delay, mix | voices (1, 2, 3) |
+| `flanger` | Flanger: swept short delay with feedback (`flanger.sync` locks the sweep to the tap tempo) | Hold = on | rate, depth, delay, feedback, mix | - |
+| `rectifier` | Rectifier: full-wave octave-up fuzz (`rect.octave down` for octave down), with rounding, invert and low-passes. Always on, nothing routed | - | - | - |
+| `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | - | carrier freq, shape, dry, wet | - |
+| `filters` | HPF -> BPF -> LPF | - | lpf freq, q, hpf freq, q | lpf slope |
+| `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | - | clip drive, trem rate, depth, hpf freq, lpf freq, q | - |
+
+FS2 always taps the tempo and LED1 shows FS1. These are only the chains' default routes (their `kChainSetup` lines):
+`routes` lists them and `route`/`unroute` change them live. Over the UART console: `list` shows the chain's parameters, `set <id> <value>` changes one, and
+`cpu` shows the audio load. With everything in `playground` on at 48 dB/oct, the load is about 19 % of the budget.
+
 ### Starting a new effect
+
+An effect is a class deriving from `Effect` ([lib/Module.h](software/pedal/lib/Module.h)) in its own folder under
+`software/pedal/effects/`: declare its parameters as a `ParamDesc` array, read them in `Update()`, and process audio in
+`Process()`. [Tremolo](software/pedal/effects/tremolo/) is a short example to copy. Then add a chain file that uses it,
+and try it with the render tool before flashing. Make the change on a short-lived branch from `main`:
 
 ```bash
 git switch main && git switch -c fx/my-effect
-# edit Core/Src/main.cpp: replace the delay/reverb objects, the DSP block, the knob switch and the toggle handling
 make flash
 ```
 
 The DaisySP modules in `software/deps/DaisySP/Source` (filters, overdrive, chorus, phaser, etc.) are a good starting point.
 Each has `Init(sample_rate)` plus `Process(in)`.
+
+## Where things stand
+
+The state of the work, for whoever picks it up next. Branch `arch/split-main`; see the roadmap in
+[ARCHITECTURE.md](ARCHITECTURE.md#roadmap).
+
+- **Done and tested on the PC:**
+  - Steps 1–7 and 7b of the roadmap.
+  - The web app (Play, Envelope, Pitch, Chain editor, Render, Listen).
+  - The pitch detector (`lib/pitch`), in the render tool and the Pitch tab only. It compiles into the firmware but
+    nothing calls it yet. On `gen:chords` (chord mode, threshold 0.3) the page names 7 of 8 chords (a stray
+    harmonic turns Em into EmMaj7); octave doublings are often reported as one note.
+  - Every chain builds at about 84–89 KB of flash; flinch also uses about 470 KB of RAM for its buffers.
+  - Renders with no modulation are bit-identical to the effects alone.
+- **Not yet checked on the hardware:**
+  - The knobs aren't fitted, so their ADC inputs float. Use "Unroute knobs" in Play (under the pedal).
+  - Routes with ends (`route knob1 lpf.freq abs 300 3000`, `trigger <lo> <hi>`) and the envelopes' hold curve
+    need the latest firmware: a pedal flashed before them answers the page's route commands with an error.
+  - The latest firmware (envelopes with retrigger, one-sweep rule, `range` command, saw-up/saw-down labels) hasn't been
+    flashed and played. Run `cpu` with it: the detector and two envelopes should add about 1–1.5 % of the
+    budget.
+  - The guitar's real input level (in dBFS) is unknown, so the envelopes' default trigger levels (-40 dB) may
+    need moving. The Envelope tab shows it.
+- **How changes were checked:**
+  - The render tool, in batch mode and `--live` (scripts drive it over stdin: `run N`, then read 2N floats and a
+    status line).
+  - Headless Chrome via the DevTools protocol against `serve.py --port 8765`, clicking through the page and
+    taking screenshots.
+  - A firmware build of every chain (`make CHAIN=<name>` in `software/stm32h7b0vbt6_guitar_pedal`).
+- **Gotchas:**
+  - Labels in `list` are separated by spaces, so a parameter's labels must not contain spaces (`saw-up`, not
+    `saw up`).
+  - The registry holds 128 parameters and 16 modules: each chain's own, plus `led`, `lfoA`..`lfoD`, `detect`,
+    `env1`, `env2`.
+  - The helper rebuilds the render tool for a chain on each run (`render.sh` calls `make`), but a Listen session
+    already running keeps its old binary: press Listen again. Restart `serve.py` only when `serve.py` itself
+    changes, and reload the page after changing its JavaScript.
+  - Presets are plain command text, so a preset using an old parameter name (e.g. `env.level`) fails on that
+    line only.
+  - Every chain file needs a `CHAIN_ENVELOPE(<name>);` line (after `kChainName`), or the build fails to link
+    (`undefined reference to kChainEnvelope`). Chains written before envelope files need `CHAIN_ENVELOPE(default);`
+    added, or opening and re-saving them in the chain editor.
+- **The user's own files:** `software/pedal/app/chains/mychain.cpp` and `filters2.cpp` are the user's chain
+  experiments. They're untracked; don't commit or delete them. They predate envelope files, so they need
+  `CHAIN_ENVELOPE(default);` added (see Gotchas).
+- **Next on the roadmap:**
+  - Step 8: presets in flash (`dump/save/load`, the last loaded preset at power-up).
+  - Step 9: render events file + `plot.py`.
+  - Step 10: a selftest chain.
