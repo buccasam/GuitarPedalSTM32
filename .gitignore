@@ -16,3 +16,6 @@ build/
 /samples/
 software/tools/pitch/cache/
 __pycache__/
+
+# The web app's hosted mode: one workspace per user (software/tools/web/serve.py --hosted)
+/workspaces/

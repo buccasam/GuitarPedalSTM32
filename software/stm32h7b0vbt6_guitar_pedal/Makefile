@@ -8,6 +8,10 @@
 
 TARGET  := pedal
 BUILD   := build
+# Where the chain's and envelope files' objects and the firmware itself (.elf/.hex/.bin) go. The rest is built in
+# $(BUILD), the same for every chain. The web app's hosted mode gives each user their own OUT, CHAIN_DIR and
+# ENV_DIR (make OUT=... CHAIN_DIR=... ENV_DIR=...), so the shared code is built once for everyone.
+OUT     := $(BUILD)
 
 ifeq ($(OS),Windows_NT)
 # Recipes need a POSIX shell (find, mkdir -p, rm -rf): use Git for Windows' sh. Toolchain is expected on PATH.
@@ -28,14 +32,17 @@ UTIL    := ../util
 PEDAL   := ../pedal
 
 C_SRCS   := $(shell find Core Drivers -name '*.c')
-# Chain to build: one file in $(PEDAL)/app/chains/ (make CHAIN=<name>)
+# Chain to build: one file in $(CHAIN_DIR) (make CHAIN=<name>). Every envelope file in $(ENV_DIR) goes in.
+CHAIN_DIR := $(PEDAL)/app/chains
+ENV_DIR   := $(PEDAL)/app/envelopes
 CHAIN   ?= flinch
-CHAINS  := $(notdir $(basename $(wildcard $(PEDAL)/app/chains/*.cpp)))
+CHAINS  := $(notdir $(basename $(wildcard $(CHAIN_DIR)/*.cpp)))
 ifeq ($(filter $(CHAIN),$(CHAINS)),)
 $(error Unknown CHAIN '$(CHAIN)'. Available: $(CHAINS))
 endif
 
-CXX_SRCS := $(shell find Core $(PEDAL) -name '*.cpp' -not -path '*/app/chains/*') $(PEDAL)/app/chains/$(CHAIN).cpp $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
+CXX_SRCS := $(shell find Core $(PEDAL) -name '*.cpp' -not -path '*/app/chains/*' -not -path '*/app/envelopes/*') $(shell find $(DAISYSP) -name '*.cpp') $(wildcard $(UTIL)/*.cpp)
+ENV_SRCS := $(wildcard $(ENV_DIR)/*.cpp)
 ASM_SRCS := Core/Startup/startup_stm32h7b0vbtx.s
 
 MCU  := -mcpu=cortex-m7 -mthumb -mfpu=fpv5-d16 -mfloat-abi=hard
@@ -52,14 +59,20 @@ COMMON := $(MCU) $(DEFS) $(INCS) -g3 -ffunction-sections -fdata-sections -Wall -
 CFLAGS   := $(COMMON) -std=gnu11 -O0
 CXXFLAGS := $(COMMON) -std=gnu++20 -O3 -fno-exceptions -fno-rtti -fno-use-cxa-atexit
 LDFLAGS  := $(MCU) -TSTM32H7B0VBTX_FLASH.ld --specs=nano.specs --specs=nosys.specs \
-            -Wl,--gc-sections -Wl,-Map=$(BUILD)/$(TARGET).map -static \
+            -Wl,--gc-sections -Wl,-Map=$(OUT)/$(TARGET).map -static \
             -Wl,--start-group -lc -lm -lstdc++ -lsupc++ -Wl,--end-group
 
 # Map ../ paths into the build dir so objects don't escape it
 obj = $(patsubst %,$(BUILD)/%.o,$(subst ../,_up/,$(1)))
-OBJS := $(call obj,$(C_SRCS)) $(call obj,$(CXX_SRCS)) $(call obj,$(ASM_SRCS))
+# The chain's and the envelope files' objects go in $(OUT), wherever their sources are
+CHAIN_OBJ := $(OUT)/chain/$(CHAIN).cpp.o
+ENV_OBJS  := $(patsubst $(ENV_DIR)/%,$(OUT)/envelopes/%.o,$(ENV_SRCS))
+OBJS := $(call obj,$(C_SRCS)) $(call obj,$(CXX_SRCS)) $(call obj,$(ASM_SRCS)) $(CHAIN_OBJ) $(ENV_OBJS)
 
-all: $(BUILD)/$(TARGET).elf $(BUILD)/$(TARGET).hex $(BUILD)/$(TARGET).bin
+all: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).hex $(OUT)/$(TARGET).bin
+
+$(CHAIN_OBJ): $(CHAIN_DIR)/$(CHAIN).cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+$(ENV_OBJS): $(OUT)/envelopes/%.o: $(ENV_DIR)/% ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/_up/%.c.o: ../%.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/_up/%.cpp.o: ../%.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
@@ -68,21 +81,21 @@ $(BUILD)/%.cpp.o: %.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/%.s.o: %.s ; @mkdir -p $(@D); $(CC) $(MCU) -x assembler-with-cpp -c $< -o $@
 
 # Marks which chain the last link used, so switching CHAIN always relinks
-CHAIN_STAMP := $(BUILD)/chain.$(CHAIN)
-$(CHAIN_STAMP): ; @mkdir -p $(@D); rm -f $(BUILD)/chain.*; touch $@
+CHAIN_STAMP := $(OUT)/chain.$(CHAIN)
+$(CHAIN_STAMP): ; @mkdir -p $(@D); rm -f $(OUT)/chain.*; touch $@
 # The same for BENCH: app/Bench.cpp is built with or without bench pitch
 BENCH_STAMP := $(BUILD)/bench.$(BENCH)
 $(BENCH_STAMP): ; @mkdir -p $(@D); rm -f $(BUILD)/bench.*; touch $@
 $(call obj,$(PEDAL)/app/Bench.cpp): $(BENCH_STAMP)
 
-$(BUILD)/$(TARGET).elf: $(OBJS) $(CHAIN_STAMP)
+$(OUT)/$(TARGET).elf: $(OBJS) $(CHAIN_STAMP)
 	$(CXX) $(OBJS) $(LDFLAGS) -o $@
 	$(SIZE) $@
 
 %.hex: %.elf ; $(OBJCOPY) -O ihex $< $@
 %.bin: %.elf ; $(OBJCOPY) -O binary $< $@
 
-flash: $(BUILD)/$(TARGET).elf
+flash: $(OUT)/$(TARGET).elf
 	openocd -f interface/stlink.cfg -f target/stm32h7x.cfg \
 	  -c "program $< verify reset exit"
 

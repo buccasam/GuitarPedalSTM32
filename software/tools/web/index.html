@@ -24,7 +24,7 @@
       <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
       <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
     </span>
-    <button id="vconnect" title="Play your guitar through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">🎸 Virtual pedal</button>
+    <button id="vconnect" class="local-only" title="Play your guitar through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">🎸 Virtual pedal</button>
     <button id="connect">Connect pedal</button>
   </div>
 </header>
@@ -214,7 +214,7 @@
         <p class="hint" id="pitch-preset-info"></p>
         <div class="pitch-grid" id="pitch-settings">
           <label title="File: the Samples tab's input, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
-          <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live">Live</button></div>
+          <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live" class="local-only">Live</button></div>
           <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
           <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
 
@@ -316,12 +316,12 @@
           <ul id="sample-list"></ul>
           <div id="sample-chosen" class="hint"></div>
         </div>
-        <h3>Record</h3>
-        <div class="row-controls rec-row">
+        <h3 class="local-only">Record</h3>
+        <div class="row-controls rec-row local-only">
           <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
           <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch tab, Live), what it showed is saved next to it">⏺ Record</button>
         </div>
-        <p class="hint">With 🎸 Virtual pedal on: saves <b>samples/recordings/&lt;name&gt;.wav</b> and picks it here, to label.
+        <p class="hint local-only">With 🎸 Virtual pedal on: saves <b>samples/recordings/&lt;name&gt;.wav</b> and picks it here, to label.
           <span id="rec-msg"></span></p>
       </div>
 

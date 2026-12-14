@@ -5,6 +5,11 @@ CHAIN   ?= flinch
 PEDAL   := ../../pedal
 DAISYSP := ../../deps/DaisySP/Source
 BUILD   := build
+# Where the chain's and envelope files' objects and the render tool itself go; the rest is built in $(BUILD), the
+# same for every chain. The web app's hosted mode gives each user their own OUT, CHAIN_DIR and ENV_DIR.
+OUT       := $(BUILD)
+CHAIN_DIR := $(PEDAL)/app/chains
+ENV_DIR   := $(PEDAL)/app/envelopes
 ifeq ($(OS),Windows_NT)
 # Recipes and $(shell find ...) need a POSIX shell: use Git for Windows' sh, as the firmware Makefile does
 GIT_USR_BIN ?= C:/Program Files/Git/usr/bin
@@ -28,8 +33,7 @@ CFLAGS   := -O2 -g -MMD -MP -w -isystem $(MINIAUDIO)
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
 
 # Everything except the hardware: lib/, effects/, the engine, the envelope files and one chain
-SRCS := render.cpp Wav.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp $(PEDAL)/app/chains/$(CHAIN).cpp \
-        $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
+SRCS := render.cpp Wav.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp \
         $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \
         $(call rwildcard,$(DAISYSP),*.cpp)
 
@@ -40,14 +44,21 @@ CXXFLAGS += -DRENDER_DECODER -isystem $(MINIAUDIO)
 endif
 
 obj  = $(patsubst %,$(BUILD)/obj/%.o,$(subst ../,_up/,$(1)))
-OBJS := $(call obj,$(SRCS))
+# The chain's and the envelope files' objects go in $(OUT), wherever their sources are
+ENV_SRCS  := $(wildcard $(ENV_DIR)/*.cpp)
+CHAIN_OBJ := $(OUT)/obj/chain/$(CHAIN).cpp.o
+ENV_OBJS  := $(patsubst $(ENV_DIR)/%,$(OUT)/obj/envelopes/%.o,$(ENV_SRCS))
+OBJS := $(call obj,$(SRCS)) $(CHAIN_OBJ) $(ENV_OBJS)
 
 # Linked under a new name, then swapped in: Windows can't overwrite a program while it runs (the web app's
 # Listen keeps one running), but can rename it. The old copy is removed once nothing runs it.
-$(BUILD)/render-$(CHAIN)$(EXE): $(OBJS)
-	$(CXX) $(OBJS) -o $(BUILD)/render-$(CHAIN).new$(EXE)
-	rm -f $(BUILD)/render-$(CHAIN).old*$(EXE) 2>/dev/null; [ ! -e $@ ] || mv -f $@ $(BUILD)/render-$(CHAIN).old$$$$$(EXE)
-	mv -f $(BUILD)/render-$(CHAIN).new$(EXE) $@
+$(OUT)/render-$(CHAIN)$(EXE): $(OBJS)
+	$(CXX) $(OBJS) -o $(OUT)/render-$(CHAIN).new$(EXE)
+	rm -f $(OUT)/render-$(CHAIN).old*$(EXE) 2>/dev/null; [ ! -e $@ ] || mv -f $@ $(OUT)/render-$(CHAIN).old$$$$$(EXE)
+	mv -f $(OUT)/render-$(CHAIN).new$(EXE) $@
+
+$(CHAIN_OBJ): $(CHAIN_DIR)/$(CHAIN).cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+$(ENV_OBJS): $(OUT)/obj/envelopes/%.o: $(ENV_DIR)/% ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 
 # DaisySP isn't ours: don't show its warnings
 $(BUILD)/obj/_up/_up/deps/%: CXXFLAGS += -w

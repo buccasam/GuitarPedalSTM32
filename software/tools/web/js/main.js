@@ -30,6 +30,19 @@ let view = null;
 let chains = [];   // [{name, generated, envelope}]
 let envelopes = [];  // Envelope file names (app/envelopes/<name>.cpp)
 let modules = [];  // Module catalogue from the helper
+// The helper runs as a website for many people (serve.py --hosted): no virtual pedal or PC benchmark, and the
+// firmware is downloaded to flash rather than flashed by the helper (it can't reach this computer's pedal)
+let hosted = false;
+
+const FLASH_HINT = 'flash it with STM32CubeProgrammer (USB DFU or ST-LINK)';
+
+// Hosted: the chain's firmware, built if needed, downloaded as pedal-<chain>.hex
+function downloadFirmware(chain) {
+  const a = h('a', { href: `/api/firmware?chain=${encodeURIComponent(chain)}&format=hex`, download: `pedal-${chain}.hex` });
+  document.body.append(a);
+  a.click();
+  a.remove();
+}
 
 // ---- Helper API ----
 
@@ -1373,13 +1386,25 @@ async function makeDefault(pr) {
   if (editorChain === chain && !editing.dirty) openInEditor(chain);  // Its setup commands changed
   log(`'${pr.name}' is now ${chain}'s default preset`, 'info');
   if (link.connected && !link.virtual) {
-    if (confirm(`Build and flash ${chain} now, so the pedal starts with '${pr.name}'?`)) await flashChain(chain);
+    if (confirm(`Build and ${hosted ? 'download' : 'flash'} ${chain} now, so the pedal starts with '${pr.name}'?`)) await flashChain(chain);
   } else {
     log(`the pedal starts with it after Build + flash of ${chain}`, 'info');
   }
 }
 
 async function flashChain(chain) {
+  if (hosted) {
+    log(`building ${chain}…`, 'info');
+    try {
+      const r = await api('build', { chain });
+      if (!r.ok) { log(`build failed: ${(r.err || r.log || '').split('\n').slice(-3).join(' ')}`, 'err'); return; }
+      downloadFirmware(chain);
+      log(`built ${chain}: downloading pedal-${chain}.hex, ${FLASH_HINT}`, 'info');
+    } catch (e) {
+      log('build: ' + e.message, 'err');
+    }
+    return;
+  }
   log(`building and flashing ${chain}…`, 'info');
   try {
     const r = await api('flash', { chain });
@@ -1688,7 +1713,7 @@ function cpuBox() {
   }
   const budgetIn = h('input', { type: 'number', min: 5, max: 100, step: 5, value: budget, title: `How much of ${TARGETS[t].short}'s CPU the chain may use: room is left for the rest (the UI, control, spikes)` });
   budgetIn.addEventListener('change', () => { localStorage.setItem(`${CPU_BUDGET_KEY}.${t}`, String(+budgetIn.value || 80)); showInspector(); });
-  const pcBtn = h('button', { textContent: 'Measure on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). '
+  const pcBtn = h('button', { className: 'local-only', textContent: 'Measure on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). '
     + 'For the pedals, scaled by factors calibrated against what the pedal measured (playground all off and all on)' });
   pcBtn.addEventListener('click', async () => {
     pcBtn.disabled = true; pcBtn.textContent = 'Measuring…';
@@ -1895,12 +1920,15 @@ async function buildChain(flash) {
   chainMsg(flash ? `building and flashing ${name}…` : `building ${name}…`);
   $('chain-log').textContent = '';
   try {
-    const r = await api(flash ? 'flash' : 'build', { chain: name });
+    const r = await api(flash && !hosted ? 'flash' : 'build', { chain: name });
     $('chain-log').textContent = r.log || r.err || '';
     const size = r.flash ? `, ${(r.flash / 1024).toFixed(1)} of 128 KB flash` : '';
-    if (!r.ok) chainMsg(`${flash ? 'flash' : 'build'} failed (${r.seconds} s)`, true);
-    else chainMsg(`${flash ? 'flashed' : 'built'} ${name} in ${r.seconds} s${size}`);
-    if (r.ok && flash && link.connected) {
+    if (!r.ok) chainMsg(`${flash && !hosted ? 'flash' : 'build'} failed (${r.seconds} s)`, true);
+    else if (flash && hosted) {
+      downloadFirmware(name);
+      chainMsg(`built ${name} in ${r.seconds} s${size}: downloading pedal-${name}.hex, ${FLASH_HINT}`);
+    } else chainMsg(`${flash ? 'flashed' : 'built'} ${name} in ${r.seconds} s${size}`);
+    if (r.ok && flash && !hosted && link.connected) {
       log(`flashed '${name}': reading the pedal again`, 'info');
       await new Promise((res) => setTimeout(res, 2500));
       await sync();
@@ -2915,11 +2943,17 @@ $('vp-start').addEventListener('click', async () => {
 
 async function start() {
   setOnline(false);
+  hosted = await api('config').then((c) => c.hosted, () => false);
+  document.body.classList.toggle('hosted', hosted);
+  if (hosted) {
+    $('chain-flash').textContent = 'Build + download';
+    $('chain-flash').title = `Build the firmware and download it as a .hex file: ${FLASH_HINT}`;
+  }
   try {
     [chains, modules, envelopes] = await Promise.all([api('chains'), api('modules'), api('envelopes')]);
     cpu = await api('cpu').catch(() => null);
   } catch (e) {
-    log('The helper is not running: start software/tools/web/serve.py', 'err');
+    log(hosted ? 'The server is not answering: try again in a moment' : 'The helper is not running: start software/tools/web/serve.py', 'err');
   }
   buildPalette();
   buildChainList();
