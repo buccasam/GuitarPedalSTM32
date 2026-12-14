@@ -63,7 +63,9 @@ class Bytes {
       if (this.ended) throw new Error('the serial port closed');
       const left = end - Date.now();
       if (left <= 0) throw new Error('no answer from the bootloader');
-      await new Promise((r) => { this.waiter = r; setTimeout(r, left); });
+      let timer;
+      await new Promise((r) => { this.waiter = r; timer = setTimeout(r, left); });
+      clearTimeout(timer);  // Data came first: don't leave the timer running
     }
     return this.buf.splice(0, n);
   }
