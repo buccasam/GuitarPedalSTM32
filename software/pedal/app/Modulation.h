@@ -1,10 +1,11 @@
-// The chain's own LFOs and input envelopes: exactly as many as it asks for (CHAIN_LFOS, CHAIN_ENVELOPES in
+// The chain's own LFOs and envelopes: exactly as many as it asks for (CHAIN_LFOS, CHAIN_ENVELOPES in
 // app/Chain.h), made in the chain's file. The engine only reaches them through ChainModulation, so a chain
-// without envelopes has no Detector (its 10 KB window) and no Envelope code linked in, and one without
+// without envelopes has no Detector (its 10 KB of input history) and no Envelope code linked in, and one without
 // LFOs no Lfo code; unused ones take no RAM and no CPU.
 #pragma once
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <type_traits>
 #include <utility>
@@ -20,10 +21,10 @@ public:
     virtual int  LfoCount() const = 0;
     virtual int  EnvelopeCount() const = 0;
     virtual void Register(void (*add)(Module &)) = 0;  // Their parameters, after the chain's modules
-    // Audio, once per block after the modules' Update(): the LFOs' values into the matrix, then the input level
-    // (read before the chain changes it) and each envelope
+    // Audio, once per block after the modules' Update(): the LFOs' values into the matrix, then the input's power
+    // (read before the chain changes it) and each envelope, its trigger reading that or the expression pedal
     virtual void  Process(const float *in, size_t frames, ModMatrix &matrix) = 0;
-    virtual float LevelDb() = 0;  // The loudest RMS since the last call (-120 without envelopes)
+    virtual float LevelDb() = 0;  // The loudest of the envelopes' levels since the last call (-120 without envelopes)
     virtual float EnvValue(int index) const = 0;
     virtual int   EnvStage(int index) const = 0;
 };
@@ -40,9 +41,7 @@ std::array<T, sizeof...(I)> Bank(const char *const *names, std::index_sequence<I
     return {T(names[I])...};
 }
 
-struct NoDetector {
-    explicit NoDetector(const char *) {}
-};
+struct NoDetector {};
 
 }  // namespace modulation_detail
 
@@ -60,7 +59,7 @@ public:
     {
         for (Lfo &l : lfos_) add(l);
         if constexpr (NE > 0) {
-            add(detector_);
+            detector_.Init();
             for (Envelope &e : envs_) add(e);
         }
     }
@@ -70,13 +69,11 @@ public:
         for (int i = 0; i < NL; i++) matrix.SetLfo(i, lfos_[i].Value());
         if constexpr (NE > 0) {
             detector_.Process(in, frames);
-            bool fired = false;
+            const float exp = matrix.SourceValue(ModSource::Exp);
             for (int i = 0; i < NE; i++) {
-                envs_[i].Process(detector_.Power(), detector_.Settled(), frames);
+                envs_[i].Process(detector_, exp, frames);
                 matrix.SetEnv(i, envs_[i].Value());
-                fired |= envs_[i].Fired();
             }
-            if (fired) detector_.Triggered();  // detect.reset
         } else {
             (void) in;
             (void) frames;
@@ -85,8 +82,16 @@ public:
 
     float LevelDb() override
     {
-        if constexpr (NE > 0) return detector_.PeakLevelDb();
-        else return -120.0f;
+        if constexpr (NE > 0) {
+            float pow = 0.0f;
+            for (Envelope &e : envs_) {
+                float p = e.TakePeakPow();
+                if (p > pow) pow = p;
+            }
+            return pow > 1e-12f ? 10.0f * log10f(pow) : -120.0f;
+        } else {
+            return -120.0f;
+        }
     }
     float EnvValue(int index) const override
     {
@@ -101,6 +106,6 @@ public:
 
 private:
     std::array<Lfo, NL>      lfos_ = modulation_detail::Bank<Lfo>(modulation_detail::kLfoNames, std::make_index_sequence<NL>());
-    DetectorType             detector_{"detect"};
+    DetectorType             detector_;
     std::array<Envelope, NE> envs_ = modulation_detail::Bank<Envelope>(modulation_detail::kEnvNames, std::make_index_sequence<NE>());
 };

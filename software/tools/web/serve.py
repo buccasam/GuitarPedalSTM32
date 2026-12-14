@@ -178,6 +178,9 @@ class Workspace:
                 dst = os.path.join(env_dir, f)
                 with open(src, 'rb') as a:
                     data = a.read()
+                if b'"set detect.' in data or re.search(rb'"set env[1-4]\.mode ', data):  # From before: migrated
+                    name = f[:-len('.cpp')]
+                    data = envelope_source(name, read_envelope(self, name)['lines']).encode()
                 if os.path.exists(dst):
                     with open(dst, 'rb') as b:
                         if b.read() == data:
@@ -435,7 +438,28 @@ def set_chain_setup(ws, name, lines, preset):
 # ---- Envelope files (app/envelopes/<name>.cpp: the input envelopes' calibration and shape) ----
 
 ENV_MARK = '// envelope: '  # First line of an envelope file
-ENV_LINE_RE = re.compile(r'^set (detect|env[1-4])\.[a-z]+ [A-Za-z0-9./\-]+$')
+ENV_LINE_RE = re.compile(r'^set env[1-4]\.[a-z]+ [A-Za-z0-9./\-]+$')
+OLD_DETECT_RE = re.compile(r'^set detect\.([a-z]+) (\S+)$')
+OLD_MODE_RE = re.compile(r'^set (env[1-4])\.mode (shot|gate)$')
+
+
+def migrate_env_lines(lines):
+    """Envelope lines from before each envelope had its own trigger (lib/mod/Envelope.h): the shared detector's
+    settings (set detect.window 5) become each envelope's own, and env1.mode shot/gate is env1.holdby time/trigger.
+    Same as js/files.js migrateLines."""
+    detect = [m.groups() for m in map(OLD_DETECT_RE.match, lines) if m]
+    out = []
+    for l in lines:
+        if OLD_DETECT_RE.match(l):
+            continue
+        m = OLD_MODE_RE.match(l)
+        out.append('set %s.holdby %s' % (m.group(1), 'time' if m.group(2) == 'shot' else 'trigger') if m else l)
+    if detect:
+        envs = sorted({m.group(1) for m in map(re.compile(r'^set (env[1-4])\.').match, out) if m}) or ['env1', 'env2']
+        for env in envs:
+            own = {l.split()[1] for l in out}
+            out += ['set %s.%s %s' % (env, k, v) for k, v in detect if '%s.%s' % (env, k) not in own]
+    return out
 
 
 def envelope_names(ws):
@@ -451,15 +475,15 @@ def read_envelope(ws, name):
         source = f.read()
     m = re.search(r'ENVELOPE\(\w+\)\s*=\s*\{([\s\S]*?)\};', source)
     lines = [s.replace('\\"', '"').replace('\\\\', '\\') for s in re.findall(r'"((?:[^"\\]|\\.)*)"', m.group(1))] if m else []
-    return {'name': name, 'lines': lines, 'chains': [c for c in chain_names(ws) if read_chain(ws, c)['envelope'] == name]}
+    return {'name': name, 'lines': migrate_env_lines(lines), 'chains': [c for c in chain_names(ws) if read_chain(ws, c)['envelope'] == name]}
 
 
 def write_envelope(ws, name, lines, overwrite):
     path = envelope_path(ws, name)
-    lines = [l.strip() for l in lines if l.strip()]
+    lines = migrate_env_lines([l.strip() for l in lines if l.strip()])
     bad = [l for l in lines if not ENV_LINE_RE.match(l)]
     if bad:
-        raise ValueError('an envelope file only holds "set detect.* / env1.* ... env4.*" lines: %s' % bad[0])
+        raise ValueError('an envelope file only holds "set env1.* ... env4.*" lines: %s' % bad[0])
     if os.path.exists(path):
         with open(path, encoding='utf-8') as f:
             if not f.readline().startswith(ENV_MARK):
@@ -471,7 +495,12 @@ def write_envelope(ws, name, lines, overwrite):
         module = lambda l: l.split()[1].split('.')[0]
         saved = {module(l) for l in lines}
         lines += [l for l in read_envelope(ws, name)['lines'] if ENV_LINE_RE.match(l) and module(l) not in saved]
-    source = '\n'.join([
+    with ws.lock, open(ws.envelope_target(name), 'w', encoding='utf-8', newline='\n') as f:
+        f.write(envelope_source(name, lines))
+
+
+def envelope_source(name, lines):
+    return '\n'.join([
         ENV_MARK + name,
         "// The input envelopes' calibration and shape, made with the web app's Envelope tab (software/tools/web).",
         '// Saving from there replaces this file. A chain starts with it if it has CHAIN_ENVELOPE(%s).' % name,
@@ -484,8 +513,6 @@ def write_envelope(ws, name, lines, overwrite):
         '};',
         '',
     ])
-    with ws.lock, open(ws.envelope_target(name), 'w', encoding='utf-8', newline='\n') as f:
-        f.write(source)
 
 
 # ---- Modules a chain can use ----
@@ -544,7 +571,10 @@ def module_params():
         if source not in _catalog:
             ws = Workspace(os.path.join(CACHE, 'catalog'))
             path = ws.chain_target('catalog')
-            old = open(path, encoding='utf-8').read() if os.path.exists(path) else None
+            old = None
+            if os.path.exists(path):
+                with open(path, encoding='utf-8') as f:
+                    old = f.read()
             if old != source:
                 with open(path, 'w', encoding='utf-8', newline='\n') as f:
                     f.write(source)

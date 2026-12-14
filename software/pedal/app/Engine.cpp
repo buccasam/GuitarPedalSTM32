@@ -70,7 +70,7 @@ void Init(float sampleRate, float bpm)
     auto add = [](Module &m) { if (!registry.Add(m)) dropped++; };
     for (size_t i = 0; i < count; i++) add(*modules[i]);
     add(leds);
-    Chain_Modulation().Register(add);  // The chain's LFOs, then its level detector and envelopes
+    Chain_Modulation().Register(add);  // The chain's LFOs, then its envelopes (and their shared input detector)
     Chain_Pitch().Init(sampleRate, kChainPitch);
     registry.InitAll(sampleRate);
     matrix.Init(&registry);

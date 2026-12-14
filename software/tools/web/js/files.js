@@ -4,7 +4,7 @@
 //   chains/<name>.chain               JSON: the chain editor's graph, and what the pedal starts with
 //   presets/<chain>/<name>.preset     commands: values, routes, LFOs, tempo, expression, envelope shapes
 //   envshapes/<name>.envshape         commands for one envelope, naming none: "set env.attack 20"
-//   triggers/<name>.trigger           commands: each envelope's level and re-arm, the detector's settings
+//   triggers/<name>.trigger           commands: each envelope's trigger levels and level detector settings
 //
 // The command files are protocol lines as `dump` prints them, with "# key: value" lines at the top: the display
 // name ("# name: Slow swell") and, in a preset, the chain it was made for ("# chain: mychain").
@@ -47,7 +47,7 @@ export function parseCommands(text) {
     }
     lines.push(line.replace(/\s+/g, ' '));
   }
-  return { meta, lines };
+  return { meta, lines: migrateLines(lines) };
 }
 
 export function writeCommands(meta, lines) {
@@ -58,10 +58,40 @@ export function writeCommands(meta, lines) {
 
 // ---- Triggers and presets: one dump, two files ----
 
-// A trigger line: how the envelopes react to the instrument (WORKFLOW.md: calibrated once per instrument)
-export const isTriggerLine = (line) => /^set (detect\.[a-z]+|env\d\.(level|rearm)) /.test(line);
-// Any envelope or detector setting
-export const isEnvelopeLine = (line) => /^set (detect|env\d)\.[a-z]+ /.test(line);
+// An envelope's settings (lib/mod/Envelope.h) fall in three groups (WORKFLOW.md, "Triggers"):
+//   the trigger file's: how it hears the instrument, calibrated once per instrument
+export const TRIGGER_KEYS = ['level', 'rearm', 'rise', 'risetime', 'window', 'floor', 'reset'];
+//   the preset's own: whether it's on and what fires it (the instrument, or the expression pedal)
+export const FIRE_KEYS = ['on', 'source', 'explevel'];
+//   and the rest is its shape: what it draws once it fires (holdby, retrig, attack ... rcurve)
+const TRIGGER_RE = new RegExp(`^set env\\d\\.(${TRIGGER_KEYS.join('|')}) `);
+export const isTriggerLine = (line) => TRIGGER_RE.test(line);
+export const isTriggerKey = (key) => TRIGGER_KEYS.includes(key);
+export const isShapeKey = (key) => !TRIGGER_KEYS.includes(key) && !FIRE_KEYS.includes(key);
+// Any envelope setting
+export const isEnvelopeLine = (line) => /^set env\d\.[a-z]+ /.test(line);
+
+// Lines from before each envelope had its own trigger: the shared detector's settings (set detect.window 5)
+// become each envelope's own, and env1.mode shot/gate is env1.holdby time/trigger. Same as serve.py
+// migrate_env_lines. Other lines pass as they are.
+export function migrateLines(lines) {
+  const detect = [];
+  const out = [];
+  for (const l of lines) {
+    const d = /^set detect\.([a-z]+) (\S+)$/.exec(l);
+    if (d) { detect.push([d[1], d[2]]); continue; }
+    const m = /^set (env\d?)\.mode (shot|gate)$/.exec(l);
+    out.push(m ? `set ${m[1]}.holdby ${m[2] === 'shot' ? 'time' : 'trigger'}` : l);
+  }
+  if (detect.length) {
+    const envs = [...new Set(out.map((l) => /^set (env\d)\./.exec(l)?.[1]).filter(Boolean))].sort();
+    for (const env of envs.length ? envs : ['env1', 'env2']) {
+      const own = new Set(out.map((l) => l.split(' ')[1]));
+      for (const [k, v] of detect) if (!own.has(`${env}.${k}`)) out.push(`set ${env}.${k} ${v}`);
+    }
+  }
+  return out;
+}
 
 // A dump (or any command list) split into what a preset keeps and what a trigger file keeps
 export function splitDump(lines) {
@@ -82,20 +112,22 @@ export function shapeOf(lines, env) {
   const out = [];
   for (const l of lines) {
     const m = SHAPE_RE.exec(l);
-    if (m && m[1] === String(env) && !['level', 'rearm'].includes(m[2])) out.push(`set env.${m[2]} ${m[3]}`);
+    if (m && m[1] === String(env) && isShapeKey(m[2])) out.push(`set env.${m[2]} ${m[3]}`);
   }
   return out;
 }
 
-// An envshape's lines for envelope `env`: "set env.attack 20" -> "set env2.attack 20" (trigger lines skipped)
+// An envshape's lines for envelope `env`: "set env.attack 20" -> "set env2.attack 20" (only the shape: a file
+// from before kept the trigger and on, which are skipped)
 export function applyShape(shape, env) {
-  return shape.map((l) => SHAPE_RE.exec(l)).filter((m) => m && !['level', 'rearm'].includes(m[2]))
+  return shape.map((l) => SHAPE_RE.exec(l)).filter((m) => m && isShapeKey(m[2]))
     .map((m) => `set env${env}.${m[2]} ${m[3]}`);
 }
 
 // Today's envelope files (app/envelopes/<name>.cpp: trigger and shapes together) as the new files:
 // {trigger: [lines], shapes: {1: [envshape lines], ...}}
 export function splitEnvelopeFile(lines) {
+  lines = migrateLines(lines);
   const trigger = lines.filter(isTriggerLine);
   const shapes = {};
   for (const l of lines) {

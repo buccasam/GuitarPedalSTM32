@@ -1,11 +1,11 @@
 // Envelope files: the input envelopes' calibration and shape, kept apart from the chains and presets.
 //
-// Each file in app/envelopes/ is one set of settings for the detector (detect.window) and both envelopes
-// (env1.*, env2.*: trigger level, re-arm, mode, retrigger, attack/hold/release and their curves), as setup
-// commands:
+// Each file in app/envelopes/ is one set of settings for the envelopes (env1.* ...: each one's trigger, its
+// level detector's window, floor and reset, hold, retrigger, attack/hold/release and their curves; see
+// lib/mod/Envelope.h), as setup commands:
 //
 //     ENVELOPE(strat_bridge) = {
-//         "set detect.window 5",
+//         "set env1.window 5",
 //         "set env1.level -32",
 //         ...
 //         nullptr,

@@ -173,15 +173,37 @@ class Workspaces(Hosted):
 class Envelopes(Hosted):
     def test_save_and_merge(self):
         ws = self.ws()
-        serve.write_envelope(ws, 'mine', ['set env1.attack 10', 'set env2.attack 20', 'set detect.floor 0.01'], False)
+        serve.write_envelope(ws, 'mine', ['set env1.attack 10', 'set env2.attack 20', 'set env2.floor -70'], False)
         with self.assertRaises(ValueError):
             serve.write_envelope(ws, 'mine', ['set env1.attack 11'], False)
-        # A chain with env1 only saves: env2 and detect are kept
+        # A chain with env1 only saves: env2 is kept
         serve.write_envelope(ws, 'mine', ['set env1.attack 11'], True)
         self.assertEqual(sorted(serve.read_envelope(ws, 'mine')['lines']),
-                         ['set detect.floor 0.01', 'set env1.attack 11', 'set env2.attack 20'])
+                         ['set env1.attack 11', 'set env2.attack 20', 'set env2.floor -70'])
         self.assertIn('mine', ws.envelope_names())
         self.assertNotIn('mine', serve.LOCAL.envelope_names())
+
+    def test_old_lines_migrate(self):
+        # From before each envelope had its own trigger: the shared detector's settings go to each envelope
+        old = ['set detect.window 5', 'set detect.floor -80', 'set env1.level -30', 'set env1.mode gate',
+               'set env2.mode shot', 'set env2.window 9']
+        self.assertEqual(serve.migrate_env_lines(old),
+                         ['set env1.level -30', 'set env1.holdby trigger', 'set env2.holdby time', 'set env2.window 9',
+                          'set env1.window 5', 'set env1.floor -80', 'set env2.floor -80'])
+        self.assertEqual(serve.migrate_env_lines(['set detect.reset off']),
+                         ['set env1.reset off', 'set env2.reset off'])
+        ws = self.ws()
+        serve.write_envelope(ws, 'old', ['set env1.attack 1'], False)
+        with open(ws.envelope_target('old'), encoding='utf-8') as f:  # Made old, as one saved before
+            text = f.read().replace('"set env1.attack 1",', '"set env1.attack 1",\n    "set detect.window 7",')
+        with open(ws.envelope_target('old'), 'w', encoding='utf-8') as f:
+            f.write(text)
+        self.assertIn('set env1.window 7', serve.read_envelope(ws, 'old')['lines'])
+        ws.make_args('fw', 'flinch')
+        with open(os.path.join(ws.root, 'build', 'envelopes', 'old.cpp'), encoding='utf-8') as f:
+            built = f.read()
+        self.assertIn('"set env1.window 7"', built)
+        self.assertNotIn('"set detect.', built)
 
     def test_only_envelope_lines(self):
         for line in ('set flinch.duty 5', 'route lfoA x', 'set env1.attack 1"; system("x'):
@@ -356,6 +378,24 @@ class ChainCache(Hosted):
             self.assertNotIn('mine', serve.LOCAL.chain_names())
         finally:
             serve.CACHE, serve._user_ws = saved_cache, saved_user
+
+
+@unittest.skipUnless(shutil.which('g++'), 'needs g++')
+class Firmware(unittest.TestCase):
+    """The envelopes' triggers on made-up input (tests/cpp/envelope_test.cpp)"""
+
+    def test_envelope_triggers(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, 'envelope_test')
+            src = [os.path.join(HERE, 'tests', 'cpp', 'envelope_test.cpp')] + [
+                os.path.join(serve.PEDAL, 'lib', 'mod', f) for f in ('Detector.cpp', 'Envelope.cpp')]
+            built = subprocess.run(['g++', '-std=gnu++20', '-O2', '-Wall', '-Wextra', '-Werror', '-I' + serve.PEDAL,
+                                    *src, '-o', exe], capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(ran.returncode, 0, ran.stdout)
+            self.assertGreaterEqual(ran.stdout.count('ok '), 20)
 
 
 @unittest.skipUnless(BUILD, 'set PEDAL_TEST_BUILD=1 (and have arm-none-eabi-gcc) to build firmware')

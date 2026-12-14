@@ -14,7 +14,7 @@ import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from '
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 import { Session, MODES, HARDWARE } from './session.js';
-import { chainKey, parseCommands, writeCommands, isTriggerLine, presetLines, shapeOf, applyShape, splitEnvelopeFile,
+import { chainKey, parseCommands, writeCommands, isTriggerLine, isTriggerKey, presetLines, shapeOf, applyShape, splitEnvelopeFile,
   fileName, parseChain, writeChain, startupLines } from './files.js';
 import { Library, BrowserStore, FolderStore, rememberFolder, rememberedFolder, canPickFolder } from './folder.js';
 
@@ -677,8 +677,8 @@ function fullName(dest) {
   return p ? `${p.module}.${p.name}` : dest;
 }
 
-// The detector's and envelopes' own settings: their values live in envelope files, their routes in presets
-const isEnvModule = (module) => /^(env\d|detect)$/.test(module);
+// The envelopes' own settings: shown in their own boxes (Preset screen) and the Triggers screen
+const isEnvModule = (module) => /^env\d$/.test(module);
 const isEnvSetting = (p) => isEnvModule(p.module);
 
 // The knob position at which an abs route puts its parameter at pos
@@ -876,7 +876,7 @@ function envBox() {
   });
   const db = h('span', { className: 'stage' });
   db.dataset.inputDb = '1';
-  box.append(h('div', { className: 'env-live' }, h('span'), h('span', { textContent: 'Input' }), input, db, h('span')));
+  box.append(h('div', { className: 'env-live' }, h('span'), h('span', { textContent: 'Input' }), h('span'), input, db, h('span')));
   ENVS.forEach((env, i) => {
     const on = envParam(env, 'on');
     const cb = h('input', { type: 'checkbox', className: 'onoff', title: `${env}.on`, disabled: !on });
@@ -888,7 +888,18 @@ function envBox() {
     const targets = state.routesFrom(env).map((r) => fullName(r.dest));
     const name = h('span', { textContent: `Envelope ${i + 1}` });
     name.style.color = ENV_COLORS[i].line;
-    const row = h('div', { className: 'env-live' }, cb, name, meter, stage,
+    // What fires it: the preset's choice
+    const src = envParam(env, 'source');
+    const fire = h('select', { title: `${env}.source: what fires envelope ${i + 1}`, disabled: !src });
+    for (const [v, text] of [['level', 'level'], ['rise', 'rise in level'], ['exp', 'expression pedal']]) {
+      fire.append(h('option', { value: v, textContent: text }));
+    }
+    if (src) {
+      fire.addEventListener('change', () => setParam(src.id, src.labels.indexOf(fire.value) + src.min));
+      addRow(src.id, () => { fire.value = envSource(env); showTriggerNote(); });
+    }
+    fire.value = envSource(env);
+    const row = h('div', { className: 'env-live' }, cb, name, fire, meter, stage,
       h('span', { className: 'targets', textContent: targets.length ? '→ ' + targets.join(', ') : 'not routed',
         title: targets.join(', ') }));
     const update = () => {
@@ -901,14 +912,23 @@ function envBox() {
     box.append(row);
   });
   // The triggers are the instrument's: shown here, set in the Triggers screen
-  const trig = ENVS.map((e, i) => {
-    const l = envParam(e, 'level');
-    return l ? `envelope ${i + 1} at ${display(l, l.value)}` : '';
-  }).filter(Boolean).join(', ');
+  // The triggers are the instrument's (the trigger file); the expression pedal's level is the preset's
   const cal = h('button', { textContent: 'Calibrate…' });
   cal.addEventListener('click', () => showScreen('triggers'));
-  box.append(h('p', { className: 'trigger-note' },
-    `Triggers: ${$('envfile').selectedOptions[0]?.textContent ?? 'none'}${trig ? ` (${trig})` : ''} `, cal));
+  const noteText = h('span');
+  function showTriggerNote() {
+    const trig = ENVS.map((e, i) => {
+      const l = envParam(e, 'level');
+      if (!l) return '';
+      const src = envSource(e), x = envParam(e, 'explevel');
+      if (src === 'exp') return x ? `envelope ${i + 1} at ${Math.round(x.value * 100)}% of the pedal` : '';
+      return `envelope ${i + 1} ${src === 'rise' ? 'on a rise, from' : 'at'} ${display(l, l.value)}`;
+    }).filter(Boolean).join(', ');
+    noteText.textContent = `Triggers: ${$('envfile').selectedOptions[0]?.textContent ?? 'none'}${trig ? ` (${trig})` : ''} `;
+  }
+  for (const e of ENVS) for (const k of ['level', 'explevel']) if (envParam(e, k)) addRow(`${e}.${k}`, showTriggerNote);
+  showTriggerNote();
+  box.append(h('p', { className: 'trigger-note' }, noteText, cal));
   ENVS.forEach((e, i) => box.append(envSettingsBox(e, `Envelope ${i + 1}`)));
   return box;
 }
@@ -929,6 +949,9 @@ function envSettingsBox(module, title) {
   box.append(h('summary', { className: 'module-head' }, h('h3', { textContent: `${title} settings` }),
     h('span', { className: 'hint', textContent: routed ? `${routed} routed` : 'route LFOs and pedal controls to them' })));
   box.append(shapeRow(module));
+  // What fires it first (on, source, the pedal's level), then its shape
+  const order = ['on', 'source', 'explevel'];
+  params.sort((a, b) => (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99));
   box.append(h('div', { className: 'module-rows' }, ...params.map((p) => paramRow(p))));
   return box;
 }
@@ -1274,18 +1297,23 @@ function paramRow(p, { routable = true } = {}) {
   return wrap;
 }
 
-// Settings that only count while another of the module's settings has a certain value: the Synth's attack, hold
-// and release are for its own envelope, not when it follows an input envelope (env1...). They grey out.
+// Settings that only count while another of the module's settings has certain values. They grey out:
+//   the Synth's attack, hold and release are for its own envelope, not when it follows an input envelope (env1...)
+//   an envelope's trigger: the instrument's levels don't count when the expression pedal fires it, and so on
 const ONLY_WHEN = [
-  { keys: ['attack', 'hold', 'release'], on: 'env', first: 'own', why: 'only with Envelope: own (an input envelope shapes it now)' },
+  { keys: ['attack', 'hold', 'release'], on: 'env', is: ['own'], why: 'only with Envelope: own (an input envelope shapes it now)' },
+  { keys: ['level', 'rearm', 'window', 'floor', 'reset'], on: 'source', is: ['level', 'rise'],
+    why: 'only when the instrument fires it (Trigger source: level or rise, on the Preset screen)' },
+  { keys: ['rise', 'risetime'], on: 'source', is: ['rise'], why: 'only with Trigger source: rise (on the Preset screen)' },
+  { keys: ['explevel'], on: 'source', is: ['exp'], why: 'only with Trigger source: exp' },
 ];
 function onlyWhen(p, wrap) {
   for (const rule of ONLY_WHEN) {
     if (!rule.keys.includes(p.key)) continue;
     const dep = state.byId.get(`${p.module}.${rule.on}`);
-    if (!dep?.labels || dep.labels[0] !== rule.first) continue;
+    if (!dep?.labels || !rule.is.every((l) => dep.labels.includes(l))) continue;
     const apply = () => {
-      const active = Math.round(dep.value - dep.min) === 0;
+      const active = rule.is.includes(dep.labels[Math.round(dep.value - dep.min)]);
       wrap.classList.toggle('inactive', !active);
       for (const el of wrap.querySelectorAll('input, select')) el.disabled = !active;
       wrap.title = active ? '' : `${p.name}: ${rule.why}`;
@@ -1372,9 +1400,13 @@ const STAGES = ['idle', 'attack', 'hold', 'release'];
 const envParam = (env, key) => state.byId.get(`${env}.${key}`);
 const hasEnvelopes = () => state.byId.has('env1.level');
 const envOn = (env) => (envParam(env, 'on')?.value ?? 1) >= 0.5;  // Firmware without env.on: always on
+// What fires an envelope (env.source, the preset's): 'level', 'rise' or 'exp'
+const envSource = (env) => ['level', 'rise', 'exp'][Math.round(envParam(env, 'source')?.value ?? 0)] ?? 'level';
+const SOURCE_TEXT = { level: 'the instrument\'s level', rise: 'the instrument getting louder', exp: 'the expression pedal' };
 const scope = new EnvScope($('env-scope'), {
+  // An envelope the expression pedal fires has no line on the input level
   layers: () => (hasEnvelopes()
-    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value, active: envOn(e) }))
+    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value, active: envOn(e) && envSource(e) !== 'exp' }))
     : []),
   onLevel: (i, db) => setParam(`${ENVS[i]}.level`, db),
 });
@@ -1401,23 +1433,32 @@ function buildEnvelope() {
     $('env-global').append(h('p', { className: 'hint', textContent: 'This chain\'s firmware has no input envelopes: rebuild it.' }));
     return;
   }
-  $('env-global').append(...['detect.window', 'detect.reset', 'detect.floor']
-    .map((id) => state.byId.get(id)).filter(Boolean).map((p) => paramRow(p, { routable: false })),
-  h('p', { className: 'hint', textContent: 'Shared by both envelopes. Window: shorter reacts faster. Reset: when an '
-    + 'envelope fires, the level forgets the pick\'s attack and follows the note from there. Floor: anything quieter '
-    + 'counts as silence (-120 = off).' }));
+  $('env-global').append(h('p', { className: 'hint', textContent: 'Each envelope hears the instrument through its own '
+    + 'level detector. A trigger turns on when the level rises through its level and off once it falls below the '
+    + 're-arm line under it; the envelope fires as it turns on. Rise fires it when the level jumps by that much '
+    + 'within that time instead (a new note over one still ringing). Window: shorter reacts faster. Floor: anything '
+    + 'quieter counts as silence (-120 = off). Reset: when it fires, the level forgets the pick\'s attack and '
+    + 'follows the note from there. Whether the level, a rise or the expression pedal fires each envelope is the '
+    + 'preset\'s choice (Preset screen).' }));
   ENVS.forEach((env, i) => {
     const canvas = h('canvas');
     envCurves.push(canvas);
+    const fired = h('span', { className: 'hint' });
     const card = h('div', { className: 'panel env-layer' },
-      h('div', { className: 'panel-head' }, h('h3', { textContent: `Envelope ${i + 1}` }),
-        h('span', { className: 'hint', textContent: `${env}: its shape is the preset's (Preset screen); its trigger is set here` })),
+      h('div', { className: 'panel-head' }, h('h3', { textContent: `Envelope ${i + 1}` }), fired),
       canvas);
     card.style.setProperty('--layer', ENV_COLORS[i].line);
-    // On, then the trigger, then the shape in the order it runs
-    for (const k of ['level', 'rearm']) {
+    // The trigger: its levels, then how it hears the instrument (what doesn't count with the preset's source greys
+    // out: onlyWhen)
+    for (const k of ['level', 'rearm', 'rise', 'risetime', 'window', 'floor', 'reset']) {
       if (envParam(env, k)) card.append(paramRow(envParam(env, k), { routable: false }));
     }
+    const show = () => {
+      const src = envSource(env);
+      fired.textContent = `this preset fires it by ${SOURCE_TEXT[src]}` + (src === 'exp' ? ': nothing to calibrate' : '');
+    };
+    if (envParam(env, 'source')) addRow(`${env}.source`, show);
+    show();
     $('env-layers').append(card);
   });
 
@@ -1459,12 +1500,12 @@ $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; 
 
 // ---- Triggers: how the envelopes react to the instrument (triggers/<name>.trigger) ----
 //
-// Each envelope's trigger level and re-arm, and the detector's settings: calibrated once per instrument, used by
+// Each envelope's trigger levels and its level detector's settings: calibrated once per instrument, used by
 // every chain and preset (WORKFLOW.md). Built in: the trigger half of the repository's envelope files
 // (app/envelopes/<name>.cpp, which a chain starts with until Build + flash takes the triggers chosen here).
 
-const ENV_IDS = /^(detect|env\d)\./;
-const isTriggerId = (id) => /^(detect\.[a-z]+|env\d\.(level|rearm))$/.test(id);
+const ENV_IDS = /^env\d\./;
+const isTriggerId = (id) => { const m = /^env\d\.([a-z]+)$/.exec(id ?? ''); return Boolean(m && isTriggerKey(m[1])); };
 
 // A preset line that sets an envelope setting ("set env1.level -30", or "env1.level -30")
 function isEnvelopeSetting(line) {

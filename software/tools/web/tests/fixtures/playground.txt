@@ -47,13 +47,17 @@ param lfoC.shape "Shape" 0 5 0 "" step sine triangle square saw-up saw-down rand
 param lfoD.rate "Rate" 0.02 20 1 "Hz" log
 param lfoD.sync "Sync" 0 9 0 "" step off 4/1 2/1 1/1 1/2 1/4 1/4T 1/8 1/8T 1/16
 param lfoD.shape "Shape" 0 5 0 "" step sine triangle square saw-up saw-down random
-param detect.window "RMS window" 1 50 5 "ms" log
-param detect.reset "Reset after trigger" 0 1 1 "" step off on
-param detect.floor "Floor" -120 -40 -80 "dB" lin
 param env1.on "On" 0 1 1 "" step off on
+param env1.source "Trigger source" 0 2 0 "" step level rise exp
 param env1.level "Trigger level" -80 0 -40 "dB" lin
 param env1.rearm "Re-arm" 1 24 6 "dB" lin
-param env1.mode "Mode" 0 1 0 "" step shot gate
+param env1.rise "Rise" 1 24 6 "dB" lin
+param env1.risetime "Rise within" 2 50 10 "ms" lin
+param env1.explevel "Expression level" 0 1 0.5 "" lin
+param env1.window "RMS window" 1 50 5 "ms" log
+param env1.floor "Floor" -120 -40 -80 "dB" lin
+param env1.reset "Reset after trigger" 0 1 1 "" step off on
+param env1.holdby "Hold lasts" 0 1 0 "" step time trigger
 param env1.retrig "Retrigger" 0 1 0 "" step always when-idle
 param env1.attack "Attack" 0.1 2000 5 "ms" log
 param env1.acurve "Attack curve" 0 3 0 "" step linear fast slow s-curve
@@ -64,9 +68,16 @@ param env1.hcurve "Hold curve" 0 3 0 "" step linear fast slow s-curve
 param env1.release "Release" 1 5000 300 "ms" log
 param env1.rcurve "Release curve" 0 3 1 "" step linear fast slow s-curve
 param env2.on "On" 0 1 1 "" step off on
+param env2.source "Trigger source" 0 2 0 "" step level rise exp
 param env2.level "Trigger level" -80 0 -40 "dB" lin
 param env2.rearm "Re-arm" 1 24 6 "dB" lin
-param env2.mode "Mode" 0 1 0 "" step shot gate
+param env2.rise "Rise" 1 24 6 "dB" lin
+param env2.risetime "Rise within" 2 50 10 "ms" lin
+param env2.explevel "Expression level" 0 1 0.5 "" lin
+param env2.window "RMS window" 1 50 5 "ms" log
+param env2.floor "Floor" -120 -40 -80 "dB" lin
+param env2.reset "Reset after trigger" 0 1 1 "" step off on
+param env2.holdby "Hold lasts" 0 1 0 "" step time trigger
 param env2.retrig "Retrigger" 0 1 0 "" step always when-idle
 param env2.attack "Attack" 0.1 2000 5 "ms" log
 param env2.acurve "Attack curve" 0 3 0 "" step linear fast slow s-curve
@@ -123,13 +134,17 @@ set lfoC.shape 0
 set lfoD.rate 1
 set lfoD.sync 0
 set lfoD.shape 0
-set detect.window 5
-set detect.reset 1
-set detect.floor -80
 set env1.on 1
+set env1.source 0
 set env1.level -40
 set env1.rearm 6
-set env1.mode 0
+set env1.rise 6
+set env1.risetime 10
+set env1.explevel 0.5
+set env1.window 5
+set env1.floor -80
+set env1.reset 1
+set env1.holdby 0
 set env1.retrig 0
 set env1.attack 5
 set env1.acurve 0
@@ -140,9 +155,16 @@ set env1.hcurve 0
 set env1.release 300
 set env1.rcurve 1
 set env2.on 1
+set env2.source 0
 set env2.level -40
 set env2.rearm 6
-set env2.mode 0
+set env2.rise 6
+set env2.risetime 10
+set env2.explevel 0.5
+set env2.window 5
+set env2.floor -80
+set env2.reset 1
+set env2.holdby 0
 set env2.retrig 0
 set env2.attack 5
 set env2.acurve 0

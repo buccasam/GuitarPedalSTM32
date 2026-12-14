@@ -179,7 +179,7 @@
       <button id="chain-new">New</button>
       <label>Name <input id="chain-name" size="14" spellcheck="false"></label>
       <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
-      <label title="How many input envelopes the chain has (env1, env2...): up to 4. They share one level detector">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
+      <label title="How many input envelopes the chain has (env1, env2...): up to 4, each with its own trigger">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
       <label title="The pitch detector the chain runs with (a tracking mode from Pitch detection), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
       <button id="chain-code">Show code</button>
       <button id="chain-undo" title="Go back to the chain as it was last opened or saved">↶ Undo changes</button>
@@ -234,7 +234,7 @@
         <p class="hint" id="envfile-info"></p>
       </div>
       <div class="panel">
-        <div class="panel-head"><h2>Detector</h2></div>
+        <div class="panel-head"><h2>How triggers work</h2></div>
         <div id="env-global"></div>
       </div>
       <div id="env-layers"></div>

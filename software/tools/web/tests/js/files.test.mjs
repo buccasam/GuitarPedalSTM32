@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parseCommands, writeCommands, splitDump, presetLines, shapeOf, applyShape, splitEnvelopeFile, parseChain,
-  writeChain, chainKey, startupLines, fileName, validName, isTriggerLine } from '../../js/files.js';
+  writeChain, chainKey, startupLines, fileName, validName, isTriggerLine, migrateLines } from '../../js/files.js';
 
 const dump = readFileSync(new URL('../fixtures/flinch.txt', import.meta.url), 'utf8').split('\n')
   .slice(-60).filter((l) => /^(set|route|bpm|exprange|unroute|longpress|doubletap) /.test(l) || l === 'unroute all');
@@ -31,11 +31,15 @@ test('command files: meta at the top, comments and blanks dropped, round trip', 
 test('a dump splits into preset and triggers, nothing lost or doubled', () => {
   const { preset, trigger } = splitDump(dump);
   assert.equal(preset.length + trigger.length, dump.length);
-  assert.ok(trigger.includes('set detect.floor -80'));
+  assert.ok(trigger.includes('set env1.floor -80'));
+  assert.ok(trigger.includes('set env2.risetime 10'));
   assert.ok(trigger.includes('set env1.level -40'));
   assert.ok(trigger.includes('set env2.rearm 6'));
   assert.ok(preset.includes('set env1.attack 5'));
   assert.ok(preset.includes('set env1.on 1'));
+  // What fires it is the preset's: the instrument or the expression pedal
+  assert.ok(preset.includes('set env1.source 0'));
+  assert.ok(preset.includes('set env2.explevel 0.5'));
   assert.ok(!preset.some(isTriggerLine));
   assert.deepEqual(presetLines(['chain flinch', ...dump]), preset);
 });
@@ -43,21 +47,32 @@ test('a dump splits into preset and triggers, nothing lost or doubled', () => {
 test('envelope shapes: taken from one envelope, applied to another', () => {
   const shape = shapeOf(dump, 1);
   assert.ok(shape.includes('set env.attack 5'));
-  assert.ok(shape.includes('set env.on 1'));
-  assert.ok(!shape.some((l) => /level|rearm/.test(l)));
+  assert.ok(shape.includes('set env.holdby 0'));
+  // Only what it draws: not whether it's on, what fires it or the trigger
+  assert.ok(!shape.some((l) => /\.(on|source|explevel|level|rearm|rise|risetime|window|floor|reset) /.test(l)));
   assert.ok(shape.every((l) => l.startsWith('set env.')));
   const on2 = applyShape(shape, 2);
   assert.equal(on2.length, shape.length);
   assert.ok(on2.includes('set env2.attack 5'));
-  assert.deepEqual(applyShape(['set env.level -10', 'set env1.attack 3', 'route x y'], 3), ['set env3.attack 3']);
+  assert.deepEqual(applyShape(['set env.level -10', 'set env.on 0', 'set env1.attack 3', 'route x y'], 3), ['set env3.attack 3']);
 });
 
 test("today's envelope files split into a trigger file and a shape per envelope", () => {
   const lines = ['set detect.window 5', 'set env1.level -15', 'set env1.attack 5', 'set env1.rearm 6',
     'set env2.level -20', 'set env2.release 300'];
   const { trigger, shapes } = splitEnvelopeFile(lines);
-  assert.deepEqual(trigger, ['set detect.window 5', 'set env1.level -15', 'set env1.rearm 6', 'set env2.level -20']);
+  assert.deepEqual(trigger, ['set env1.level -15', 'set env1.rearm 6', 'set env2.level -20', 'set env1.window 5', 'set env2.window 5']);
   assert.deepEqual(shapes, { 1: ['set env.attack 5'], 2: ['set env.release 300'] });
+});
+
+test('old lines: the shared detector goes to each envelope, mode becomes holdby', () => {
+  assert.deepEqual(migrateLines(['set detect.window 5', 'set detect.reset off', 'set env1.mode gate', 'set env3.window 9']),
+    ['set env1.holdby trigger', 'set env3.window 9', 'set env1.window 5', 'set env1.reset off', 'set env3.reset off']);
+  assert.deepEqual(migrateLines(['set detect.floor -70']), ['set env1.floor -70', 'set env2.floor -70']);
+  assert.deepEqual(migrateLines(['set env.mode shot', 'set a.mode 1']), ['set env.holdby time', 'set a.mode 1']);
+  // Reading a file migrates it
+  assert.deepEqual(parseCommands('# name: Old\nset detect.window 7\nset env1.level -20\n').lines,
+    ['set env1.level -20', 'set env1.window 7']);
 });
 
 test('chain files: round trip, start-up choices, and refusing what is not one', () => {
@@ -88,6 +103,6 @@ test('chain keys: moving a node or the start-up preset is no change; wiring and 
 
 test('start-up lines: the preset without triggers, then the trigger file', () => {
   const out = startupLines(['chain flinch', 'set a.b 1', 'set env1.level -3', 'set env1.attack 2'],
-    ['set env1.level -20', 'set detect.floor -70', 'set flinch.duty 1']);
-  assert.deepEqual(out, ['set a.b 1', 'set env1.attack 2', 'set env1.level -20', 'set detect.floor -70']);
+    ['set env1.level -20', 'set env1.floor -70', 'set flinch.duty 1']);
+  assert.deepEqual(out, ['set a.b 1', 'set env1.attack 2', 'set env1.level -20', 'set env1.floor -70']);
 });

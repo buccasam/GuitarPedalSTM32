@@ -18,10 +18,11 @@
 
 class ParamRegistry {
 public:
-    // The chain's modules plus the 8 global ones (LEDs, 4 LFOs, detector, 2 envelopes). 16 was too few: a chain
-    // of 11 modules lost the detector and envelopes.
+    // The chain's modules plus the global ones (LEDs, its LFOs and envelopes). 16 was too few: a chain of 11
+    // modules lost the envelopes.
     static constexpr size_t kMaxModules = 32;
-    static constexpr size_t kMaxParams  = 192;  // A chain of 11 modules already has over 100 with the global ones
+    // A chain of 11 modules already has over 100 with the global ones; 4 envelopes have 20 each
+    static constexpr size_t kMaxParams  = 224;
 
     // Registers a module and sets its parameters to their defaults. False if the registry is full.
     bool Add(Module &module);

@@ -5,26 +5,39 @@
 namespace {
 
 const char *const kOnLabels[] = {"off", "on"};
-const char *const kModeLabels[] = {"shot", "gate"};
+const char *const kSourceLabels[] = {"level", "rise", "exp"};
+const char *const kHoldByLabels[] = {"time", "trigger"};
 const char *const kRetrigLabels[] = {"always", "when-idle"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
 enum { kLinear, kFast, kSlow, kSCurve };
 
-enum { kOn, kLevel, kRearm, kMode, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kHCurve, kRelease, kRCurve };
+constexpr float kExpHysteresis = 0.05f;
+
+enum {
+    kOn, kSource, kLevel, kRearm, kRise, kRiseTime, kExpLevel, kWindow, kFloor, kReset,
+    kHoldBy, kRetrig, kAttack, kACurve, kPeak, kHold, kHoldEnd, kHCurve, kRelease, kRCurve,
+};
 const ParamDesc kParams[] = {
-    {"on",      "On",            0.0f,   1.0f,    1.0f,   "",   Curve::Stepped, kOnLabels},
-    {"level",   "Trigger level", -80.0f, 0.0f,    -40.0f, "dB", Curve::Linear},
-    {"rearm",   "Re-arm",        1.0f,   24.0f,   6.0f,   "dB", Curve::Linear},
-    {"mode",    "Mode",          0.0f,   1.0f,    0.0f,   "",   Curve::Stepped, kModeLabels},
-    {"retrig",  "Retrigger",     0.0f,   1.0f,    0.0f,   "",   Curve::Stepped, kRetrigLabels},
-    {"attack",  "Attack",        0.1f,   2000.0f, 5.0f,   "ms", Curve::Log},
-    {"acurve",  "Attack curve",  0.0f,   3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},
-    {"peak",    "Peak",          0.0f,   1.0f,    1.0f,   "",   Curve::Linear},
-    {"hold",    "Hold",          0.0f,   1000.0f, 30.0f,  "ms", Curve::Linear},
-    {"holdend", "Hold end",      0.0f,   1.0f,    1.0f,   "",   Curve::Linear},
-    {"hcurve",  "Hold curve",    0.0f,   3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},  // Linear: as before it had a setting
-    {"release", "Release",       1.0f,   5000.0f, 300.0f, "ms", Curve::Log},
-    {"rcurve",  "Release curve", 0.0f,   3.0f,    1.0f,   "",   Curve::Stepped, kCurveLabels},
+    {"on",       "On",                  0.0f,    1.0f,    1.0f,   "",   Curve::Stepped, kOnLabels},
+    {"source",   "Trigger source",      0.0f,    2.0f,    0.0f,   "",   Curve::Stepped, kSourceLabels},
+    {"level",    "Trigger level",       -80.0f,  0.0f,    -40.0f, "dB", Curve::Linear},
+    {"rearm",    "Re-arm",              1.0f,    24.0f,   6.0f,   "dB", Curve::Linear},
+    {"rise",     "Rise",                1.0f,    24.0f,   6.0f,   "dB", Curve::Linear},
+    {"risetime", "Rise within",         2.0f,    50.0f,   10.0f,  "ms", Curve::Linear},
+    {"explevel", "Expression level",    0.0f,    1.0f,    0.5f,   "",   Curve::Linear},
+    {"window",   "RMS window",          1.0f,    50.0f,   5.0f,   "ms", Curve::Log},
+    {"floor",    "Floor",               -120.0f, -40.0f,  -80.0f, "dB", Curve::Linear},
+    {"reset",    "Reset after trigger", 0.0f,    1.0f,    1.0f,   "",   Curve::Stepped, kOnLabels},
+    {"holdby",   "Hold lasts",          0.0f,    1.0f,    0.0f,   "",   Curve::Stepped, kHoldByLabels},
+    {"retrig",   "Retrigger",           0.0f,    1.0f,    0.0f,   "",   Curve::Stepped, kRetrigLabels},
+    {"attack",   "Attack",              0.1f,    2000.0f, 5.0f,   "ms", Curve::Log},
+    {"acurve",   "Attack curve",        0.0f,    3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},
+    {"peak",     "Peak",                0.0f,    1.0f,    1.0f,   "",   Curve::Linear},
+    {"hold",     "Hold",                0.0f,    1000.0f, 30.0f,  "ms", Curve::Linear},
+    {"holdend",  "Hold end",            0.0f,    1.0f,    1.0f,   "",   Curve::Linear},
+    {"hcurve",   "Hold curve",          0.0f,    3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},
+    {"release",  "Release",             1.0f,    5000.0f, 300.0f, "ms", Curve::Log},
+    {"rcurve",   "Release curve",       0.0f,    3.0f,    1.0f,   "",   Curve::Stepped, kCurveLabels},
 };
 
 float Shape(int curve, float t)
@@ -54,18 +67,45 @@ const ParamDesc *Envelope::Params(size_t &count) const
 void Envelope::Init(float sampleRate)
 {
     sampleRate_ = sampleRate;
+    msLen_ = (size_t) lroundf(sampleRate / 1000.0f);
+    if (msLen_ < 1) msLen_ = 1;
+    msLeft_ = msLen_;
     stage_ = StageId::Idle;
     value_ = 0.0f;
     armed_ = true;
+    sum_ = 0.0;
+    refill_ = 0;
+    since_ = Detector::kMaxWindow;  // The detector starts out with silence, which counts
+    for (float &h : history_) h = 0.0f;
+    rewindow_ = true;
 }
 
 void Envelope::Update(const float *p, const Context &)
 {
     float ms = sampleRate_ / 1000.0f;
     on_ = lroundf(p[kOn]) == 1;
+    long src = lroundf(p[kSource]);
+    source_ = src == 1 ? Source::Rise : src == 2 ? Source::Exp : Source::Level;
     levelPow_ = ToPow(p[kLevel]);
     rearmPow_ = ToPow(p[kLevel] - p[kRearm]);
-    gate_ = lroundf(p[kMode]) == 1;
+    riseRatio_ = ToPow(p[kRise]);
+    riseRearmRatio_ = ToPow(0.5f * p[kRise]);
+    riseMs_ = (size_t) lroundf(p[kRiseTime]);
+    if (riseMs_ < 1) riseMs_ = 1;
+    if (riseMs_ > kRiseHistory - 1) riseMs_ = kRiseHistory - 1;
+    expLevel_ = p[kExpLevel];
+    reset_ = lroundf(p[kReset]) == 1;
+
+    float  floorPow = p[kFloor] <= -119.5f ? 0.0f : ToPow(p[kFloor]);
+    size_t window = (size_t) lroundf(p[kWindow] * ms);
+    window = window < 1 ? 1 : window > Detector::kMaxWindow ? Detector::kMaxWindow : window;
+    if (window != window_ || floorPow != floorPow_) {
+        window_ = window;
+        floorPow_ = floorPow;
+        rewindow_ = true;  // Worked out in Process, which has the detector
+    }
+
+    holdByTrigger_ = lroundf(p[kHoldBy]) == 1;
     whenIdle_ = lroundf(p[kRetrig]) == 1;
     attack_ = p[kAttack] * ms;
     hold_ = p[kHold] * ms;
@@ -77,19 +117,65 @@ void Envelope::Update(const float *p, const Context &)
     rCurve_ = (int) lroundf(p[kRCurve]);
 }
 
-void Envelope::Process(const float *power, const bool *settled, size_t frames)
+void Envelope::Rewindow(const Detector &detector)
+{
+    // Only what came after the last reset is in the window; if that's less than the window, the rest refills
+    size_t count = since_ < window_ ? since_ : window_;
+    refill_ = window_ - count;
+    sum_ = 0.0;
+    for (size_t n = 1; n <= count; n++) sum_ += Floored(detector.Back(0, n));
+    rewindow_ = false;
+}
+
+void Envelope::Process(const Detector &detector, float exp, size_t frames)
 {
     fired_ = false;
-    if (!on_) {  // Off: no triggers, output 0; it starts from idle when turned back on
-        stage_ = StageId::Idle;
-        armed_ = true;
-        value_ = 0.0f;
-        return;
-    }
+    if (rewindow_) Rewindow(detector);
+    const float inv = 1.0f / (float) window_;
+    // The expression pedal changes once per block
+    const bool expOn = exp >= expLevel_, expOff = exp < expLevel_ - kExpHysteresis;
+
     for (size_t i = 0; i < frames; i++) {
-        float pow = power[i];
-        // Fire rising through the level; re-arm below the re-arm line
-        if (pow >= levelPow_) {
+        // The level: slide the window on one sample. Samples from before a reset aren't in the sum, so they
+        // don't leave it
+        bool settled = refill_ == 0;
+        if (settled) sum_ -= Floored(detector.Back(i, window_));
+        else refill_--;
+        sum_ += Floored(detector.Back(i, 0));
+        if (sum_ < 0.0) sum_ = 0.0;
+        float pow = (float) sum_ * inv;
+        if (pow > peakPow_) peakPow_ = pow;
+        if (since_ < Detector::kMaxWindow) since_++;
+        if (--msLeft_ == 0) {
+            msLeft_ = msLen_;
+            historyAt_ = (historyAt_ + 1) % kRiseHistory;
+            history_[historyAt_] = pow;
+        }
+
+        if (!on_) continue;
+
+        // The trigger: fire turning on; ready again once it's off. gate: on, for the hold
+        bool fire, rearm, gate;
+        switch (source_) {
+        case Source::Rise: {
+            float before = history_[(historyAt_ + kRiseHistory - riseMs_) % kRiseHistory];
+            fire = pow >= levelPow_ && pow >= before * riseRatio_;
+            rearm = settled && (pow < rearmPow_ || pow < before * riseRearmRatio_);
+            gate = pow >= rearmPow_ || !settled;
+            break;
+        }
+        case Source::Exp:
+            fire = expOn;
+            rearm = expOff;
+            gate = !expOff;
+            break;
+        default:
+            fire = pow >= levelPow_;
+            rearm = settled && pow < rearmPow_;
+            gate = pow >= rearmPow_ || !settled;  // While it refills it can't tell: still on
+            break;
+        }
+        if (fire) {
             if (armed_ && whenIdle_ && stage_ != StageId::Idle) {
                 armed_ = false;  // Busy: this trigger is ignored, not saved for when the envelope ends
             } else if (armed_) {
@@ -98,16 +184,40 @@ void Envelope::Process(const float *power, const bool *settled, size_t frames)
                 from_ = Current();  // Attack from wherever the output is, so a retrigger doesn't click
                 stage_ = StageId::Attack;
                 t_ = 0.0f;
+                if (reset_ && source_ != Source::Exp) {  // Empty the window
+                    sum_ = 0.0;
+                    refill_ = window_;
+                    since_ = 0;
+                }
             }
-        } else if (pow < rearmPow_ && settled[i]) {
+        } else if (rearm) {
             armed_ = true;
         }
-        // Gate mode: the hold doesn't start moving while the input stays above the re-arm line (or while the
-        // detector refills after a reset, when it can't tell)
-        if (gate_ && stage_ == StageId::Hold && (pow >= rearmPow_ || !settled[i])) t_ = 0.0f;
+        // Hold lasts while the trigger is on: the hold doesn't start moving until it goes off
+        if (holdByTrigger_ && stage_ == StageId::Hold && gate) t_ = 0.0f;
         Tick();
     }
+
+    if (!on_) {  // Off: output 0; it starts from idle when turned back on
+        stage_ = StageId::Idle;
+        armed_ = true;
+        value_ = 0.0f;
+        return;
+    }
     value_ = Current();
+}
+
+float Envelope::LevelDb() const
+{
+    double pow = sum_ / (double) window_;
+    return pow > 1e-12 ? 10.0f * log10f((float) pow) : -120.0f;
+}
+
+float Envelope::TakePeakPow()
+{
+    float pow = peakPow_;
+    peakPow_ = 0.0f;
+    return pow;
 }
 
 void Envelope::Tick()

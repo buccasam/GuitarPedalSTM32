@@ -58,9 +58,9 @@ export function check(graph, modules) {
   for (const w of graph.wires) {
     if (!byId.has(w.from) || !byId.has(w.to)) problems.push('a wire ends nowhere');
   }
-  // The pedal's registry holds 32 modules, some of them its own: the LEDs, the LFOs, the level detector and envelopes
+  // The pedal's registry holds 32 modules, some of them its own: the LEDs, the LFOs and envelopes
   const { lfos, envelopes, pitch } = chainExtras(graph);
-  const room = 32 - 1 - lfos - (envelopes ? envelopes + 1 : 0);
+  const room = 32 - 1 - lfos - envelopes;
   const modulesUsed = graph.nodes.filter((n) => ['effect', 'source', 'mixer'].includes(n.type)).length;
   if (modulesUsed > room) problems.push(`${modulesUsed} modules: with ${lfos} LFOs and ${envelopes} envelopes a chain can have up to ${room}`);
   // Modules that play the notes found need the chain's pitch detector
