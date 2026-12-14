@@ -25,8 +25,9 @@ internet without one). Each browser gets its own workspace (a cookie names it): 
 pitch presets, labels, imported samples, builds and live render, so people don't change each other's work.
 What a workspace hasn't changed comes from the repository, so updating the server's checkout reaches everyone.
 Things that need this computer's own hardware are off: the virtual pedal (the server's sound card), flashing
-(the server's ST-LINK: the page downloads the firmware instead) and measuring CPU costs on this PC (they're
-measured once, by whoever runs the server: python tools/bench/bench.py).
+with the server's ST-LINK (the page flashes over the pedal's own serial port instead, through ST's bootloader:
+js/stm32boot.js; or downloads the firmware) and measuring CPU costs on this PC (they're measured once, by
+whoever runs the server: python tools/bench/bench.py).
 
 Saving a chain, hosted, writes the file from the editor's graph on the server (js/chaingen.js, with Node.js):
 the page's own C++ isn't taken. Setting up a server: deploy/README.md.

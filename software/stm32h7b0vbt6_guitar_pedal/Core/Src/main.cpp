@@ -22,6 +22,7 @@
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
 #include "app/App.h"  // All of our code lives in software/pedal/: see ARCHITECTURE.md
+#include "platform/Bootloader.h"
 
 /* USER CODE END Includes */
 
@@ -84,7 +85,7 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+  Bootloader_Boot();  // Into ST's bootloader if the console asked for it (platform/Bootloader.h); else on
   /* USER CODE END 1 */
 
   /* MPU Configuration--------------------------------------------------------*/

@@ -5,6 +5,7 @@
 // firmware code on the PC), so presets can be made and rendered with no hardware.
 
 import { PedalLink } from './serial.js';
+import { flashStm32 } from './stm32boot.js';
 import { PedalState, SOURCES, PRESS_MODES, toPos, fromPos, fmt, display, routeCommand, hasEnds, controlPos, controlFor } from './state.js';
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
@@ -35,6 +36,35 @@ let modules = [];  // Module catalogue from the helper
 let hosted = false;
 
 const FLASH_HINT = 'flash it with STM32CubeProgrammer (USB DFU or ST-LINK)';
+
+// Hosted, with the pedal connected: the chain's firmware flashed over the same serial port, through ST's
+// bootloader (js/stm32boot.js). say(text) reports the progress. Reconnects to the pedal afterwards.
+async function serialFlash(chain, say) {
+  const r = await fetch(`/api/firmware?chain=${encodeURIComponent(chain)}&format=bin`);
+  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'no firmware');
+  const image = new Uint8Array(await r.arrayBuffer());
+  const port = link.port;
+  const reply = await link.command('bootloader', { timeout: 2000 });
+  if (!reply.ok) {
+    throw new Error(`the pedal didn't start its bootloader (${reply.error}): its firmware is older than this page. `
+      + `Flash it once with STM32CubeProgrammer (Build + download with the pedal disconnected), then this works`);
+  }
+  await link.disconnect();
+  await new Promise((res) => setTimeout(res, 300));  // The reset
+  let last = '';
+  await flashStm32(port, image, (what, f) => {
+    const text = `${what} ${Math.round(f * 100)}%`;
+    if (text !== last) { last = text; say(text); }
+  });
+  await new Promise((res) => setTimeout(res, 1500));  // The new firmware starting
+  try {
+    await link.connect(port);
+    setOnline(true);
+    await sync();
+  } catch (e) {
+    log(`flashed, but not connected again (${e.message}): Connect pedal`, 'info');
+  }
+}
 
 // Hosted: the chain's firmware, built if needed, downloaded as pedal-<chain>.hex
 function downloadFirmware(chain) {
@@ -1398,6 +1428,11 @@ async function flashChain(chain) {
     try {
       const r = await api('build', { chain });
       if (!r.ok) { log(`build failed: ${(r.err || r.log || '').split('\n').slice(-3).join(' ')}`, 'err'); return; }
+      if (link.connected && !link.virtual) {
+        await serialFlash(chain, (text) => log(`flashing ${chain}: ${text}`, 'info'));
+        log(`flashed ${chain}`, 'info');
+        return;
+      }
       downloadFirmware(chain);
       log(`built ${chain}: downloading pedal-${chain}.hex, ${FLASH_HINT}`, 'info');
     } catch (e) {
@@ -1924,7 +1959,10 @@ async function buildChain(flash) {
     $('chain-log').textContent = r.log || r.err || '';
     const size = r.flash ? `, ${(r.flash / 1024).toFixed(1)} of 128 KB flash` : '';
     if (!r.ok) chainMsg(`${flash && !hosted ? 'flash' : 'build'} failed (${r.seconds} s)`, true);
-    else if (flash && hosted) {
+    else if (flash && hosted && link.connected && !link.virtual) {
+      await serialFlash(name, (text) => chainMsg(`flashing ${name}: ${text}`));
+      chainMsg(`built and flashed ${name}${size}`);
+    } else if (flash && hosted) {
       downloadFirmware(name);
       chainMsg(`built ${name} in ${r.seconds} s${size}: downloading pedal-${name}.hex, ${FLASH_HINT}`);
     } else chainMsg(`${flash ? 'flashed' : 'built'} ${name} in ${r.seconds} s${size}`);
@@ -2946,8 +2984,8 @@ async function start() {
   hosted = await api('config').then((c) => c.hosted, () => false);
   document.body.classList.toggle('hosted', hosted);
   if (hosted) {
-    $('chain-flash').textContent = 'Build + download';
-    $('chain-flash').title = `Build the firmware and download it as a .hex file: ${FLASH_HINT}`;
+    $('chain-flash').title = 'Build the firmware and flash it over the pedal\'s serial port (ST\'s bootloader). '
+      + `With no pedal connected: download it as a .hex file, ${FLASH_HINT}`;
   }
   try {
     [chains, modules, envelopes] = await Promise.all([api('chains'), api('modules'), api('envelopes')]);

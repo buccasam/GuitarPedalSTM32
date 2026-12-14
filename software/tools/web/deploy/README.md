@@ -10,7 +10,7 @@ What runs where:
 |---|---|
 | Talking to the pedal (Web Serial), the Play tab, presets | the browser |
 | Saving chains, building firmware, rendering audio | the server, in the user's workspace |
-| Flashing | the browser downloads `pedal-<chain>.hex`, flashed with STM32CubeProgrammer |
+| Flashing | the browser, over the same serial port: the firmware resets into ST's bootloader (`bootloader` command), `js/stm32boot.js` writes it. With no pedal connected, it downloads `pedal-<chain>.hex` for STM32CubeProgrammer |
 | Virtual pedal, Measure on this PC | not hosted: they need the computer the helper runs on |
 
 ## 1. A server

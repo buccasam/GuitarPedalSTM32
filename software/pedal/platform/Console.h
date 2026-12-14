@@ -20,4 +20,5 @@ void Console_Printf(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
 
 // If a whole line has arrived, copies it into buf (NUL-terminated, truncated to size) and returns true.
 // A line ends at '\r' or '\n', or 100 ms after its last character (for terminals that send no line ending).
+// The line "bootloader" never gets here: it answers "ok" and resets into ST's bootloader (platform/Bootloader.h).
 bool Console_ReadLine(char *buf, size_t size);

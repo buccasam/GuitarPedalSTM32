@@ -21,8 +21,9 @@ export class PedalLink extends EventTarget {
 
   static supported() { return 'serial' in navigator; }
 
-  async connect() {
-    const port = await navigator.serial.requestPort();
+  // port: one this page has used before (reconnecting after flashing); else the browser asks which
+  async connect(port = null) {
+    port = port || await navigator.serial.requestPort();
     await port.open({ baudRate: 115200 });
     this.port = port;
     const encoder = new TextEncoderStream();

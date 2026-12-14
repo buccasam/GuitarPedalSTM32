@@ -3,8 +3,10 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 #include "main.h"
+#include "platform/Bootloader.h"
 
 namespace {
 
@@ -92,6 +94,13 @@ bool Console_ReadLine(char *buf, size_t size)
 
     rxLen = 0;  // Reset the length before rxReady, so the interrupt starts the next line from the beginning
     rxReady = false;
+
+    // The hardware's own command, not the app's: reset into ST's bootloader, to be flashed over this port
+    if (strcmp(buf, "bootloader") == 0) {
+        Console_Write("ok\n");
+        while (!(USART3->ISR & USART_ISR_TC)) {}  // Out before the reset
+        Bootloader_Request();
+    }
     return true;
 }
 
