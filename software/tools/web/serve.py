@@ -28,6 +28,9 @@ Things that need this computer's own hardware are off: the virtual pedal (the se
 (the server's ST-LINK: the page downloads the firmware instead) and measuring CPU costs on this PC (they're
 measured once, by whoever runs the server: python tools/bench/bench.py).
 
+Saving a chain, hosted, writes the file from the editor's graph on the server (js/chaingen.js, with Node.js):
+the page's own C++ isn't taken. Setting up a server: deploy/README.md.
+
     python3 software/tools/web/serve.py --hosted [--port 8000] [--workspaces DIR] [--samples DIR ...]
 """
 import argparse
@@ -254,8 +257,90 @@ def write_chain(ws, name, source, overwrite):
             raise ValueError("'%s' is a hand-written chain: save under another name" % name)
         if not overwrite:
             raise ValueError("'%s' exists" % name)
+    if HOSTED:  # Not the page's C++: the server builds and runs what it writes, so it writes it itself
+        source = generate_chain(name, json.loads(source.split('\n', 1)[0][len(GRAPH_MARK):]))
     with ws.lock, open(ws.chain_target(name), 'w', encoding='utf-8', newline='\n') as f:  # Keep LF on Windows too
         f.write(source)
+
+
+# ---- Chain files from a graph, on the server (hosted) ----
+#
+# Saving from the chain editor sends a whole chain file, C++ made by the page. Run locally that's your own code
+# on your own PC; hosted, anyone could send any C++ to be built and run on the server. So hosted, only the
+# graph is taken from what the page sends: every field checked here, the rest dropped, and the file made from
+# it by the editor's own generator (js/chaingen.js, run with Node), with this server's module catalogue.
+
+NODE_TYPES = {'input', 'output', 'effect', 'source', 'mixer', 'multiply'}
+NODE_ID_RE = re.compile(r'^[A-Za-z0-9_-]{1,32}$')
+MODULE_NAME_RE = re.compile(r'^[a-z][a-z0-9_]{0,11}$')  # Instance names: chaingen.js check() says the same
+PITCH_RE = re.compile(r'^[a-z]+=[A-Za-z0-9.\-]+( [a-z]+=[A-Za-z0-9.\-]+)*$')
+CHAINGEN_CLI = os.path.join(HERE, 'js', 'chaingen_cli.mjs')
+
+
+def clean_graph(graph, catalogue):
+    """The graph with only the fields the generator reads, each checked; ValueError on anything else"""
+    if not isinstance(graph, dict):
+        raise ValueError('no graph')
+    classes = {m['cls']: m['kind'] for m in catalogue}
+    num = lambda v: float(v) if isinstance(v, (int, float)) and not isinstance(v, bool) and abs(v) < 1e6 else 0
+    nodes, ids = [], set()
+    raw_nodes, raw_wires = graph.get('nodes'), graph.get('wires')
+    if not isinstance(raw_nodes, list) or not isinstance(raw_wires, list) or len(raw_nodes) > 64 or len(raw_wires) > 256:
+        raise ValueError('a graph has nodes and wires (up to 64 and 256)')
+    for n in raw_nodes:
+        if not isinstance(n, dict) or n.get('type') not in NODE_TYPES:
+            raise ValueError('a node of no known type')
+        if not isinstance(n.get('id'), str) or not NODE_ID_RE.match(n['id']) or n['id'] in ids:
+            raise ValueError('node ids are up to 32 letters, digits, _ and -, each its own')
+        ids.add(n['id'])
+        node = {'id': n['id'], 'type': n['type'], 'x': num(n.get('x')), 'y': num(n.get('y'))}
+        if n['type'] in ('effect', 'source', 'mixer'):
+            name, cls = n.get('name'), n.get('cls')
+            if not isinstance(name, str) or not MODULE_NAME_RE.match(name):
+                raise ValueError("module names are lowercase letters, digits and _ (up to 12)")
+            if classes.get(cls) != n['type']:
+                raise ValueError('unknown %s class %r' % (n['type'], cls))
+            node.update(name=name, cls=cls)
+        nodes.append(node)
+    wires = []
+    for w in raw_wires:
+        port = w.get('port') if isinstance(w, dict) else None
+        if (not isinstance(port, int) or isinstance(port, bool) or not 0 <= port < 8
+                or w.get('from') not in ids or w.get('to') not in ids):
+            raise ValueError('a wire ends nowhere')
+        wires.append({'from': w['from'], 'to': w['to'], 'port': port})
+    setup = graph.get('setup', [])
+    if not isinstance(setup, list) or not all(isinstance(l, str) and SETUP_LINE_RE.match(l.strip() or 'x') for l in setup):
+        raise ValueError('setup lines are printable, up to 95 characters')
+    envelope = graph.get('envelope', 'default')
+    if not isinstance(envelope, str) or not NAME_RE.match(envelope):
+        raise ValueError('envelope names are lowercase letters, digits and _')
+    out = {'nodes': nodes, 'wires': wires, 'setup': [l.strip() for l in setup], 'envelope': envelope}
+    for key, top in (('lfos', 8), ('envelopes', 4)):
+        v = graph.get(key)
+        if isinstance(v, int) and not isinstance(v, bool) and 0 <= v <= top:
+            out[key] = v
+    pitch = graph.get('pitch')
+    if isinstance(pitch, str) and PITCH_RE.match(pitch.strip()):
+        out['pitch'] = pitch.strip()
+    return out
+
+
+def generate_chain(name, graph):
+    """A chain file from a graph, made by chaingen.js under Node"""
+    catalogue = modules()
+    request = json.dumps({'name': check_name(name), 'graph': clean_graph(graph, catalogue), 'modules': catalogue})
+    try:
+        p = subprocess.run(['node', CHAINGEN_CLI], input=request, capture_output=True, text=True, encoding='utf-8',
+                           timeout=30)
+    except FileNotFoundError:
+        raise ValueError('the server needs Node.js to save chains (hosted)')
+    if p.returncode != 0:
+        raise ValueError('chain generator failed: ' + p.stderr[-500:])
+    result = json.loads(p.stdout)
+    if result.get('problems'):
+        raise ValueError(result['problems'][0])
+    return result['source']
 
 
 SETUP_RE = re.compile(r'(const char \*const kChainSetup\[\] = \{\n)(.*?)(\};)', re.S)
@@ -1261,6 +1346,8 @@ def main():
         if os.path.realpath(WORKSPACES).startswith(os.path.realpath(HERE) + os.sep):
             sys.exit('--workspaces must not be inside %s: the server would offer its files to anyone' % HERE)
         os.makedirs(WORKSPACES, exist_ok=True)
+        if not shutil.which('node'):
+            print('Warning: no Node.js (node): saving chains will fail. Install it (apt install nodejs)')
         MAX_LIVE, MAX_UPLOAD = args.max_live, args.max_upload_mb * 2**20
         threading.Thread(target=housekeeping, args=(args.expire_days,), daemon=True).start()
 
