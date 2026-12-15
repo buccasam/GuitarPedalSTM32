@@ -228,8 +228,8 @@ async function applyingDo(fn) {
 
 // The screens (the tabs), and the page each shows
 const SCREENS = { chain: 'tab-chain', pitch: 'tab-pitch', triggers: 'tab-env', preset: 'tab-play', input: 'tab-render' };
-let screen = 'preset';
-let lastStep = 'preset';  // The step to go back to when the Sample Selector is closed
+let screen = 'chain';
+let lastStep = 'chain';  // The step to go back to when the Sample Selector is closed
 function showScreen(name, { force = false } = {}) {
   const why = name === 'preset' && !force ? session.blocked('preset') : null;
   if (why) { log(why, 'err'); return; }
@@ -4048,7 +4048,7 @@ async function start() {
   await makePedal();
   const last = localStorage.getItem(LAST_CHAIN_KEY);
   await loadOffline([...chains, ...userChains].some((c) => c.name === last) ? last : 'flinch');
-  showScreen('preset', { force: true });
+  showScreen('chain', { force: true });
   searchSamples();
   if (!PedalLink.supported()) log('No Web Serial in this browser: offline only. Chrome or Edge can connect to the pedal.', 'info');
 }
