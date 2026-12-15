@@ -17,6 +17,7 @@
 
 #include "lib/Module.h"
 #include "lib/dsp/Biquad.h"
+#include "lib/dsp/DbGain.h"
 
 // Lpf and Hpf share everything but the filter type.
 class PassFilter : public Effect {
@@ -37,6 +38,7 @@ private:
     float freq_ = -1.0f, q_ = -1.0f;  // Last values used for the coefficients
     int   stages_ = -1;
     float gainTarget_ = 1.0f, gain_ = 1.0f;
+    DbGain dbGain_;
     bool  primed_ = false;
 };
 
@@ -67,5 +69,6 @@ private:
     float freq_ = -1.0f, freq2_ = -1.0f, q_ = -1.0f;
     int   stages_ = -1;
     float gainTarget_ = 1.0f, gain_ = 1.0f;
+    DbGain dbGain_;
     bool  primed_ = false;
 };

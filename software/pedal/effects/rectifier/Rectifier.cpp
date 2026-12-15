@@ -58,7 +58,7 @@ void Rectifier::Update(const float *p, const Context &)
     k_ = p[kSteep];
     invK_ = 1.0f / k_;
     biasTarget_ = p[kBias];
-    levelTarget_ = powf(10.0f, p[kLevel] / 20.0f);
+    levelTarget_ = levelDb_(p[kLevel]);
     if (p[kPre] != pre_) {
         pre_ = p[kPre];
         prefilter_.Set(FilterType::Lowpass, pre_, 0.7071f, kLowpassStages, sampleRate_);

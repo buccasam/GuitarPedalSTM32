@@ -12,11 +12,6 @@ const ParamDesc kParams[] = {
     {"level",    "Output gain", -40.0f, 6.0f,  -6.0f, "dB", Curve::Linear},
 };
 
-float DbToGain(float db)
-{
-    return powf(10.0f, db / 20.0f);
-}
-
 // The curve: y = x / (1 + |x|^k)^(1/k), with cheaper forms for k = 1 and 2
 inline float Shape(float x, float k, float invK)
 {
@@ -44,8 +39,8 @@ void SoftClip::Init(float sampleRate)
 
 void SoftClip::Update(const float *p, const Context &)
 {
-    driveTarget_ = DbToGain(p[kDrive]);
-    levelTarget_ = DbToGain(p[kLevel]);
+    driveTarget_ = driveDb_(p[kDrive]);
+    levelTarget_ = levelDb_(p[kLevel]);
     k_ = p[kHardness];
     invK_ = 1.0f / k_;
     biasTarget_ = p[kBias];

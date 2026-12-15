@@ -108,9 +108,12 @@ uint32_t TimeModule(Module &m, const float *params, const float *common)
 }
 
 // The engine as the audio interrupt runs it (mod matrix, LFOs, envelopes, the chain), and the chain alone,
-// both at the current settings
+// both at the current settings. The chain alone is its modules' Update (each block, as the engine calls it)
+// and their audio, as TimeModule times one module: so the base (the rest) doesn't count those updates again
 void TimeEngine(uint32_t &engine, uint32_t &chain)
 {
+    size_t chainModules;
+    Chain_Modules(chainModules);  // Registered first (Engine::Init), so the registry's first slots
     uint64_t cyclesEngine = 0, cyclesChain = 0, frames = 0;
     for (size_t b = 0; b < kWarm + kTimed; b += PEDAL_BENCH_BATCH) {
         const float *in[PEDAL_BENCH_BATCH];
@@ -121,7 +124,10 @@ void TimeEngine(uint32_t &engine, uint32_t &chain)
         uint32_t usedEngine = Timing_Cycles() - start;
         for (size_t k = 0; k < PEDAL_BENCH_BATCH; k++) memcpy(work + k * kBlockFrames, in[k], sizeof(float) * kBlockFrames);
         start = Timing_Cycles();
-        for (size_t k = 0; k < PEDAL_BENCH_BATCH; k++) Chain_Process(work + k * kBlockFrames, kBlockFrames);
+        for (size_t k = 0; k < PEDAL_BENCH_BATCH; k++) {
+            Engine::Params().UpdateFirst(BenchContext(), chainModules);
+            Chain_Process(work + k * kBlockFrames, kBlockFrames);
+        }
         uint32_t usedChain = Timing_Cycles() - start;
         AudioIO_Unlock();
         if (b >= kWarm) {
@@ -148,11 +154,12 @@ void BenchFx()
     PrintPercent(engine);
     Console_Printf(" (%lu cycles/s): the chain ", (unsigned long) engine);
     PrintPercent(chain);
-    Console_Printf(" at its current settings, the rest ");
+    Console_Printf(" (its modules' updates and audio) at its current settings, the rest ");
     PrintPercent(base);
     Console_Printf("\n  base ");
     PrintPercent(base);
-    Console_Printf(" (%lu cycles/s): mod matrix, LFOs, envelopes; every chain has it\n", (unsigned long) base);
+    Console_Printf(" (%lu cycles/s): mod matrix, LFOs, envelopes, smoothing; every chain has it (module updates "
+                   "excluded: they are in each fx figure)\n", (unsigned long) base);
 
     // Then each module at its worst: its defaults, each parameter at its min and its max (the others at their
     // defaults), all at min, all at max. An effect is on with mix 50 % (the dry blend costs a little too)

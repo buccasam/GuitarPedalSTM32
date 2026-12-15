@@ -24,7 +24,7 @@ void Gain::Init(float)
 
 void Gain::Update(const float *p, const Context &)
 {
-    target_ = p[kGain] <= -60.0f ? 0.0f : powf(10.0f, p[kGain] / 20.0f);
+    target_ = db_(p[kGain]);
     if (!primed_) {
         gain_ = target_;
         primed_ = true;

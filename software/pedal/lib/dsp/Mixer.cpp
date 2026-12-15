@@ -16,11 +16,6 @@ const ParamDesc kGains[Mixer::kMaxChannels] = {
 };
 const ParamDesc kMaster = {"master", "Master", -60.0f, 12.0f, 0.0f, "dB", Curve::Linear};
 
-float DbToGain(float db)
-{
-    return db <= -60.0f ? 0.0f : powf(10.0f, db / 20.0f);
-}
-
 }  // namespace
 
 const ParamDesc *Mixer::Params(size_t &count) const
@@ -40,8 +35,8 @@ void Mixer::Init(float)
 void Mixer::Update(const float *p, const Context &)
 {
     // The master folds into each channel's gain (at 0 dB it's exactly 1: the sum is unchanged)
-    float master = DbToGain(p[channels_]);
-    for (int c = 0; c < channels_; c++) target_[c] = DbToGain(p[c]) * master;
+    float master = db_[kMaxChannels](p[channels_]);
+    for (int c = 0; c < channels_; c++) target_[c] = db_[c](p[c]) * master;
     if (!primed_) {
         for (int c = 0; c < channels_; c++) gain_[c] = target_[c];
         primed_ = true;

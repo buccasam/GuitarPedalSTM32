@@ -131,7 +131,13 @@ void ParamRegistry::Resolve(const float *offsets, float smoothing)
 
 void ParamRegistry::UpdateAll(const Context &ctx)
 {
-    for (size_t s = 0; s < slotCount_; s++) {
+    UpdateFirst(ctx, slotCount_);
+}
+
+void ParamRegistry::UpdateFirst(const Context &ctx, size_t n)
+{
+    if (n > slotCount_) n = slotCount_;
+    for (size_t s = 0; s < n; s++) {
         const Slot &slot = slots_[s];
         const float *v = &effective_[slot.first];
         if (slot.nCommon > 0) {

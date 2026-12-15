@@ -45,6 +45,8 @@ public:
     // smoothing: one-pole coefficient per block for continuous parameters (1 = no smoothing).
     void Resolve(const float *offsets, float smoothing);
     void UpdateAll(const Context &ctx);  // Hands each module its effective values
+    // The same for the first n modules registered only (the chain's: bench fx times them with the chain)
+    void UpdateFirst(const Context &ctx, size_t n);
 
     const ParamDesc &Desc(int index) const { return *entries_[index].desc; }
     const char      *ModuleName(int index) const { return entries_[index].module->Name(); }

@@ -47,6 +47,7 @@
 
 #include "lib/Module.h"
 #include "lib/dsp/Biquad.h"
+#include "lib/dsp/DbGain.h"
 
 class Rectifier : public Effect {
 public:
@@ -72,6 +73,7 @@ private:
     float env_ = 0.0f;                         // Peak follower on the (pre-filtered) input
     float envAttack_ = 0.02f, envRelease_ = 0.9999f;
     float levelTarget_ = 2.0f, level_ = 2.0f;  // Linear output gain, ramped
+    DbGain levelDb_;
     float freq_ = -1.0f;                       // Low-pass frequency the filter is set to
     BiquadCascade lowpass_;
     float pre_ = -1.0f;                        // Pre low-pass frequency (kPreOff and up = off)

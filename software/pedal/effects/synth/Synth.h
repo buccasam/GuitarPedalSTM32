@@ -27,6 +27,7 @@
 #pragma once
 
 #include "lib/Module.h"
+#include "lib/dsp/DbGain.h"
 #include "lib/pitch/PitchDetector.h"
 
 class Synth : public Source {
@@ -68,6 +69,7 @@ private:
     int   wave_ = 0;
     int   octave_ = 0;
     float gain_ = 1.0f;
+    DbGain gainDb_;
     int   envSource_ = 0;      // 0 own, 1..4 env1..env4
     float attackStep_ = 0.01f, releaseStep_ = 0.001f, holdSamples_ = 0.0f;
     float extEnv_ = 0.0f, extEnvTarget_ = 0.0f;  // The input envelope's value (env1..), ramped over each block

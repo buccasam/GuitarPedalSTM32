@@ -11,6 +11,7 @@
 #pragma once
 
 #include "lib/Module.h"
+#include "lib/dsp/DbGain.h"
 
 class Mixer : public Module {
 public:
@@ -47,5 +48,7 @@ private:
     mutable ParamDesc params_[kMaxChannels + 1] = {};  // This mixer's channel gains, then master
     float target_[kMaxChannels] = {};  // Linear gains wanted
     float gain_[kMaxChannels] = {};    // Linear gains at the end of the last block
+    DbGain db_[kMaxChannels + 1] = {DbGain(-60.0f), DbGain(-60.0f), DbGain(-60.0f), DbGain(-60.0f), DbGain(-60.0f),
+                                    DbGain(-60.0f), DbGain(-60.0f), DbGain(-60.0f), DbGain(-60.0f)};  // -60 dB: off
     bool  primed_ = false;             // First Update jumps straight to the targets
 };

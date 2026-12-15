@@ -63,7 +63,7 @@ PEDAL_COLD void Synth::Update(const float *p, const Context &ctx)
 {
     wave_ = (int) lroundf(p[kWave]);
     int octave = (int) lroundf(p[kOctave]);
-    gain_ = powf(10.0f, p[kGain] / 20.0f);
+    gain_ = gainDb_(p[kGain]);
     envSource_ = (int) lroundf(p[kEnv]);
     bool own = envSource_ == 0;
     attackStep_ = 1.0f / (0.001f * (own ? p[kAttack] : kExtAttackMs) * sampleRate_);

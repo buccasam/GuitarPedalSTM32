@@ -29,11 +29,6 @@ const ParamDesc kBpfParams[] = {
     {"gain",  "Gain",      -24.0f, 24.0f,    0.0f,    "dB", Curve::Linear},
 };
 
-float DbToGain(float db)
-{
-    return powf(10.0f, db / 20.0f);
-}
-
 // Applies the output gain, ramping it across the block so changes don't zipper
 void ApplyGain(float *buf, size_t frames, float &gain, float target)
 {
@@ -72,7 +67,7 @@ void PassFilter::Update(const float *p, const Context &)
         stages_ = stages;
         filter_.Set(type_, freq_, q_, stages_, sampleRate_);
     }
-    gainTarget_ = DbToGain(p[kGain]);
+    gainTarget_ = dbGain_(p[kGain]);
     if (!primed_) {
         gain_ = gainTarget_;
         primed_ = true;
@@ -116,7 +111,7 @@ void Bpf::Update(const float *p, const Context &)
         highpass_.Set(FilterType::Highpass, freq_, q_, stages_, sampleRate_);
         lowpass_.Set(FilterType::Lowpass, freq2_, q_, stages_, sampleRate_);
     }
-    gainTarget_ = DbToGain(p[kBpfGain]);
+    gainTarget_ = dbGain_(p[kBpfGain]);
     if (!primed_) {
         gain_ = gainTarget_;
         primed_ = true;

@@ -8,6 +8,7 @@
 #pragma once
 
 #include "lib/Module.h"
+#include "lib/dsp/DbGain.h"
 
 class Gain : public Effect {
 public:
@@ -22,6 +23,7 @@ protected:
 
 private:
     float target_ = 1.0f;  // Linear gain wanted
+    DbGain db_{-60.0f};   // -60 dB: off
     float gain_ = 1.0f;    // At the end of the last block
     bool  primed_ = false; // The first Update jumps straight to the target
 };

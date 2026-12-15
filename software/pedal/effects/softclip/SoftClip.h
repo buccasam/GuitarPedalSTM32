@@ -21,6 +21,7 @@
 #pragma once
 
 #include "lib/Module.h"
+#include "lib/dsp/DbGain.h"
 
 class SoftClip : public Effect {
 public:
@@ -36,6 +37,7 @@ protected:
 private:
     float k_ = 2.75f, invK_ = 1.0f / 2.75f;
     float driveTarget_ = 1.0f, levelTarget_ = 1.0f;  // Linear gains wanted
+    DbGain driveDb_, levelDb_;
     float drive_ = 1.0f, level_ = 1.0f;              // Linear gains at the end of the last block
     float biasTarget_ = 0.0f, bias_ = 0.0f;          // Added after the drive
     float offTarget_ = 0.0f, off_ = 0.0f;            // The curve's output at the bias: taken off
