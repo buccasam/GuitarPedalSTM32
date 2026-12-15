@@ -3,7 +3,7 @@
 // own storage. A Library puts the built-in files (from the server, read-only) and the user's together.
 // The storage classes all do the same five things on paths like "presets/flinch/warm.preset".
 
-import { KINDS, validName, parseCommands, parseChain } from './files.js';
+import { KINDS, validName, validFolder, parseCommands, parseChain } from './files.js';
 
 // ---- Storage ----
 
@@ -95,6 +95,16 @@ function displayOf(kind, text, name) {
   } catch { return name; }
 }
 
+// A chain file's folder ('' for none)
+function folderOf(text) {
+  try {
+    const f = JSON.parse(text).folder;
+    return validFolder(f) ? f : '';
+  } catch { return ''; }
+}
+
+const FOLDERS = 'chains/folders.json';  // The chain folders made, so an empty one stays
+
 export class Library {
   // builtins: {chain: {name: text}, preset: {'<chain>/<name>': text}, envshape: {...}, trigger: {...}}
   constructor(store, builtins = {}) {
@@ -115,10 +125,12 @@ export class Library {
       .filter((n) => validName(n) && !this.isBuiltin(kind, n, chain));
     const builtin = Object.keys(this.builtins[kind])
       .filter((k) => kind !== 'preset' || k.startsWith(chain + '/')).map((k) => (kind === 'preset' ? k.slice(chain.length + 1) : k));
-    const entry = async (name, isBuiltin) => ({
-      name, builtin: isBuiltin,
-      display: displayOf(kind, isBuiltin ? this.builtins[kind][this.builtinKey(kind, name, chain)] : await this.store.read(pathOf(kind, name, chain)).catch(() => ''), name),
-    });
+    const entry = async (name, isBuiltin) => {
+      const text = isBuiltin ? this.builtins[kind][this.builtinKey(kind, name, chain)] : await this.store.read(pathOf(kind, name, chain)).catch(() => '');
+      const e = { name, builtin: isBuiltin, display: displayOf(kind, text, name) };
+      if (kind === 'chain') e.folder = isBuiltin ? '' : folderOf(text);
+      return e;
+    };
     return [...await Promise.all(builtin.sort().map((n) => entry(n, true))),
       ...await Promise.all(mine.sort().map((n) => entry(n, false)))];
   }
@@ -148,6 +160,33 @@ export class Library {
     await this.store.remove(pathOf(kind, name, chain));
   }
 
+  // ---- Chain folders: a chain's is in its file; the list keeps empty ones too ----
+
+  // Every folder: those made, and those a chain names. Sorted
+  async chainFolders() {
+    let made = [];
+    try { made = JSON.parse(await this.store.read(FOLDERS)).folders ?? []; } catch { /* none yet */ }
+    const named = (await this.list('chain')).map((e) => e.folder);
+    return [...new Set([...made, ...named].filter(validFolder))].sort((a, b) => a.localeCompare(b));
+  }
+
+  async saveChainFolders(folders) {
+    await this.store.write(FOLDERS, JSON.stringify({ folders: [...new Set(folders.filter(validFolder))].sort() }) + '\n');
+  }
+
+  async addChainFolder(name) {
+    if (!validFolder(name)) throw new Error('a folder name is letters, digits, spaces, - and _ (up to 32)');
+    const all = await this.chainFolders();
+    if (all.some((f) => f.toLowerCase() === name.toLowerCase())) throw new Error(`there's a folder ${name} already`);
+    await this.saveChainFolders([...all, name]);
+  }
+
+  // Only an empty folder goes
+  async removeChainFolder(name) {
+    if ((await this.list('chain')).some((e) => e.folder === name)) throw new Error(`${name} has chains in it`);
+    await this.saveChainFolders((await this.chainFolders()).filter((f) => f !== name));
+  }
+
   // ---- Other files: samples/ (audio) and builds/ (firmware): kept only in a folder ----
 
   get binary() { return Boolean(this.store.binary); }
@@ -175,6 +214,8 @@ export class Library {
         copied.push(pathOf(kind, e.name));
       }
     }
+    const folders = await this.chainFolders();
+    if (folders.length) await other.saveChainFolders([...await other.chainFolders(), ...folders]);
     const chains = new Set([...Object.keys(this.builtins.chain), ...(await this.list('chain')).map((e) => e.name)]);
     for (const chain of chains) {
       for (const e of await this.list('preset', chain)) {

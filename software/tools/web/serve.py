@@ -187,8 +187,8 @@ class Workspace:
                             continue
                 with open(dst, 'wb') as b:
                     b.write(data)
-        return ['OUT=' + os.path.join(self.root, 'build', tool),
-                'CHAIN_DIR=' + os.path.dirname(self.chain_file(chain)), 'ENV_DIR=' + env_dir]
+        return ['OUT=' + make_path(os.path.join(self.root, 'build', tool)),
+                'CHAIN_DIR=' + make_path(os.path.dirname(self.chain_file(chain))), 'ENV_DIR=' + make_path(env_dir)]
 
     def firmware_out(self):
         return os.path.join(self.root, 'build', 'fw') if self.own else os.path.join(FIRMWARE, 'build')
@@ -1040,13 +1040,19 @@ def live_stop(ws):
 
 # ---- Virtual pedal: the firmware app on this PC, with the audio interface as its codec (tools/vpedal) ----
 
+def make_path(path):
+    """A path for make's command line: forward slashes, since on Windows make's shell takes a backslash as an
+    escape and C:\\Users\\... arrives as C:Users..."""
+    return path.replace(os.sep, '/')
+
+
 def vpedal_build(chain):
     """Builds the virtual pedal for a chain (quick once built); returns the binary's path. Local only: it builds
     from the repository's chains, or the page's own (cache_chain)."""
     check_name(chain)
     extra = []
     if chain_ws(LOCAL, chain) is not LOCAL:
-        extra = ['CHAIN_DIR=' + os.path.abspath(user_ws().chains)]
+        extra = ['CHAIN_DIR=' + make_path(os.path.abspath(user_ws().chains))]
     with make_lock:
         r = run(['make', '-s', '-C', VPEDAL_DIR, 'CHAIN=' + chain] + extra, timeout=900)
     if not r['ok']:

@@ -120,3 +120,24 @@ test('samples and builds: only in a folder, never outside their own folder', asy
   assert.deepEqual(await browser.listFiles('samples', ['.wav']), []);
   await assert.rejects(browser.writeFile('builds', 'x.hex', 'x'), /choose a folder/);
 });
+
+test('chain folders: in the chain file, empty ones kept, only empty ones removed', async () => {
+  const lib = new Library(new MemoryStore(), builtins());
+  assert.deepEqual(await lib.chainFolders(), []);
+  await lib.addChainFolder('Live set');
+  await assert.rejects(lib.addChainFolder('live SET'), /already/);
+  await assert.rejects(lib.addChainFolder('../x'), /folder name/);
+  await lib.save('chain', 'mine', writeChain({ name: 'mine', folder: 'Studio', graph }));
+  assert.deepEqual(await lib.chainFolders(), ['Live set', 'Studio']);
+  const mine = (await lib.list('chain')).find((e) => e.name === 'mine');
+  assert.equal(mine.folder, 'Studio');
+  assert.equal((await lib.list('chain')).find((e) => e.name === 'flinch').folder, '');
+  await assert.rejects(lib.removeChainFolder('Studio'), /has chains/);
+  await lib.removeChainFolder('Live set');
+  assert.deepEqual(await lib.chainFolders(), ['Studio']);
+  // Moving to a folder on the computer takes the folders along
+  const other = new Library(new MemoryStore(), builtins());
+  await lib.addChainFolder('Empty one');
+  await lib.copyTo(other);
+  assert.deepEqual(await other.chainFolders(), ['Empty one', 'Studio']);
+});

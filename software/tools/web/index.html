@@ -171,22 +171,43 @@
   <!-- ===== Chain editor ===== -->
   <section id="tab-chain" class="tab-page">
     <div class="chain-toolbar">
-      <label class="chain-pick" title="The chain every screen works on: yours, then the built-in ones">Chain <select id="chain"></select></label>
-      <button id="chain-new">New</button>
-      <label>Name <input id="chain-name" size="14" spellcheck="false"></label>
-      <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
-      <label title="How many input envelopes the chain has (env1, env2...): up to 4, each with its own trigger">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
-      <label title="The pitch detector the chain runs with (a tracking mode from Pitch Detection), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch <select id="chain-pitch"></select></label>
-      <button id="chain-code">Show code</button>
-      <button id="chain-undo" title="Go back to the chain as it was last opened or saved">↶ Undo changes</button>
+      <span class="chain-title" id="chain-title"></span>
       <button id="chain-save">Save</button>
+      <button id="chain-undo" title="Go back to the chain as it was last opened or saved">↶ Undo changes</button>
+      <button id="chain-code">Show code</button>
+      <span id="chain-msg"></span>
+      <span class="tb-gap"></span>
       <button id="chain-build" class="not-live">Build</button>
       <button id="chain-flash" class="primary mode-live">Build + flash</button>
-      <span id="chain-msg"></span>
     </div>
-    <div class="chain-loading" id="chain-loading" hidden></div>
     <div class="chain-body">
-      <div class="palette" id="palette"></div>
+      <aside class="sidebar" id="chain-sidebar">
+        <details class="sb-sec" data-sec="select" open>
+          <summary>Select Chain</summary>
+          <div class="sb-actions">
+            <button id="chain-new" title="Start a chain from an empty graph: input straight to output">＋ Create New…</button>
+            <button id="chain-newfolder" title="A folder to sort your chains into">＋ Create New Folder…</button>
+          </div>
+          <div class="tree" id="chain-tree" role="tree"></div>
+        </details>
+        <details class="sb-sec" data-sec="chain" open>
+          <summary>Chain <span class="sb-sub" id="sb-chain-name"></span></summary>
+          <div class="sb-form">
+            <label title="The chain's file name and its name in the firmware: lowercase letters, digits and _">Name <input id="chain-name" spellcheck="false"></label>
+            <label title="Which folder the chain list shows it in. Only sorts the list: moving a chain changes nothing else">Folder <select id="chain-folder"></select></label>
+            <label title="How many LFOs the chain has (lfoA, lfoB...): up to 8">LFOs <input id="chain-lfos" type="number" min="0" max="8" step="1" value="4"></label>
+            <label title="How many input envelopes the chain has (env1, env2...): up to 4, each with its own trigger">Envelopes <input id="chain-envs" type="number" min="0" max="4" step="1" value="2"></label>
+            <label title="The pitch detector the chain runs with (a tracking mode from Pitch Detection), for a Synth to follow: one note gives the Synth one voice, chords one per note (Most notes). Off: no detector is built in. Its CPU counts in the budget">Pitch Detection <select id="chain-pitch"></select></label>
+          </div>
+        </details>
+        <details class="sb-sec" data-sec="effects" open>
+          <summary>Effects</summary>
+          <input id="palette-search" type="search" placeholder="Search effects…" spellcheck="false">
+          <div class="tree" id="palette"></div>
+          <p class="hint">Click one to add it. Drag from an output (right) to an input (left); an output can feed several inputs. Delete removes the selection.</p>
+        </details>
+      </aside>
+      <div class="chain-loading" id="chain-loading" hidden></div>
       <div class="graph-wrap"><svg id="graph"></svg></div>
       <div class="inspector">
         <div id="inspector"></div>
@@ -269,6 +290,9 @@
           effect yet: this is for choosing the detector and its settings.</p>
         <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
           interface's input (start it with 🎸 Virtual pedal, top right). Not wired to any effect yet.</p>
+        <div class="row-controls pitch-go-row">
+          <div class="seg" id="pitch-source" title="File: the Sample Selector's sample or test sound, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running"><button data-v="file" class="on">File</button><button data-v="live" class="local-only">Live</button></div>
+          <button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
         <div class="row-controls pitch-preset-row">
           <label title="Settings for a purpose, chosen with tools/pitch/eval.py on the labelled recordings. Your own are saved with them (tools/pitch/presets.json)">Preset
             <select id="pitch-preset"></select></label>
@@ -277,8 +301,6 @@
         </div>
         <p class="hint" id="pitch-preset-info"></p>
         <div class="pitch-grid" id="pitch-settings">
-          <label title="File: the Sample Selector's sample or test sound, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running">Source</label>
-          <div class="seg" id="pitch-source"><button data-v="file" class="on">File</button><button data-v="live" class="local-only">Live</button></div>
           <label title="Mono: one note at a time (YIN or autocorrelation). Poly: several notes at once, for chords">Detect</label>
           <div class="seg" id="pitch-mode"><button data-v="mono" class="on">One note</button><button data-v="poly">Chords</button></div>
 
@@ -325,7 +347,6 @@
           <label class="file-only" title="Find the notes in the input, or in what the chain makes of it: try the rectifier's octaves">Listen to</label>
           <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
         </div>
-        <div class="row-controls"><button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
         <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Sample Selector.</p>
         <p class="hint" id="pitch-stats"></p>
       </div>

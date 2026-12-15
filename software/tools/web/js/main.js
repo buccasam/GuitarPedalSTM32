@@ -15,7 +15,7 @@ import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 import { Session, MODES, HARDWARE } from './session.js';
 import { chainKey, parseCommands, writeCommands, isTriggerLine, isTriggerKey, isShapeKey, presetLines, shapeOf, applyShape, splitEnvelopeFile,
-  fileName, parseChain, writeChain, startupLines, TRIGGER_KEYS } from './files.js';
+  fileName, parseChain, writeChain, startupLines, TRIGGER_KEYS, validFolder } from './files.js';
 import { Library, BrowserStore, FolderStore, rememberFolder, rememberedFolder, canPickFolder } from './folder.js';
 
 const $ = (id) => document.getElementById(id);
@@ -525,7 +525,8 @@ function setOnline(online) {
   document.body.classList.toggle('virtual', virtual);
   if (!virtual) $('status-audio').textContent = '';
   // A connected pedal runs the chain flashed on it: pick another with Build + flash
-  $('chain').disabled = online && !virtual;
+  chainPick.locked = online && !virtual;
+  buildChainList();
   // Connected, the Play tab works on the pedal itself: every change goes to it as it's made
   const real = online && !virtual;
   $('preset-load').textContent = real ? 'Send to pedal' : 'Load';
@@ -658,7 +659,8 @@ function chainLoading(name) {
   $('tab-chain').classList.toggle('loading', !!name);
   $('chain-loading').hidden = !name;
   $('chain-loading').textContent = name ? `Loading '${name}'… (building it first if it changed: the first time takes a minute)` : '';
-  $('chain').disabled = !!name || (link.connected && !link.virtual);
+  chainPick.loading = name || '';
+  buildChainList();
 }
 async function selectChain(name, { force = false } = {}) {
   if (!name || (name === state.chain && !force)) return;
@@ -666,7 +668,6 @@ async function selectChain(name, { force = false } = {}) {
   const prev = state.chain;
   // The triggers are the instrument's, not the chain's (WORKFLOW.md): the values in use, saved or not, stay
   const keep = session.trigger ? triggerLines() : [];
-  $('chain').value = name;
   chainLoading(name);
   let ok = false;
   try {
@@ -685,13 +686,12 @@ async function selectChain(name, { force = false } = {}) {
     for (const line of keep) if (state.byId.has(line.split(' ')[1])) await send(line);
   });
 }
-$('chain').addEventListener('change', async (e) => {
-  const want = e.target.value;
-  e.target.value = state.chain;
+// A chain clicked in the chain list
+async function pickChain(want) {
+  if (chainPick.locked || chainPick.loading || want === state.chain) return;
   if (!(await keepWork('chain'))) return;
-  e.target.value = want;
   selectChain(want);
-});
+}
 
 // ---- The pedal picture ----
 
@@ -2090,21 +2090,69 @@ function chainMsg(text, err = false) {
   $('chain-msg').classList.toggle('err', err);
 }
 
+// The sidebar's sections and folders remember whether they're open
+const SIDEBAR_KEY = 'pedal.sidebar';
+const sidebarOpen = (() => { try { return JSON.parse(localStorage.getItem(SIDEBAR_KEY) || '{}'); } catch { return {}; } })();
+function remembered(details, key, byDefault = true) {
+  details.open = sidebarOpen[key] ?? byDefault;
+  details.addEventListener('toggle', () => {
+    if (details.dataset.searching) return;  // Opened by a search, not by the user
+    if (details.autoOpened) { details.autoOpened = false; return; }  // Opened to show the chain on screen
+    sidebarOpen[key] = details.open;
+    try { localStorage.setItem(SIDEBAR_KEY, JSON.stringify(sidebarOpen)); } catch { /* private window */ }
+  });
+  return details;
+}
+for (const d of document.querySelectorAll('#chain-sidebar .sb-sec')) remembered(d, 'sec:' + d.dataset.sec);
+
+// The effects, by what they do. A module not named here goes under its kind
+const EFFECT_GROUPS = [
+  ['Modulation', ['Chorus', 'Flanger', 'Tremolo', 'Detune']],
+  ['Filters', ['Lpf', 'Hpf', 'Bpf']],
+  ['Drive & Dynamics', ['Gain', 'SoftClip', 'Rectifier']],
+  ['Time & Rhythm', ['Flinch']],
+  ['Sources', ['Oscillator', 'Synth']],
+  ['Mixing', ['Mixer', 'multiply']],
+];
+const EFFECT_NAMES = { Lpf: 'Low-pass (LPF)', Hpf: 'High-pass (HPF)', Bpf: 'Band-pass (BPF)', SoftClip: 'Soft Clip',
+  multiply: '× Multiply (ring mod)' };
+const KIND_GROUPS = { effect: 'Other effects', source: 'Sources', mixer: 'Mixing' };
+
 function buildPalette() {
   const pal = $('palette');
-  pal.innerHTML = '';
-  const add = (title, kind, onClick, desc = '') => {
-    const b = h('button', { title: desc }, title, h('span', { className: 'kind', textContent: kind }));
-    b.addEventListener('click', onClick);
-    pal.append(b);
-  };
-  for (const m of modules) {
-    const c = cpuOf(m.cls);
-    add(m.cls, m.kind + (c ? ` · ${pctText(c)} CPU${c.approx ? ' ≈' : ''}` : ''), () => editor.addNode(m.kind, m), m.desc);
+  const query = $('palette-search').value.trim().toLowerCase();
+  const items = [
+    ...modules.map((m) => ({ key: m.cls, name: EFFECT_NAMES[m.cls] ?? m.cls, kind: m.kind, desc: m.desc, cpu: cpuOf(m.cls),
+      add: () => editor.addNode(m.kind, m) })),
+    { key: 'multiply', name: EFFECT_NAMES.multiply, kind: 'mixer', desc: 'A × B: one input times the other (ring modulation)',
+      add: () => editor.addNode('multiply') },
+  ].filter((it) => !query || `${it.name} ${it.key} ${it.desc}`.toLowerCase().includes(query));
+  const groups = new Map(EFFECT_GROUPS.map(([g]) => [g, []]));
+  for (const it of items) {
+    const g = EFFECT_GROUPS.find(([, keys]) => keys.includes(it.key))?.[0] ?? KIND_GROUPS[it.kind] ?? 'Other effects';
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(it);
   }
-  add('× Multiply', 'block: A × B (ring mod)', () => editor.addNode('multiply'));
-  pal.append(h('p', { className: 'hint', textContent: 'Drag from an output (right) to an input (left). An output can feed several inputs. Delete removes the selection.' }));
+  pal.replaceChildren();
+  for (const [g, list] of groups) {
+    if (!list.length) continue;
+    const d = remembered(h('details', {}), 'fx:' + g);
+    if (query) { d.dataset.searching = '1'; d.open = true; }
+    d.append(h('summary', {}, h('span', { className: 'folder-name', textContent: g }), h('span', { className: 'count', textContent: list.length })));
+    const kids = h('div', { className: 'children' });
+    for (const it of list) {
+      const b = h('button', { className: 'item', title: it.desc || it.name },
+        h('span', { className: 'label', textContent: it.name }),
+        h('span', { className: 'cpu', textContent: it.cpu ? `${pctText(it.cpu)}${it.cpu.approx ? ' ≈' : ''}` : '' }));
+      b.addEventListener('click', it.add);
+      kids.append(b);
+    }
+    d.append(kids);
+    pal.append(d);
+  }
+  if (!items.length) pal.append(h('div', { className: 'empty', textContent: 'No effect matches' }));
 }
+$('palette-search').addEventListener('input', buildPalette);
 
 // ---- Chains: the built-in ones (the server's) and the user's (chains/<name>.chain) ----
 
@@ -2113,6 +2161,7 @@ const isUserChain = (name) => userChains.some((c) => c.name === name);
 
 async function refreshUserChains() {
   userChains = (await lib.list('chain')).filter((e) => !e.builtin && !chains.some((c) => c.name === e.name));
+  chainFolders = await lib.chainFolders();
   buildChainList();
 }
 
@@ -2140,33 +2189,108 @@ async function toServer(name) {
   sentChains.set(name, key);
 }
 
-// The chain picker (step 1): the user's, then the built-in ones
+// The chain list (the sidebar's Select Chain): the user's folders, their chains with no folder, then the built-in
+// ones. Clicking one opens it on every screen
+const chainPick = { locked: false, loading: '' };  // locked: a connected pedal runs what was flashed on it
+const chainListShows = { chain: null, dirty: false };  // What the list was drawn for
+let chainFolders = [];
 function buildChainList() {
-  const sel = $('chain');
-  sel.innerHTML = '';
-  const group = (label, list) => {
-    const g = h('optgroup', { label });
-    for (const c of list) g.append(h('option', { value: c.name, textContent: c.display ?? c.name }));
-    return g;
+  const tree = $('chain-tree');
+  tree.classList.toggle('locked', chainPick.locked);
+  tree.title = chainPick.locked ? 'A connected pedal runs the chain flashed on it: pick another with Build + flash' : '';
+  const row = (c) => {
+    const current = c.name === state.chain;
+    const b = h('button', { className: 'item' + (current ? ' selected' : '') + (c.name === chainPick.loading ? ' loading' : ''),
+      title: c.name, role: 'treeitem' }, h('span', { className: 'label', textContent: c.display ?? c.name }));
+    if (current && session.chainDirty) b.append(h('span', { className: 'dot', textContent: '●', title: 'unsaved changes' }));
+    b.addEventListener('click', () => pickChain(c.name));
+    return b;
   };
-  if (userChains.length) sel.append(group('Yours', userChains));
-  sel.append(group('Built in', chains));
+  const folder = (name, list, key, { del = false, open = true } = {}) => {
+    const d = remembered(h('details', {}), key, open);
+    const sum = h('summary', {}, h('span', { className: 'folder-name', textContent: name }), h('span', { className: 'count', textContent: list.length }));
+    if (del && !list.length) {
+      const x = h('button', { className: 'folder-del', textContent: '✕', title: `Delete the empty folder ${name}` });
+      x.addEventListener('click', async (e) => {
+        e.preventDefault();
+        try { await lib.removeChainFolder(name); } catch (err) { chainMsg(err.message, true); }
+        await refreshUserChains();
+      });
+      sum.append(x);
+    }
+    d.append(sum, h('div', { className: 'children' }, ...(list.length ? list.map(row) : [h('div', { className: 'empty', textContent: 'empty' })])));
+    // The folder holding the chain on screen opens, so it can be seen (not remembered as opened)
+    if (list.some((c) => c.name === state.chain) && !d.open) { d.autoOpened = true; d.open = true; }
+    return d;
+  };
+  const parts = chainFolders.map((f) => folder(f, userChains.filter((c) => c.folder === f), 'folder:' + f, { del: true }));
+  parts.push(...userChains.filter((c) => !chainFolders.includes(c.folder)).map(row));
+  parts.push(folder('Built in', chains, 'folder:builtin', { open: false }));
+  // A pedal's chain this helper doesn't have
+  if (state.chain && ![...userChains, ...chains].some((c) => c.name === state.chain)) parts.push(row({ name: state.chain }));
+  tree.replaceChildren(...parts);
+  chainListShows.chain = state.chain;
+  chainListShows.dirty = session.chainDirty;
+  showChainFolder();
   showChain();
 }
 
+// The chain settings' Folder picker: where the chain on screen is listed
+function showChainFolder() {
+  const sel = $('chain-folder');
+  const now = editing.folder ?? '';
+  sel.replaceChildren(h('option', { value: '', textContent: 'None' }), ...chainFolders.map((f) => h('option', { value: f, textContent: f })),
+    h('option', { value: '\u0000new', textContent: 'New folder…' }));
+  sel.value = chainFolders.includes(now) ? now : '';
+}
+$('chain-folder').addEventListener('change', async () => {
+  let f = $('chain-folder').value;
+  if (f === '\u0000new') {
+    f = await newChainFolder();
+    if (f === null) { showChainFolder(); return; }
+  }
+  editing.folder = f;
+  // A saved chain of the user's moves now (only the list changes); otherwise it goes there when saved
+  if (isUserChain(editing.name) && !session.chainDirty) {
+    try {
+      const file = parseChain(await lib.read('chain', editing.name), editing.name);
+      await lib.save('chain', editing.name, writeChain({ ...file, folder: f }), { overwrite: true });
+      chainMsg(f ? `moved to ${f}` : 'moved out of its folder');
+    } catch (e) { chainMsg(e.message, true); }
+  } else chainMsg(`goes in ${f || 'no folder'} when saved`);
+  await refreshUserChains();
+});
+
+// Asks for a folder name and makes it. The name, or null if cancelled or refused
+async function newChainFolder() {
+  const name = prompt('A name for the folder (letters, digits, spaces, - and _):', '')?.trim();
+  if (!name) return null;
+  try { await lib.addChainFolder(name); } catch (e) { chainMsg(e.message, true); return null; }
+  sidebarOpen['folder:' + name] = true;
+  await refreshUserChains();
+  return name;
+}
+$('chain-newfolder').addEventListener('click', newChainFolder);
+
 let editorOpening = null;  // The chain editor opening the chain picked
 function showChain() {
-  const sel = $('chain');
-  if (state.chain && ![...sel.options].some((o) => o.value === state.chain)) {
-    sel.append(h('option', { value: state.chain, textContent: state.chain }));  // A pedal's chain this helper doesn't have
-  }
-  if (state.chain) sel.value = state.chain;
-  // The chain editor follows the picker, unless it has unsaved changes
+  // Called on every change of the model: the list is drawn again only when the chain or its unsaved dot changed
+  if (chainListShows.chain !== state.chain || chainListShows.dirty !== session.chainDirty) { buildChainList(); return; }
+  showChainTitle();
+  // The chain editor follows the chain picked, unless it has unsaved changes
   if (state.chain && state.chain !== editorChain && chains.length) {
-    if (session.chainDirty) chainMsg(`unsaved changes to ${editing.name}: the picker is on ${state.chain}`, true);
+    if (session.chainDirty) chainMsg(`unsaved changes to ${editing.name}: ${state.chain} is the chain playing`, true);
     else editorOpening = openInEditor(state.chain);
   }
 }
+
+// The chain on screen's name: in the toolbar and the sidebar's Chain section
+function showChainTitle() {
+  const name = $('chain-name').value.trim() || editing.name || '';
+  $('sb-chain-name').textContent = name;
+  $('chain-title').replaceChildren(name, ...(session.chainDirty ? [h('span', { className: 'dot', textContent: '●', title: 'unsaved changes' })] : []));
+}
+$('chain-name').addEventListener('input', showChainTitle);
 
 // ---- CPU: what each module costs on the pedal (tools/bench/cpu.json), added up for the chain being edited ----
 
@@ -2385,6 +2509,7 @@ function chainEdited(touched = false) {
   session.editChain(chainKey(editor.graph), touched);
   editing.dirty = session.chainDirty;
   chainMsg(session.chainDirty ? 'unsaved changes' : '');
+  showChain();
 }
 
 // The chain as opened or last saved, for Undo changes
@@ -2443,14 +2568,15 @@ async function showModulePanel() {
 
 // name: what the editor saves it as; chain: the chain it is (a hand-written chain opens as a copy to save
 // under another name, and is still that chain until saved)
-function openGraph(graph, name, generated, chain = name) {
+// folder: where it's listed (undefined: the one the last chain was in, for a new chain)
+function openGraph(graph, name, generated, chain = name, folder) {
   editor.load({ ...graph, envelope: graph.envelope || 'default', ...chainExtras(graph) });
   $('chain-setup').value = (graph.setup || []).join('\n');
   $('chain-lfos').value = editor.graph.lfos;
   $('chain-envs').value = editor.graph.envelopes;
   fillChainPitch();
   $('chain-name').value = name;
-  editing = { name, generated, dirty: false };
+  editing = { name, generated, dirty: false, folder: folder ?? editing.folder ?? '' };
   session.openChain({ name: chain, builtin: !isUserChain(chain), key: chainKey(editor.graph) });
   chainBaseline = { graph: structuredClone(editor.graph), name, generated, chain, startup: session.chain.startup, saved: false };
   showChainPitch();
@@ -2467,17 +2593,17 @@ async function openInEditor(name) {
   if (isUserChain(name)) {
     let file;
     try { file = parseChain(await lib.read('chain', name), name); } catch (e) { chainMsg(e.message, true); return; }
-    openGraph({ ...file.graph, setup: [] }, name, true);
+    openGraph({ ...file.graph, setup: [] }, name, true, name, file.folder);
     session.chain.startup = file.startup;
     showStartup();
     return;
   }
   let c;
   try { c = await api('chain?name=' + encodeURIComponent(name)); } catch (e) { chainMsg(e.message, true); return; }
-  if (c.graph) { openGraph(c.graph, name, true); return; }
+  if (c.graph) { openGraph(c.graph, name, true, name, ''); return; }
   const t = TEMPLATES[name];
   if (!t) { chainMsg(`'${name}' is hand-written and has no graph: New starts a chain to edit`, true); return; }
-  openGraph({ ...t, setup: parseSetup(c.source), envelope: parseEnvelope(c.source) }, name + '2', false, name);
+  openGraph({ ...t, setup: parseSetup(c.source), envelope: parseEnvelope(c.source) }, name + '2', false, name, '');
 }
 
 $('chain-new').addEventListener('click', async () => {
@@ -2510,13 +2636,13 @@ async function saveChain() {
   const startup = session.chain?.name === s.name ? session.chain.startup : { preset: '', trigger: '' };
   const g = editor.graph;
   try {
-    await lib.save('chain', s.name, writeChain({ name: s.name,
+    await lib.save('chain', s.name, writeChain({ name: s.name, folder: editing.folder,
       graph: { nodes: g.nodes, wires: g.wires, lfos: g.lfos, envelopes: g.envelopes, pitch: g.pitch }, startup }), { overwrite: true });
   } catch (e) {
     chainMsg(e.message, true);
     return null;
   }
-  editing = { name: s.name, generated: true, dirty: false };
+  editing = { name: s.name, generated: true, dirty: false, folder: editing.folder };
   await refreshUserChains();
   session.chainSaved(s.name, { startup });
   chainBaseline = { graph: structuredClone(editor.graph), name: s.name, generated: true, chain: s.name, startup, saved: true };
@@ -3253,8 +3379,10 @@ function updatePitchButton() {
   if (live && !pitchLive.on) {
     $('pitch-msg').classList.remove('err');
     $('pitch-msg').textContent = link.virtual ? 'plays through the virtual pedal' : 'start 🎸 Virtual pedal first (top right)';
-  } else if (!live && /virtual pedal|listening/.test($('pitch-msg').textContent)) {
-    $('pitch-msg').textContent = '';
+  } else if (!live && (!$('pitch-msg').textContent || /virtual pedal|listening/i.test($('pitch-msg').textContent))) {
+    $('pitch-msg').classList.remove('err');
+    $('pitch-msg').textContent = hosted ? 'finds the notes in the Sample Selector\'s sound'
+      : 'finds the notes in the Sample Selector\'s sound. To play live and hear it: Live, then ● Listen (through the virtual pedal)';
   }
 }
 

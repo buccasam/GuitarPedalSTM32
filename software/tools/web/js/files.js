@@ -145,8 +145,8 @@ export function splitEnvelopeFile(lines) {
 
 // ---- Chains ----
 
-// A .chain file: {name, label (the display name), graph: {nodes, wires, lfos, envelopes, pitch},
-// startup: {preset, trigger}}
+// A .chain file: {name, label (the display name), folder (where the chain list shows it: '' for none),
+// graph: {nodes, wires, lfos, envelopes, pitch}, startup: {preset, trigger}}
 export function parseChain(text, name = '') {
   let data;
   try {
@@ -162,18 +162,23 @@ export function parseChain(text, name = '') {
   return {
     name: data.name || name,
     label: typeof data.label === 'string' ? data.label : '',
+    folder: typeof data.folder === 'string' ? data.folder : '',
     graph: { nodes: graph.nodes, wires: graph.wires, lfos: graph.lfos, envelopes: graph.envelopes, pitch: graph.pitch ?? '' },
     startup: { preset: startup.preset ?? '', trigger: startup.trigger ?? '' },
   };
 }
 
-export function writeChain({ name, label, graph, startup }) {
+export function writeChain({ name, label, folder, graph, startup }) {
   const g = { nodes: graph.nodes, wires: graph.wires };
   for (const k of ['lfos', 'envelopes', 'pitch']) if (graph[k] !== undefined && graph[k] !== '') g[k] = graph[k];
-  const out = { name, ...(label ? { label } : {}), graph: g };
+  const out = { name, ...(label ? { label } : {}), ...(folder ? { folder } : {}), graph: g };
   if (startup?.preset || startup?.trigger) out.startup = { preset: startup.preset || '', trigger: startup.trigger || '' };
   return JSON.stringify(out, null, 1) + '\n';
 }
+
+// A chain folder's name: what people type, kept short and printable (folders only sort the chain list: chain
+// names stay unique across them, since presets, builds and the firmware go by the chain's name)
+export const validFolder = (name) => typeof name === 'string' && /^[A-Za-z0-9][A-Za-z0-9 _-]{0,31}$/.test(name);
 
 // The same chain? (what decides "needs build": the graph only, not where it's drawn or what it starts with)
 export function chainKey(graph) {

@@ -4,15 +4,15 @@
 
 export const MODES = {
   live: {
-    label: 'Live pedal', for: 'I have the pedal ready: guitar, pedal and amp plugged in',
+    label: 'Live Pedal Mode', for: 'I have the pedal ready: guitar, pedal and amp plugged in',
     sound: 'the pedal itself', needs: 'Chrome or Edge, and the pedal on its ST-LINK',
   },
   samples: {
-    label: 'Samples', for: 'I want to hear my pedal using audio samples',
+    label: 'Samples Mode', for: 'I want to hear my pedal using audio samples',
     sound: 'the pedal\'s code running on the server, on a sample or a test sound', needs: 'any browser',
   },
   virtual: {
-    label: 'Virtual pedal', for: 'I want to hear my pedal through my audio interface and instrument',
+    label: 'Virtual Pedal Mode', for: 'I want to hear my pedal through my audio interface and instrument',
     sound: 'the pedal\'s firmware running on this computer, with its audio interface', needs: 'serve.py on this computer',
     localOnly: true,
   },

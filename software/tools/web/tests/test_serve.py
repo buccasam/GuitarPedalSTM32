@@ -220,8 +220,8 @@ class Envelopes(Hosted):
         serve.write_envelope(ws, 'mine', ['set env1.attack 10'], False)
         args = ws.make_args('fw', 'flinch')
         env_dir = os.path.join(ws.root, 'build', 'envelopes')
-        self.assertIn('ENV_DIR=' + env_dir, args)
-        self.assertIn('OUT=' + os.path.join(ws.root, 'build', 'fw'), args)
+        self.assertIn('ENV_DIR=' + serve.make_path(env_dir), args)  # Forward slashes: make's shell on Windows
+        self.assertIn('OUT=' + serve.make_path(os.path.join(ws.root, 'build', 'fw')), args)
         self.assertEqual(sorted(os.listdir(env_dir)), sorted(n + '.cpp' for n in ws.envelope_names()))
         self.assertEqual(serve.LOCAL.make_args('fw', 'flinch'), [])
 

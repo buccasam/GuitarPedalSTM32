@@ -254,9 +254,14 @@ the page offers Save and Build + flash.
 
 ## The tabs
 
-The steps are document tabs under the header: **1 Chain** (the chain picker, then the wiring: while another chain loads the screen says so rather than showing
-the old one, and if it doesn't load the old one comes back; click a block for its parameters and
-their ranges in a panel below; Undo changes), **2 Pitch Detection** (part of the chain: changed settings show
+The steps are document tabs under the header: **1 Chain** (a sidebar with three sections that fold away: **Select Chain**, the chains as a tree, your folders
+first, then your chains in none, then the built-in ones, with Create New… and Create New Folder…; **Chain**, the
+one on screen's name, folder, LFOs, envelopes and pitch detection; **Effects**, grouped by what they do, with a
+search. The toolbar has Save, Undo changes, Show code, Build and Build + flash. While another chain loads the
+graph says so rather than showing the old one, and if it doesn't load the old one comes back. Folders only sort
+the list: a chain's folder is in its `.chain` file (`folder`), empty folders are kept in `chains/folders.json`,
+and chain names stay unique across folders, since presets, builds and the firmware go by them. Click a block for its parameters and
+their ranges in a panel below; Undo changes), **2 Pitch Detection** (File / Live and Detect / ● Listen at the top; part of the chain: changed settings show
 "not applied" until Apply to chain, then a save and build), **3 Triggers & Envelopes** (the level graph, with each envelope's trigger drawn as a dashed square wave over
 the envelope it fires; the side panel's sub-tabs stay in view as it scrolls: **Trigger** is the trigger file, with Load / Save / Save as, and the
 **Envelope Shape** sub-tab is each envelope's attack, hold and release, with Load / Save to the shape library. Each
