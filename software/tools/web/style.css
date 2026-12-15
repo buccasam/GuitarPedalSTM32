@@ -65,6 +65,7 @@ header button { white-space: nowrap; }
 .banner[hidden] { display: none; }
 /* What only one mode offers */
 body:not(.m-live) .mode-live, body:not(.m-samples) .mode-samples, body:not(.m-virtual) .mode-virtual,
+body:not(.m-samples):not(.m-virtual) .mode-sound,
 body.m-live .not-live { display: none !important; }
 
 /* ---- Landing page: the mode and the hardware ---- */
@@ -235,6 +236,24 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
   border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 .chain-toolbar .tb-gap { flex: 1; }
+
+/* The top right, per mode */
+.now-playing { display: inline-flex; align-items: center; gap: 6px; }
+.marquee { width: 190px; overflow: hidden; white-space: nowrap; text-align: left; padding: 4px 10px; position: relative; }
+.marquee span { display: inline-block; }
+.marquee.scroll span { animation: marquee var(--marquee-time, 8s) linear infinite; }
+.marquee.scroll:hover span { animation-play-state: paused; }
+@keyframes marquee { 0%, 15% { transform: translateX(0); } 85%, 100% { transform: translateX(var(--marquee-shift, 0)); } }
+.play { min-width: 34px; font-size: 13px; }
+.play.on { border-color: var(--accent); color: var(--accent); }
+.ab-vol { display: inline-flex; align-items: center; gap: 8px; }
+.ab-vol input[type=range] { width: 90px; }
+.onoff-btn.on { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.badge { padding: 3px 10px; border-radius: 12px; border: 1px solid var(--line); color: var(--dim); font-size: 13px; white-space: nowrap; }
+.badge::before { content: '○ '; }
+.badge.detected { color: var(--accent); border-color: var(--accent); }
+.badge.detected::before, .badge.connected::before { content: '● '; }
+.badge.connected { color: #0b1512; background: var(--accent); border-color: var(--accent); font-weight: 600; }
 .pitch-go-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 8px 0 10px; padding: 8px 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; }
 .pitch-go-row #pitch-msg { margin: 0; }
 .chain-title { font-weight: 600; }

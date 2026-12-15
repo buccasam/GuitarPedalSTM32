@@ -14,15 +14,24 @@
     <label class="session-pick" title="The pedal the chain is for: decides the CPU budget and what fits">Hardware
       <select id="hw-select"></select></label>
     <button id="folder-btn" class="session-pick" title="Where your chains, presets, triggers and envelope shapes are kept">📁</button>
+    <!-- The top right: what the mode plays through, and its controls (WORKFLOW.md, "Modes") -->
     <div class="status">
       <span id="status-audio"></span>
-      <button id="sample-selector" class="toggle mode-samples" title="What plays through the chain: a sample or a test sound">Sample Selector</button>
-      <span class="listen mode-samples" title="Hear the chain and settings on this computer, live: the pedal's code runs on the server (input: the Sample Selector)">
-        <button id="listen">🎧 Listen</button><button id="listen-dry" class="toggle">Before</button><button id="listen-wet" class="toggle on">After</button>
+      <!-- Samples Mode: the sound playing, play / pause -->
+      <span class="now-playing mode-samples">
+        <button id="sample-selector" class="marquee" title="What plays through the chain: click to choose a sample or a test sound"><span id="sample-name"></span></button>
+        <button id="listen" class="play" title="Play the sound through the chain, on this computer (the pedal's code runs on the server)">▶</button>
+      </span>
+      <!-- Virtual Pedal Mode: on or off -->
+      <button id="vconnect" class="local-only mode-virtual onoff-btn" title="Your instrument through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">Virtual Pedal: OFF</button>
+      <!-- Both: before / after and volume -->
+      <span class="mode-sound ab-vol">
+        <span class="seg"><button id="listen-dry" class="toggle" title="The input, without the chain">Before</button><button id="listen-wet" class="toggle on" title="Through the chain">After</button></span>
         <input id="listen-volume" type="range" min="0" max="1" step="0.01" value="0.7" title="Volume">
       </span>
-      <button id="vconnect" class="local-only mode-virtual" title="Play your instrument through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">🎸 Start virtual pedal</button>
-      <button id="connect" class="mode-live">Connect pedal</button>
+      <!-- Live Pedal Mode: is it plugged in, and connected -->
+      <span id="pedal-badge" class="mode-live badge" title="Whether the pedal's ST-LINK is plugged into this computer">Pedal Not Detected</span>
+      <button id="connect" class="mode-live">Connect</button>
     </div>
   </div>
   <nav class="steps-row">
@@ -54,7 +63,7 @@
 </div></div>
 
 <div id="vp-dialog" hidden><div class="modal-box vp-box">
-  <h2>Virtual pedal</h2>
+  <h2>Virtual Pedal</h2>
   <p class="hint">The pedal's own firmware (the chain chosen in step 1, the triggers, the app that reads the knobs and
     switches) runs on this computer, with your audio interface in place of the pedal's codec. Plug the guitar into
     the interface and play: the Preset screen's knobs, toggles and footswitches act exactly as the pedal's.</p>
@@ -289,10 +298,16 @@
         <p class="hint file-only">Finds the notes in the input (the Sample Selector, Samples mode): <b id="pitch-input"></b>. Not wired to any
           effect yet: this is for choosing the detector and its settings.</p>
         <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
-          interface's input (start it with 🎸 Virtual pedal, top right). Not wired to any effect yet.</p>
+          interface's input (turn it on top right: Virtual Pedal: ON). Not wired to any effect yet.</p>
         <div class="row-controls pitch-go-row">
           <div class="seg" id="pitch-source" title="File: the Sample Selector's sample or test sound, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running"><button data-v="file" class="on">File</button><button data-v="live" class="local-only">Live</button></div>
           <button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
+        <div class="row-controls rec-row live-only local-only">
+          <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
+          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening, what it showed is saved next to it">⏺ Record</button>
+        </div>
+        <p class="hint live-only local-only">Record what you play: saves <b>samples/recordings/&lt;name&gt;.wav</b>, to label in Samples Mode
+          (Sample Selector) and score the detector. <span id="rec-msg"></span></p>
         <div class="row-controls pitch-preset-row">
           <label title="Settings for a purpose, chosen with tools/pitch/eval.py on the labelled recordings. Your own are saved with them (tools/pitch/presets.json)">Preset
             <select id="pitch-preset"></select></label>
@@ -347,7 +362,6 @@
           <label class="file-only" title="Find the notes in the input, or in what the chain makes of it: try the rectifier's octaves">Listen to</label>
           <select id="pitch-of" class="file-only"><option value="in">The input</option><option value="out">The chain's output</option></select>
         </div>
-        <p class="hint live-only">To record what you play (and label it, for scoring the detector): the Sample Selector.</p>
         <p class="hint" id="pitch-stats"></p>
       </div>
       <div class="panel mono-view pitch-tuner-panel" title="How far the note is from the nearest note (A4 = 440 Hz), in cents. Green: within 5">
@@ -401,13 +415,6 @@
           <ul id="sample-list"></ul>
           <div id="sample-chosen" class="hint"></div>
         </div>
-        <h3 class="local-only">Record</h3>
-        <div class="row-controls rec-row local-only">
-          <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
-          <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening (Pitch Detection, Live), what it showed is saved next to it">⏺ Record</button>
-        </div>
-        <p class="hint local-only">With 🎸 Virtual pedal on: saves <b>samples/recordings/&lt;name&gt;.wav</b> and picks it here, to label.
-          <span id="rec-msg"></span></p>
       </div>
 
       <div class="panel">
@@ -420,7 +427,7 @@
         <label>Tail s <input id="render-tail" type="number" value="0.5" min="0" max="10" step="0.5" size="4"></label>
         <button id="render-go" class="primary">Render</button>
         <span id="render-msg"></span>
-        <p class="hint">The input above is also what 🎧 Listen plays, on a loop.</p>
+        <p class="hint">The input above is also what ▶ (top right) plays through the chain, on a loop.</p>
       </div>
     </div>
 

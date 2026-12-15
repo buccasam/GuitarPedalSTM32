@@ -23,7 +23,8 @@ export class PedalLink extends EventTarget {
 
   // port: one this page has used before (reconnecting after flashing); else the browser asks which
   async connect(port = null) {
-    port = port || await navigator.serial.requestPort();
+    // Asked for: only ST's devices (the pedal's ST-LINK and its serial port)
+    port = port || await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x0483 }] });
     await port.open({ baudRate: 115200 });
     this.port = port;
     const encoder = new TextEncoderStream();

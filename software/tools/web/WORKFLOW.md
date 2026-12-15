@@ -38,6 +38,15 @@ Everything is switchable at any time. A switch that would lose unsaved work asks
 | Knobs and switches | on the pedal and on screen, both ways: turning a real knob moves it on screen | on screen | on screen |
 | Hosted site | yes | yes | no: it needs the computer's own audio interface |
 | Needs | Chrome or Edge, the pedal on its ST-LINK | any browser | serve.py on this PC |
+| Choosing it | looks for the pedal, and connects if the browser was allowed its port before | opens the Sample Selector | opens the audio interface box |
+| Top right | **Pedal Detected** / **Pedal Not Detected** (or **Pedal Connected**), Connect | the sound playing (its name scrolls if long; click for the Sample Selector), ▶ / ⏸, Before / After, volume | **Virtual Pedal: ON** / **OFF** (click to start or stop), Before / After, volume |
+| Pitch Detection tests on | nothing yet: the pedal doesn't report the notes it hears (its settings still go into the chain) | the sound playing (Detect) | your instrument (● Listen), and Record |
+
+Every screen follows the mode: there's no picking File or Live, or a sound to play, anywhere else. Pedal
+detection: the helper lists the computer's USB devices for an ST-LINK (USB vendor 0483) every few seconds until
+connected, opening nothing (`/api/pedal/detect`); on the hosted site only the ports the browser was allowed
+count. Connecting asks the browser for the serial port (ST's devices only) the first time; after that it connects
+by itself when the pedal is plugged in.
 
 Every mode has the same pedal on screen, with knobs, toggles, footswitches and the expression pedal, to play
 with the sound. Only where the commands go differs.
@@ -191,8 +200,7 @@ Shown on the first visit, and from the header's mode switch:
 
 Two rows:
 
-- **Session** (rarely changed): Mode · Hardware · Folder · the pedal's
-  connection (Live pedal) or audio (Samples, Virtual pedal).
+- **Session** (rarely changed): Mode · Hardware · Folder, then the mode's own controls on the right (Modes).
 - **Steps**: **① Chain: mychain** → **② Preset: mypreset**, each with its state:
   - *unsaved changes* (a dot, as editors do)
   - *needs build* / *needs Build + flash* (the chain on screen isn't what's playing)

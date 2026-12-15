@@ -259,10 +259,20 @@ const STATE_ABOUT = {
   'needs-flash': 'The pedal doesn\'t run this chain as shown: Build + flash puts it there',
   'on-pedal': 'The pedal runs this chain as shown',
 };
+let shownMode;
+// Each screen follows the mode (WORKFLOW.md, "Modes"): set once when it changes
+function modeShown(m) {
+  lockPitchToMode(m);
+  showSampleName();
+  showPedalBadge();
+  if (m === 'live') detectPedal();
+}
+
 function showSession() {
   const m = session.mode;
   for (const k of Object.keys(MODES)) document.body.classList.toggle('m-' + k, m === k);
   $('mode-btn').textContent = m ? `${MODES[m].label} ▾` : 'Choose a mode';
+  if (m !== shownMode) { shownMode = m; modeShown(m); }
   $('hw-select').value = session.hardware ?? '';
   // ① Chain
   const cs = session.chainState;
@@ -348,7 +358,16 @@ $('landing-go').addEventListener('click', async () => {
   session.setHardware(landingPick.hardware);
   if (changed) await setMode(landingPick.mode);
   editor.draw(); buildPalette(); showInspector();
+  if (changed) enterMode(session.mode);
 });
+
+// A mode just chosen: what it plays through. Virtual Pedal: the audio interface; Samples: the Sample Selector;
+// Live Pedal: look for the pedal (and connect if the browser was allowed its port before)
+function enterMode(mode) {
+  if (mode === 'virtual' && !link.virtual) openVirtual();
+  else if (mode === 'samples') showScreen('input', { force: true });
+  else if (mode === 'live') detectPedal();
+}
 
 // A new mode: stop what the old one had running (the pedal's connection, the virtual pedal, listening)
 async function setMode(mode) {
@@ -520,12 +539,14 @@ async function sync() {
 function setOnline(online) {
   document.body.classList.toggle('offline', !online);
   const virtual = online && link.virtual;
-  $('connect').textContent = online ? (virtual ? 'Stop' : 'Disconnect') : 'Connect pedal';
+  $('connect').textContent = online ? (virtual ? 'Stop' : 'Disconnect') : 'Connect';
   $('connect').classList.toggle('online', online && !virtual);
-  $('vconnect').classList.toggle('online', virtual);
-  $('vconnect').textContent = virtual ? '🎸 Virtual pedal: on' : '🎸 Virtual pedal';
+  $('vconnect').classList.toggle('on', virtual);
+  $('vconnect').textContent = virtual ? 'Virtual Pedal: ON' : 'Virtual Pedal: OFF';
+  $('vconnect').title = virtual ? 'Click to stop the virtual pedal' : 'Click to start it: pick the audio interface';
   $('vconnect').disabled = online && !virtual;
-  $('listen').disabled = virtual;  // You hear the virtual pedal itself; Before/After and volume go to it
+  showPedalBadge();
+  if (!online) detectPedal();
   // The Play tab looks the same as offline: the chain picker stays, and switches the virtual pedal's chain
   document.body.classList.toggle('virtual', virtual);
   if (!virtual) $('status-audio').textContent = '';
@@ -542,17 +563,69 @@ function setOnline(online) {
 $('connect').addEventListener('click', async () => {
   if (link.connected) { await link.disconnect(); return; }
   if (session.mode !== 'live') await setMode('live');
-  if (!PedalLink.supported()) { log('This browser has no Web Serial: use Chrome or Edge.', 'err'); return; }
+  await connectPedal();
+});
+
+// Live Pedal Mode: connects to the pedal's serial port (port: one the browser allowed before, so no prompt; none:
+// the browser asks which, ST's devices only)
+async function connectPedal(port = null) {
+  if (!PedalLink.supported()) { log('This browser has no Web Serial: use Chrome or Edge.', 'err'); return false; }
   try {
-    await link.connect();
+    await link.connect(port);
   } catch (e) {
-    log('not connected: ' + e.message, 'err');
-    return;
+    if (e.name !== 'NotFoundError') log('not connected: ' + e.message, 'err');  // NotFoundError: nothing picked
+    return false;
   }
   setOnline(true);
   conAppend('connected to the pedal', 'info');
   await sync();
-});
+  return true;
+}
+
+// Is the pedal plugged in? The helper lists the computer's USB devices for an ST-LINK (nothing is opened); the
+// browser knows the serial ports it was allowed before. Checked every few seconds in Live Pedal Mode until
+// connected. One allowed before connects by itself
+const pedalSeen = { stlink: null, port: null };
+const autoTried = new WeakSet();
+let detecting = false;
+async function detectPedal() {
+  if (session.mode !== 'live' || link.connected || detecting) { showPedalBadge(); return; }
+  detecting = true;
+  try {
+    let stlink = null;
+    if (!hosted) { try { stlink = (await api('pedal/detect')).stlink ?? null; } catch { /* the helper is busy: next time */ } }
+    let port = null;
+    if (PedalLink.supported()) port = (await navigator.serial.getPorts()).find((p) => p.getInfo().usbVendorId === 0x0483) ?? null;
+    pedalSeen.stlink = stlink ?? (port ? true : null);
+    pedalSeen.port = port;
+    if (port && stlink !== false && !link.connected && !autoTried.has(port) && session.mode === 'live') {
+      autoTried.add(port);
+      await connectPedal(port);
+    }
+  } finally {
+    detecting = false;
+    showPedalBadge();
+  }
+}
+setInterval(() => { if (session.mode === 'live' && !link.connected && document.visibilityState === 'visible') detectPedal(); }, 4000);
+if (PedalLink.supported()) {
+  navigator.serial.addEventListener('connect', () => detectPedal());
+  navigator.serial.addEventListener('disconnect', () => detectPedal());
+}
+
+function showPedalBadge() {
+  const b = $('pedal-badge');
+  const real = link.connected && !link.virtual;
+  const seen = pedalSeen.stlink;
+  b.classList.toggle('connected', real);
+  b.classList.toggle('detected', !real && seen === true);
+  b.textContent = real ? 'Pedal Connected' : seen ? 'Pedal Detected' : 'Pedal Not Detected';
+  b.title = real ? 'Connected: every change goes to the pedal as you make it'
+    : seen ? 'The pedal\'s ST-LINK is plugged in: Connect to work on it'
+      : seen === false ? 'No ST-LINK on this computer\'s USB: plug the pedal in (checked every few seconds)'
+        : 'This browser can\'t see USB devices it wasn\'t allowed: Connect to pick the pedal';
+  $('connect').classList.toggle('primary', !real && seen === true);
+}
 
 link.addEventListener('close', async () => {
   if (restartingVirtual) return;  // Switching chains: it comes straight back
@@ -2792,6 +2865,7 @@ async function searchSamples() {
         chosenSample = rel;
         document.querySelector('input[name=render-src][value=sample]').checked = true;
         $('sample-chosen').textContent = f;
+        showSampleName();
         if (livePlayer.running) startListening();
         previewSample(rel);
       } catch (e) { log(`${f}: ${e.message}`, 'err'); }
@@ -2806,6 +2880,7 @@ async function searchSamples() {
       document.querySelector('input[name=render-src][value=sample]').checked = true;
       ul.querySelectorAll('li').forEach((x) => x.classList.toggle('chosen', x === li));
       $('sample-chosen').textContent = s;
+      showSampleName();
       if (livePlayer.running) startListening();
       previewSample(s);
     });
@@ -3396,16 +3471,36 @@ function pitchConfig() {
   };
 }
 
+// The detector's input follows the mode: Samples, the Sample Selector's sound (File); Virtual Pedal, the audio
+// interface (Live). Live Pedal: the pedal doesn't report what it hears, so there's nothing to test it on; the
+// settings still go into the chain
+function lockPitchToMode(m) {
+  const src = m === 'virtual' ? 'live' : 'file';
+  $('pitch-source').style.display = 'none';
+  if (segValue('pitch-source') !== src) { setSeg('pitch-source', src); pitchSettingsChanged(); }
+  $('tab-pitch').classList.toggle('pedal-mode', m === 'live');
+  updatePitchButton();
+}
+
 function updatePitchButton() {
   const live = segValue('pitch-source') === 'live';
+  if (session.mode === 'live') {
+    $('pitch-go').textContent = 'Detect';
+    $('pitch-go').disabled = true;
+    $('pitch-msg').classList.remove('err');
+    $('pitch-msg').textContent = 'The pedal doesn\'t report the notes it hears yet: to try the detector, use Samples Mode '
+      + 'or Virtual Pedal Mode. The settings here still go into the chain.';
+    return;
+  }
+  $('pitch-go').disabled = false;
+  if (/^The pedal doesn't report/.test($('pitch-msg').textContent)) $('pitch-msg').textContent = '';
   $('pitch-go').textContent = !live ? 'Detect' : pitchLive.on ? '■ Stop' : '● Listen';
   if (live && !pitchLive.on) {
     $('pitch-msg').classList.remove('err');
-    $('pitch-msg').textContent = link.virtual ? 'plays through the virtual pedal' : 'start 🎸 Virtual pedal first (top right)';
+    $('pitch-msg').textContent = link.virtual ? 'listens to your instrument through the virtual pedal' : 'turn the virtual pedal on first (Virtual Pedal: OFF, top right)';
   } else if (!live && (!$('pitch-msg').textContent || /virtual pedal|listening/i.test($('pitch-msg').textContent))) {
     $('pitch-msg').classList.remove('err');
-    $('pitch-msg').textContent = hosted ? 'finds the notes in the Sample Selector\'s sound'
-      : 'finds the notes in the Sample Selector\'s sound. To play live and hear it: Live, then ● Listen (through the virtual pedal)';
+    $('pitch-msg').textContent = 'finds the notes in the sound playing (top right). To play your instrument live: Virtual Pedal Mode';
   }
 }
 
@@ -3421,7 +3516,7 @@ function pitchStatsText(info) {
 function pitchLiveStart() {
   const msg = $('pitch-msg');
   if (!link.virtual) {
-    msg.textContent = 'start 🎸 Virtual pedal first (top right): it listens to the audio interface';
+    msg.textContent = 'turn the virtual pedal on first (Virtual Pedal: OFF, top right): it listens to the audio interface';
     msg.classList.add('err');
     return;
   }
@@ -3452,7 +3547,7 @@ function pitchRecEnded() {
 $('pitch-rec').addEventListener('click', () => {
   const msg = $('rec-msg');
   if (!link.virtual) {
-    msg.textContent = 'start 🎸 Virtual pedal first (top right): it records the audio interface';
+    msg.textContent = 'turn the virtual pedal on first (top right): it records the audio interface';
     msg.classList.add('err');
     return;
   }
@@ -3672,20 +3767,21 @@ function savedChainBuilt() {
 
 async function startListening() {
   player.stop();
-  $('listen').textContent = '… starting';
+  $('listen').textContent = '…';
   try {
     await toServer(state.chain);
     await livePlayer.start(state.chain, currentInput(), state.dump());
     savedChainBuilt();
   } catch (e) {
     log('listen: ' + e.message, 'err');
-    $('listen').textContent = '🎧 Listen';
+    $('listen').textContent = '▶';
   }
 }
 
 $('listen').addEventListener('click', () => (livePlayer.running ? livePlayer.stop() : startListening()));
 livePlayer.addEventListener('state', () => {
-  $('listen').textContent = livePlayer.running ? '■ Listening' : '🎧 Listen';
+  $('listen').textContent = livePlayer.running ? '⏸' : '▶';
+  $('listen').title = livePlayer.running ? 'Pause' : 'Play the sound through the chain, on this computer (the pedal\'s code runs on the server)';
   $('listen').classList.toggle('on', livePlayer.running);
 });
 livePlayer.addEventListener('error', (e) => log('listen: ' + e.detail, 'err'));
@@ -3725,8 +3821,29 @@ $('listen-volume').addEventListener('input', (e) => {
   if (link.virtual) link.hw('volume', +e.target.value / 0.7);  // The slider's default (0.7) is the pedal's own level
 });
 // A new input: start again with it
-for (const id of ['gen-kind', 'gen-freq']) $(id).addEventListener('change', () => { if (livePlayer.running) startListening(); });
-document.querySelectorAll('input[name=render-src]').forEach((r) => r.addEventListener('change', () => { if (livePlayer.running) startListening(); }));
+for (const id of ['gen-kind', 'gen-freq']) $(id).addEventListener('change', () => { showSampleName(); if (livePlayer.running) startListening(); });
+document.querySelectorAll('input[name=render-src]').forEach((r) => r.addEventListener('change', () => { showSampleName(); if (livePlayer.running) startListening(); }));
+
+// Samples Mode's top right: what's playing, scrolling when it doesn't fit
+function inputName() {
+  const src = document.querySelector('input[name=render-src]:checked')?.value;
+  if (src === 'sample') return chosenSample ? chosenSample.split('/').pop() : 'No sample chosen';
+  const kind = $('gen-kind').value;
+  return `Test sound: ${$('gen-kind').selectedOptions[0]?.textContent ?? kind}` + (kind === 'pluck' || kind === 'sine' ? `, ${$('gen-freq').value} Hz` : '');
+}
+function showSampleName() {
+  const b = $('sample-selector'), s = $('sample-name');
+  s.textContent = inputName();
+  b.title = `${s.textContent}: click to choose another sample or test sound`;
+  b.classList.remove('scroll');
+  requestAnimationFrame(() => {
+    const over = s.scrollWidth - (b.clientWidth - 20);
+    if (over <= 0 || !b.clientWidth) return;
+    b.style.setProperty('--marquee-shift', `-${over}px`);
+    b.style.setProperty('--marquee-time', `${Math.max(6, over / 12).toFixed(1)}s`);
+    b.classList.add('scroll');
+  });
+}
 
 // ---- Virtual pedal: the firmware app on this computer, played through the audio interface ----
 

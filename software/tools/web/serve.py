@@ -38,6 +38,7 @@ firmware Makefile names) plus Node.js, and a reverse proxy in front (e.g. Caddy:
 """
 import argparse
 import collections
+import glob
 import hashlib
 import http.cookies
 import json
@@ -1040,6 +1041,40 @@ def live_stop(ws):
 
 # ---- Virtual pedal: the firmware app on this PC, with the audio interface as its codec (tools/vpedal) ----
 
+# ---- Live Pedal mode: is the pedal plugged in? ----
+
+ST_VID = '0483'  # STMicroelectronics: the pedal's ST-LINK (its programmer and its console's serial port)
+
+
+def detect_pedal():
+    """Whether an ST-LINK is plugged into this computer, and the serial ports it gives. Only lists USB devices:
+    nothing is opened, so a pedal running is left alone. {'ok', 'stlink': bool or None (can't tell here),
+    'ports': ['COM5'...], 'name'}"""
+    try:
+        if os.name == 'nt':
+            ps = ("Get-CimInstance Win32_PnPEntity -Filter \"DeviceID LIKE 'USB%%VID_%s%%'\" | "
+                  "ForEach-Object { $_.Name }") % ST_VID
+            r = subprocess.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', ps],
+                               capture_output=True, text=True, timeout=10,
+                               creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
+            names = [n.strip() for n in r.stdout.splitlines() if n.strip()]
+            ports = sorted(set(re.findall(r'\((COM\d+)\)', ' '.join(names))))
+            link = next((n for n in names if 'link' in n.lower()), names[0] if names else '')
+            return {'ok': True, 'stlink': bool(names), 'ports': ports, 'name': link}
+        if os.path.isdir('/sys/bus/usb/devices'):
+            found = []
+            for d in glob.glob('/sys/bus/usb/devices/*/idVendor'):
+                with open(d) as f:
+                    if f.read().strip().lower() == ST_VID:
+                        prod = os.path.join(os.path.dirname(d), 'product')
+                        found.append(open(prod).read().strip() if os.path.exists(prod) else 'ST device')
+            ports = sorted(os.path.basename(p) for p in glob.glob('/dev/serial/by-id/*STM*') + glob.glob('/dev/serial/by-id/*ST-Link*'))
+            return {'ok': True, 'stlink': bool(found), 'ports': ports, 'name': found[0] if found else ''}
+    except (OSError, subprocess.SubprocessError) as e:
+        return {'ok': False, 'stlink': None, 'ports': [], 'error': str(e)}
+    return {'ok': True, 'stlink': None, 'ports': [], 'name': ''}  # macOS and others: the browser's own check
+
+
 def make_path(path):
     """A path for make's command line: forward slashes, since on Windows make's shell takes a backslash as an
     escape and C:\\Users\\... arrives as C:Users..."""
@@ -1274,7 +1309,8 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             if route == ('GET', '/api/config'):  # What the page should offer
                 return self.send_json({'hosted': HOSTED})
-            if HOSTED and (url.path.startswith('/api/vpedal/') or route in (('POST', '/api/flash'), ('POST', '/api/cpu/pc'))):
+            if HOSTED and (url.path.startswith('/api/vpedal/') or url.path == '/api/pedal/detect'
+                           or route in (('POST', '/api/flash'), ('POST', '/api/cpu/pc'))):
                 return self.send_json({'ok': False, 'error': LOCAL_ONLY}, HTTPStatus.FORBIDDEN)
             if route == ('GET', '/api/sample-file'):
                 path = resolve_sample(ws, q.get('path', ''))
@@ -1297,6 +1333,8 @@ class Handler(SimpleHTTPRequestHandler):
             if route == ('POST', '/api/chain-setup'):
                 set_chain_setup(ws, body.get('name', ''), body.get('lines', []), body.get('preset', ''))
                 return self.send_json({'ok': True})
+            if route == ('GET', '/api/pedal/detect'):
+                return self.send_json(detect_pedal())
             if route == ('GET', '/api/vpedal/devices'):
                 return self.send_json(vpedal_devices(q.get('chain', 'flinch')))
             if route == ('POST', '/api/vpedal/start'):
