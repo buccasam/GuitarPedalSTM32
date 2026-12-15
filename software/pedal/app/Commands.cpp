@@ -383,6 +383,13 @@ bool Commands_Run(const char *line, CommandOutput out)
     } else if (strcasecmp(cmd, "chain") == 0 && n == 2) {
         // A preset's first line: only a check, as the chain is fixed at build time
         if (strcmp(w[1], kChainName) != 0) return Fail("this pedal runs chain '%s'", kChainName);
+    } else if (strcasecmp(cmd, "startup") == 0 && n <= 2) {
+        // Back to the power-up state: all, or only the triggers, or only the preset (Engine::Startup)
+        Engine::StartupPart part = Engine::StartupPart::All;
+        if (n == 2 && strcasecmp(w[1], "triggers") == 0) part = Engine::StartupPart::Triggers;
+        else if (n == 2 && strcasecmp(w[1], "preset") == 0) part = Engine::StartupPart::Preset;
+        else if (n == 2) return Fail("usage: startup [triggers|preset], not %s", w[1]);
+        Engine::Startup(part);
     } else if (strcasecmp(cmd, "status") == 0 && n == 1) {
         Commands_PrintTempo(output);
         for (size_t i = 0; i < Engine::Params().Count(); i++) PrintValue((int) i);
@@ -391,7 +398,7 @@ bool Commands_Run(const char *line, CommandOutput out)
         Print("list | get <id> | set <id> <value> | bpm <v> | route <src> <dest> [amount] [abs|offset|trigger]\n"
               "route <src> <dest> abs|trigger|long|double|range <lo> <hi> | range <n> <lo> <hi>\n"
               "unroute <n>|all | routes | longpress <s> | doubletap <s> | exprange <heel> <toe>\n"
-              "source <src> <v> | sources | dump | status | cpu | watch on|off\n");
+              "source <src> <v> | sources | dump | status | cpu | watch on|off | startup [triggers|preset]\n");
     } else {
         return Fail("unknown command '%s'. Try: help", line);
     }

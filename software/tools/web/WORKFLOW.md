@@ -60,6 +60,13 @@ Build + flash and Back to it. Disconnecting carries on offline with the chain on
 but won't start with (a preset or triggers other than, or changed from, what was flashed) show **⚠ Reflash to
 keep** in the steps row: Save, then Build + flash.
 
+**⤓ Read from pedal**, on every screen (pedal or virtual pedal connected), goes back to what the pedal has after
+too much fiddling. Every change already reaches the pedal as it's made, so that is what it starts with at power-up:
+Triggers and Preset send `startup triggers` / `startup preset` (firmware: the start-up lines again, the triggers'
+or the preset's part only), then read its settings back; Chain and Pitch Detection open the chain it runs again.
+Unsaved changes get Save / Don't save / Cancel first, and a saved preset or triggers other than the start-up ones
+a confirmation. Firmware older than the command says so: Build + flash once.
+
 ## Hardware
 
 Asked in every mode, because it decides what fits: each module's CPU cost and the chain's total against the

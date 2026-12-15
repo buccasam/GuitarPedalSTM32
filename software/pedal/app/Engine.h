@@ -20,6 +20,14 @@ void Init(float sampleRate, float bpm);
 // Modules Init couldn't register (the registry was full): 0 when the chain fits
 size_t DroppedModules();
 
+// Main loop ("startup" command): back to what the pedal starts with at power-up. All: every parameter to its
+// default and no routes, then the start-up lines as Init runs them. Triggers: only the envelopes' trigger
+// settings (envN.measure, level, rearm, dlevel, drearm, window, floor, reset) from the start-up lines. Preset:
+// everything but those, which keep their values (the web app's preset and trigger file split the same way).
+// Footswitch latch states and the tempo carry on (unless the start-up lines set them).
+enum class StartupPart { All, Triggers, Preset };
+void Startup(StartupPart part);
+
 // Main loop: applies knob/switch routes and fires triggers (see ModMatrix::ControlUpdate).
 void ControlUpdate(uint32_t nowMs, ModMatrix::TriggerHandler onTapTempo);
 

@@ -432,6 +432,9 @@ details.module:not([open]) > summary { margin-bottom: 0; }
 .env-show.env4 input { accent-color: #d77cff; }
 .env-layer { border-left: 4px solid var(--layer); }
 .env-layer.off { opacity: .55; }
+/* Off now (Triggers tab): still editable, so faded only a little, and its header says why */
+.env-layer.env-off > :not(.panel-head) { opacity: .6; }
+.env-layer .panel-head .hint.warn { color: var(--warn); }
 .env-layer h3 { margin: 0; color: var(--layer); white-space: nowrap; }
 .env-layer .shape-row select { max-width: 190px; }
 .env-layer canvas { width: 100%; height: 70px; display: block; margin: 4px 0; }

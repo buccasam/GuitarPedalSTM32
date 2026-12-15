@@ -145,6 +145,7 @@
             <button id="preset-save" title="Save the current settings over the selected preset">Save</button>
             <button id="preset-saveas">Save as…</button>
             <button id="preset-undo" title="Go back to the preset as it was loaded or last saved">↶ Undo changes</button>
+            <button id="preset-frompedal" class="pedal-read" disabled title="Back to what the pedal has: needs the pedal connected (Live Pedal Mode) or the virtual pedal on">⤓ Read from pedal</button>
           </div>
           <div class="row-controls small">
             <button id="preset-edit" title="Show / edit the preset's commands">✎ Edit</button>
@@ -184,6 +185,7 @@
       <button id="chain-save">Save</button>
       <button id="chain-undo" title="Go back to the chain as it was last opened or saved">↶ Undo changes</button>
       <button id="chain-code">Show code</button>
+      <button id="chain-frompedal" class="pedal-read" disabled title="Back to what the pedal has: needs the pedal connected (Live Pedal Mode) or the virtual pedal on">⤓ Read from pedal</button>
       <span id="chain-msg"></span>
       <span class="tb-gap"></span>
       <button id="chain-build" class="not-live">Build</button>
@@ -261,7 +263,8 @@
             <h2 title="The trigger file in use"><span id="envfile-name"></span></h2>
             <span><select id="trigger-load" title="Load another trigger file: every chain and preset uses the one loaded"></select>
               <button id="envfile-save" title="Write the settings below into this file">Save</button>
-              <button id="envfile-saveas">Save as…</button></span>
+              <button id="envfile-saveas">Save as…</button>
+              <button id="trigger-frompedal" class="pedal-read" disabled title="Back to what the pedal has: needs the pedal connected (Live Pedal Mode) or the virtual pedal on">⤓ Read from pedal</button></span>
           </div>
           <div class="sub-status" id="trigger-status"></div>
           <p class="hint" id="envfile-info"></p>
@@ -298,7 +301,8 @@
           interface's input (turn it on top right: Virtual Pedal: ON). Not wired to any effect yet.</p>
         <div class="row-controls pitch-go-row">
           <div class="seg" id="pitch-source" title="File: the Sample Selector's sample or test sound, through the render tool. Live: your guitar through the audio interface, with the virtual pedal running"><button data-v="file" class="on">File</button><button data-v="live" class="local-only">Live</button></div>
-          <button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span></div>
+          <button id="pitch-go" class="primary">Detect</button><span id="pitch-msg" class="hint"></span>
+          <button id="pitch-frompedal" class="pedal-read" disabled title="Back to what the pedal has: needs the pedal connected (Live Pedal Mode) or the virtual pedal on">⤓ Read from pedal</button></div>
         <div class="row-controls rec-row live-only local-only">
           <input id="pitch-rec-name" placeholder="name, e.g. open-chords" spellcheck="false" title="Letters, digits, - _ . (spaces become -)">
           <button id="pitch-rec" title="Record the virtual pedal's input (your audio interface), dry. With the pitch detector listening, what it showed is saved next to it">⏺ Record</button>

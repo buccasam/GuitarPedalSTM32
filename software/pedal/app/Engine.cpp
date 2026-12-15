@@ -1,6 +1,7 @@
 #include "app/Engine.h"
 
 #include <cmath>
+#include <cstring>
 
 #include "app/Chain.h"
 #include "app/Commands.h"
@@ -79,6 +80,65 @@ void Init(float sampleRate, float bpm)
     for (const char *const *line = kCommonSetup; *line; line++) Commands_Run(*line, nullptr);
     for (const char *const *line = kChainEnvelope; *line; line++) Commands_Run(*line, nullptr);
     for (const char *const *line = kChainSetup; *line; line++) Commands_Run(*line, nullptr);
+}
+
+namespace {
+
+// An envelope's trigger setting (the trigger file's: tools/web/js/files.js TRIGGER_KEYS), by full id: env1.level
+bool IsTriggerParam(const char *id)
+{
+    static const char *const kKeys[] = {"measure", "level", "rearm", "dlevel", "drearm", "window", "floor", "reset"};
+    if (strncmp(id, "env", 3) != 0) return false;
+    const char *dot = strchr(id, '.');
+    if (!dot) return false;
+    for (const char *k : kKeys) {
+        if (strcmp(dot + 1, k) == 0) return true;
+    }
+    return false;
+}
+
+// A "set <id> <value>" line's id, copied into buf; false for any other line
+bool SetLineId(const char *line, char *buf, size_t size)
+{
+    if (strncmp(line, "set ", 4) != 0) return false;
+    const char *id = line + 4;
+    size_t n = strcspn(id, " ");
+    if (n == 0 || n >= size) return false;
+    memcpy(buf, id, n);
+    buf[n] = '\0';
+    return true;
+}
+
+void RunLines(const char *const *lines)
+{
+    for (; *lines; lines++) Commands_Run(*lines, nullptr);
+}
+
+}  // namespace
+
+void Startup(StartupPart part)
+{
+    char id[48];
+    if (part == StartupPart::Triggers) {
+        for (const char *const *line = kChainEnvelope; *line; line++) {
+            if (SetLineId(*line, id, sizeof(id)) && IsTriggerParam(id)) Commands_Run(*line, nullptr);
+        }
+        return;
+    }
+    // The preset alone: the trigger settings as they are now, put back afterwards
+    static float kept[ParamRegistry::kMaxParams];
+    for (size_t i = 0; i < registry.Count(); i++) kept[i] = registry.Get((int) i);
+    for (size_t i = 0; i < registry.Count(); i++) registry.Set((int) i, registry.Desc((int) i).def);
+    Commands_Run("unroute all", nullptr);
+    RunLines(kCommonSetup);
+    RunLines(kChainEnvelope);
+    RunLines(kChainSetup);
+    if (part == StartupPart::Preset) {
+        for (size_t i = 0; i < registry.Count(); i++) {
+            registry.FullId((int) i, id, sizeof(id));
+            if (IsTriggerParam(id)) registry.Set((int) i, kept[i]);
+        }
+    }
 }
 
 void ControlUpdate(uint32_t nowMs, ModMatrix::TriggerHandler onTapTempo)

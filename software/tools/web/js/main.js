@@ -137,8 +137,7 @@ function ask(text) {
 
 // Before something that would lose unsaved work (WORKFLOW.md, "Unsaved changes"): asks, saves what the user
 // says to. True to go on
-async function keepWork(action) {
-  const lose = session.wouldLose(action);
+async function keepWork(action, lose = session.wouldLose(action)) {
   if (!lose.length) return true;
   const a = await ask(`Save ${unsavedText(lose)} first? Unsaved changes are lost otherwise.`);
   if (a === 'cancel') return false;
@@ -538,6 +537,65 @@ async function sync() {
   log(`pedal: chain '${state.chain}', ${state.params.length} parameters, ${state.routes.length} routes`, 'info');
 }
 
+// ---- Read from pedal: back to what the pedal has, after too much fiddling ----
+// Every change already goes to the pedal as it's made, so what it has to give back is what it starts with at
+// power-up (the firmware's "startup" command): its start-up triggers or preset. For the Chain and Pitch
+// Detection tabs: the chain it runs (pitch detection is part of it), opened again from its file.
+
+// The pedal's start-up preset and triggers, by name: from the chain's file, when the chain it runs is the one open
+function pedalStartup() {
+  const s = session.chain?.name === state.chain ? session.chain.startup : null;
+  return { preset: s?.preset ?? '', trigger: s?.trigger || state.envelope || '' };
+}
+const READ_WHAT = { trigger: 'triggers', preset: 'preset', chain: 'chain', pitch: 'chain' };
+async function readFromPedal(kind) {
+  if (!link.connected) { log('Read from pedal: connect the pedal (Live Pedal Mode) or turn the virtual pedal on', 'err'); return; }
+  const start = pedalStartup();
+  if (kind === 'chain' || kind === 'pitch') {
+    const name = state.chain;
+    const other = shownChain() !== name;
+    const lose = session.unsaved().filter((u) => u.kind === 'chain');
+    if (lose.length) {
+      if (!(await keepWork('chain', lose))) return;
+    } else if (other && !confirm(`Open '${name}', the chain the pedal runs? '${shownChain()}' closes (it's saved).`)) return;
+    session.discardChainEdits();
+    editing.dirty = false;
+    chainPick.offPedal = '';
+    await openInEditor(name);
+    buildChainList();
+    showChainSettings();
+    showPedalChainNote();
+    log(`opened '${name}', the chain the pedal runs` + (session.chainState === 'needs-flash' ? ': as saved, which may not be what was flashed' : ''), 'info');
+    return;
+  }
+  const cur = kind === 'trigger' ? session.trigger : session.preset;
+  const startName = kind === 'trigger' ? start.trigger : start.preset;
+  const lose = session.unsaved().filter((u) => u.kind === kind);
+  if (lose.length) {
+    if (!(await keepWork(kind, lose))) return;
+  } else if (cur && cur.name !== startName
+    && !confirm(`Go back to the pedal's start-up ${READ_WHAT[kind]} (${startName || (kind === 'trigger' ? 'its defaults' : "the chain's own settings")})? `
+      + `'${cur.name}' stays saved, but isn't what the pedal plays any more.`)) return;
+  const r = await link.command(kind === 'trigger' ? 'startup triggers' : 'startup preset', { quiet: true });
+  if (!r.ok) {
+    log(`Read from pedal: ${r.error}` + (/unknown command/.test(r.error ?? '') ? ' (its firmware is older than this: Build + flash once)' : ''), 'err');
+    return;
+  }
+  await applyingDo(async () => { await sync(); });
+  if (kind === 'trigger') {
+    if (startName) session.openTrigger({ name: startName, builtin: lib.isBuiltin('trigger', startName) });
+    else session.trigger = null;
+    showEnvelopeInfo();
+  } else {
+    if (startName) session.openPreset({ name: startName, builtin: lib.isBuiltin('preset', startName, state.chain), madeFor: state.chain });
+    else session.closePreset();
+    await setPresetBaseline();
+  }
+  session.changed();
+  log(`the pedal's start-up ${READ_WHAT[kind]}` + (startName ? ` (${startName})` : '') + ': read back', 'info');
+}
+for (const kind of ['trigger', 'preset', 'chain', 'pitch']) $(`${kind}-frompedal`).addEventListener('click', () => readFromPedal(kind));
+
 function setOnline(online) {
   document.body.classList.toggle('offline', !online);
   const virtual = online && link.virtual;
@@ -548,6 +606,7 @@ function setOnline(online) {
   $('vconnect').title = virtual ? 'Click to stop the virtual pedal' : 'Click to start it: pick the audio interface';
   $('vconnect').disabled = online && !virtual;
   showPedalBadge();
+  for (const b of document.querySelectorAll('.pedal-read')) b.disabled = !online;
   if (!online) detectPedal();
   // The Play tab looks the same as offline: the chain picker stays, and switches the virtual pedal's chain
   document.body.classList.toggle('virtual', virtual);
@@ -1548,7 +1607,18 @@ function rangeRow(p, i, value) {
 const STAGES = ['idle', 'attack', 'hold', 'release'];
 const envParam = (env, key) => state.byId.get(`${env}.${key}`);
 const hasEnvelopes = () => state.byId.has('env1.level');
-const envOn = (env) => (envParam(env, 'on')?.value ?? 1) >= 0.5;  // Firmware without env.on: always on
+// Whether an envelope is on now: env.on, or where the control swept onto it puts it (five_band_clip: FS1, latched,
+// range 0..1 on env1.on). Firmware without env.on: always on
+const envOnRoute = (env) => state.routes.find((r) => r.dest === `${env}.on` && r.mode === 'range');
+function envOn(env) {
+  const p = envParam(env, 'on');
+  if (!p) return true;
+  const r = envOnRoute(env);
+  if (!r) return p.value >= 0.5;
+  let s = state.sources[r.src] ?? 0;
+  if (isLfo(r.src)) s = (s + 1) / 2;
+  return r.lo + (r.hi - r.lo) * s >= 0.5;
+}
 // A stepped setting's label now
 const envLabel = (env, key) => {
   const p = envParam(env, key);
@@ -1564,8 +1634,8 @@ const SOURCE_TEXT = { level: 'the instrument', exp: 'the expression pedal' };
 // Why an envelope is off, for the graph: what turns it on (a footswitch routed to env.on, as five_band_clip's FS1)
 function envOffText(env) {
   if (envOn(env)) return '';
-  const by = state.routes.filter((r) => r.dest === `${env}.on`).map((r) => SHORT[r.src] ?? r.src.toUpperCase());
-  return by.length ? `off: ${by.join(' or ')} turns it on` : `off (${env}.on is 0)`;
+  const r = envOnRoute(env);
+  return r ? `off: ${SHORT[r.src] ?? r.src.toUpperCase()} turns it on (the preset's route)` : 'off in this preset (Envelope Shape: On)';
 }
 const scope = new EnvScope($('env-scope'), {
   // An envelope the expression pedal fires has no line on the input level. One switched off keeps its lines,
@@ -1592,9 +1662,11 @@ function drawEnvCurves() {
   });
 }
 
+const envCardShows = [];
 function buildEnvelope() {
   for (const id of ['env-global', 'env-layers', 'shape-layers']) $(id).innerHTML = '';
   envCurves.length = 0;
+  envCardShows.length = 0;
   if (!hasEnvelopes()) {
     $('env-global').append(h('p', { className: 'hint', textContent: 'This chain\'s firmware has no input envelopes: rebuild it.' }));
     return;
@@ -1619,9 +1691,15 @@ function buildEnvelope() {
     }
     const show = () => {
       const src = envSource(env);
-      fired.textContent = `this preset fires it by ${SOURCE_TEXT[src]}` + (src === 'exp' ? ': nothing to calibrate' : '');
+      const off = envOffText(env);
+      const text = off ? `⚠ ${off[0].toUpperCase()}${off.slice(1)}: it doesn't fire`
+        : `this preset fires it by ${SOURCE_TEXT[src]}` + (src === 'exp' ? ': nothing to calibrate' : '');
+      if (fired.textContent !== text) fired.textContent = text;
+      fired.classList.toggle('warn', Boolean(off));
+      card.classList.toggle('env-off', Boolean(off));
     };
     if (envParam(env, 'source')) addRow(`${env}.source`, show);
+    envCardShows.push(show);  // Again as the footswitch or toggle that turns it on moves (envLoop)
     show();
     $('env-layers').append(card);
 
@@ -1730,6 +1808,7 @@ $('env-span').addEventListener('change', (e) => { scope.span = +e.target.value; 
 (function envLoop() {
   if ($('tab-env').classList.contains('active')) {
     scope.draw();
+    for (const show of envCardShows) show();
     const { peak, last } = scope.stats();
     const db = (v) => (v > -120 ? `${v.toFixed(1)} dB` : '–');
     $('env-readout').textContent = last
