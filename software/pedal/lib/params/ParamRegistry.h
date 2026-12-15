@@ -16,13 +16,19 @@
 
 #include "lib/Module.h"
 
+// The bench tool puts every module there is in one chain (tools/bench/Makefile): it needs far more room than a pedal
+#ifndef PEDAL_MAX_MODULES
+#define PEDAL_MAX_MODULES 32
+#define PEDAL_MAX_PARAMS  224
+#endif
+
 class ParamRegistry {
 public:
     // The chain's modules plus the global ones (LEDs, its LFOs and envelopes). 16 was too few: a chain of 11
     // modules lost the envelopes.
-    static constexpr size_t kMaxModules = 32;
+    static constexpr size_t kMaxModules = PEDAL_MAX_MODULES;
     // A chain of 11 modules already has over 100 with the global ones; 4 envelopes have 20 each
-    static constexpr size_t kMaxParams  = 224;
+    static constexpr size_t kMaxParams  = PEDAL_MAX_PARAMS;
 
     // Registers a module and sets its parameters to their defaults. False if the registry is full.
     bool Add(Module &module);

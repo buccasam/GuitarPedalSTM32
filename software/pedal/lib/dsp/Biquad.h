@@ -1,7 +1,7 @@
 // Biquad filters: the building block for low-pass, high-pass and band-pass effects.
 //
 // Biquad: one second-order section (12 dB/oct), coefficients from the RBJ "Audio EQ Cookbook",
-// run in transposed direct form II.
+// run in transposed direct form II. Set makes a low or high-pass; SetEq, an equaliser's band: a bell (Peak) or a shelf.
 //
 // BiquadCascade: 1..4 sections in series, for 12, 24, 36 or 48 dB/oct. The sections use Butterworth
 // Q values, so with q = 0.707 the response is maximally flat (-3 dB at freq) at any slope. Raising q
@@ -9,10 +9,12 @@
 #pragma once
 
 enum class FilterType { Lowpass, Highpass };
+enum class EqType { Peak, LowShelf, HighShelf };
 
 class Biquad {
 public:
     void Set(FilterType type, float freq, float q, float sampleRate);
+    void SetEq(EqType type, float freq, float gainDb, float q, float sampleRate);
     void Reset() { z1_ = z2_ = 0.0f; }
 
     float Process(float x)

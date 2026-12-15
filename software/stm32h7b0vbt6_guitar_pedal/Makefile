@@ -27,11 +27,13 @@ OBJCOPY := $(TOOLCHAIN)objcopy
 SIZE    := $(TOOLCHAIN)size
 
 DAISYSP := ../deps/DaisySP/Source
+# Other people's code that effects wrap: #include "airwindows/src/..." from a wrapper, which compiles it
+DEPS    := ../deps
 UTIL    := ../util
 # Our own code: platform/ (hardware), app/ (the pedal). See ARCHITECTURE.md
 PEDAL   := ../pedal
 
-C_SRCS   := $(shell find Core Drivers -name '*.c')
+C_SRCS   := $(shell find Core Drivers -name '*.c') $(shell find $(PEDAL)/effects -name '*.c')
 # Chain to build: one file in $(CHAIN_DIR) (make CHAIN=<name>). Every envelope file in $(ENV_DIR) goes in.
 CHAIN_DIR := $(PEDAL)/app/chains
 ENV_DIR   := $(PEDAL)/app/envelopes
@@ -53,7 +55,7 @@ DEFS += -DPEDAL_BENCH_PITCH
 endif
 INCS := -ICore/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc/Legacy \
         -IDrivers/CMSIS/Device/ST/STM32H7xx/Include -IDrivers/CMSIS/Include \
-        -I$(PEDAL) -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL)
+        -I$(PEDAL) -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL) -isystem $(DEPS) -isystem $(DEPS)/mutable
 COMMON := $(MCU) $(DEFS) $(INCS) -g3 -ffunction-sections -fdata-sections -Wall -MMD -MP --specs=nano.specs
 
 CFLAGS   := $(COMMON) -std=gnu11 -O0
@@ -76,6 +78,8 @@ all: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).hex $(OUT)/$(TARGET).bin
 $(CHAIN_OBJ): $(CHAIN_DIR)/$(CHAIN).cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(ENV_OBJS): $(OUT)/envelopes/%.o: $(ENV_DIR)/% ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 
+# C under pedal/ is an effect's audio code: for speed, as the C++ (the drivers are built -O0)
+$(BUILD)/_up/pedal/%: CFLAGS := $(COMMON) -std=gnu11 -O3
 $(BUILD)/_up/%.c.o: ../%.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/_up/%.cpp.o: ../%.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@

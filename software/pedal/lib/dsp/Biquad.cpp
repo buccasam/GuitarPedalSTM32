@@ -21,6 +21,36 @@ void Biquad::Set(FilterType type, float freq, float q, float sampleRate)
     a2_ = (1.0f - alpha) / a0;
 }
 
+void Biquad::SetEq(EqType type, float freq, float gainDb, float q, float sampleRate)
+{
+    const float w0 = 2.0f * 3.14159265f * freq / sampleRate;
+    const float cosw = cosf(w0), alpha = sinf(w0) / (2.0f * q);
+    const float a = powf(10.0f, gainDb / 40.0f);
+    float a0;
+
+    if (type == EqType::Peak) {
+        a0 = 1.0f + alpha / a;
+        b0_ = 1.0f + alpha * a;
+        b1_ = a1_ = -2.0f * cosw;
+        b2_ = 1.0f - alpha * a;
+        a2_ = 1.0f - alpha / a;
+    } else {
+        const float side = type == EqType::LowShelf ? 1.0f : -1.0f;  // A high shelf is a low one mirrored
+        const float c = side * cosw, beta = 2.0f * sqrtf(a) * alpha;
+        a0 = (a + 1.0f) + (a - 1.0f) * c + beta;
+        b0_ = a * ((a + 1.0f) - (a - 1.0f) * c + beta);
+        b1_ = side * 2.0f * a * ((a - 1.0f) - (a + 1.0f) * c);
+        b2_ = a * ((a + 1.0f) - (a - 1.0f) * c - beta);
+        a1_ = side * -2.0f * ((a - 1.0f) + (a + 1.0f) * c);
+        a2_ = (a + 1.0f) + (a - 1.0f) * c - beta;
+    }
+    b0_ /= a0;
+    b1_ /= a0;
+    b2_ /= a0;
+    a1_ /= a0;
+    a2_ /= a0;
+}
+
 void BiquadCascade::Set(FilterType type, float freq, float q, int stages, float sampleRate)
 {
     if (stages < 1) stages = 1;

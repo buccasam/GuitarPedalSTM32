@@ -7,6 +7,8 @@
 CHAIN   ?= flinch
 PEDAL   := ../../pedal
 DAISYSP := ../../deps/DaisySP/Source
+# Other people's code that effects wrap: #include "airwindows/src/..." from a wrapper, which compiles it
+DEPS    := ../../deps
 MINIAUDIO := ../../deps/miniaudio
 BUILD   := build
 # The chain's folder: the web app builds its users' own chains from elsewhere (serve.py, cache/user/chains)
@@ -29,8 +31,10 @@ ifeq ($(origin CC),default)
 CC       := gcc
 endif
 CXX      ?= g++
-CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -DPEDAL_BENCH_PITCH -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility
+CXXFLAGS := -std=gnu++20 -O2 -g -Wall -Wextra -MMD -MP -DPEDAL_BENCH_PITCH -I. -I$(PEDAL) -isystem $(DAISYSP) -isystem $(DAISYSP)/Utility -isystem $(DEPS) -isystem $(DEPS)/mutable
 CFLAGS   := -O2 -g -MMD -MP -isystem $(MINIAUDIO)
+# For C files under pedal/: an effect can be written in C, with a C++ wrapper (DEVELOPMENT.md, "Porting an effect")
+PEDAL_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -MMD -MP -I$(PEDAL) -isystem $(DEPS) -isystem $(DEPS)/mutable
 
 # Every .cpp under a folder (make's own wildcard: see tools/render/Makefile)
 rwildcard = $(foreach d,$(wildcard $(1:=/*)),$(call rwildcard,$d,$2) $(filter $(subst *,%,$2),$d))
@@ -41,7 +45,7 @@ SRCS := vpedal.cpp Platform.cpp AudioIO.cpp LivePitch.cpp \
         $(PEDAL)/app/App.cpp $(PEDAL)/app/Remote.cpp $(PEDAL)/app/Bench.cpp $(PEDAL)/app/Engine.cpp $(PEDAL)/app/Commands.cpp \
         $(CHAIN_DIR)/$(CHAIN).cpp $(wildcard $(PEDAL)/app/envelopes/*.cpp) \
         $(PEDAL)/platform/Footswitch.cpp $(PEDAL)/platform/Toggle.cpp \
-        $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) \
+        $(call rwildcard,$(PEDAL)/lib $(PEDAL)/effects,*.cpp) $(call rwildcard,$(PEDAL)/effects,*.c) \
         $(call rwildcard,$(DAISYSP),*.cpp)
 
 ifneq ($(wildcard $(MINIAUDIO)/miniaudio.h),)
@@ -65,6 +69,8 @@ $(BUILD)/obj/_up/_up/deps/%: CXXFLAGS += -w
 $(BUILD)/obj/miniaudio.c.o: CFLAGS += -w
 
 $(BUILD)/obj/_up/_up/%.cpp.o: ../../%.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
+# An effect's own C files (effects/**/*.c). Their warnings show, as our C++'s do
+$(BUILD)/obj/_up/_up/%.c.o: ../../%.c ; @mkdir -p $(@D); $(CC) $(PEDAL_CFLAGS) -c $< -o $@
 $(BUILD)/obj/%.cpp.o: %.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/obj/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
 

@@ -1,5 +1,8 @@
 // Sums up to eight signals with a gain each, then a master gain: out = (a * gainA + ... + h * gainH) * master.
 //
+// Name: Mixer
+// Groups: Mixing
+//
 // The chain says how many channels it uses: Mixer blend("blend", 4) has inputs A-D and only their gains
 // (default 2: A and B, as it always had).
 //

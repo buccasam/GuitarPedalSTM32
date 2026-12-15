@@ -90,7 +90,13 @@ uint32_t TimeModule(Module &m, const float *params, const float *common)
     uint64_t cycles = 0, frames = 0;
     for (size_t b = 0; b < kWarm + kTimed; b += PEDAL_BENCH_BATCH) {
         for (size_t k = 0; k < PEDAL_BENCH_BATCH; k++) memcpy(work + k * kBlockFrames, NextInput(kBlockFrames), sizeof(float) * kBlockFrames);
+        // Between the timed blocks the pedal plays on, at its own settings. Going back to these can cost extra (an
+        // effect that empties its buffers when a setting changes), so one block does that first
+        float settle[kBlockFrames] = {};
         AudioIO_Lock();
+        m.Update(params, BenchContext());
+        if (common) m.UpdateCommon(common);
+        m.BenchRun(settle, kBlockFrames);
         uint32_t start = Timing_Cycles();
         for (size_t k = 0; k < PEDAL_BENCH_BATCH; k++) {
             m.Update(params, BenchContext());
@@ -158,8 +164,8 @@ void BenchFx()
     PrintPercent(base);
     Console_Printf("\n  base ");
     PrintPercent(base);
-    Console_Printf(" (%lu cycles/s): mod matrix, LFOs, envelopes, smoothing; every chain has it (module updates "
-                   "excluded: they are in each fx figure)\n", (unsigned long) base);
+    Console_Printf(" (%lu cycles/s): mod matrix, LFOs, envelopes, smoothing; every chain has it", (unsigned long) base);
+    Console_Printf(" (module updates excluded: they are in each fx figure)\n");  // Apart: a longer line gets cut off
 
     // Then each module at its worst: its defaults, each parameter at its min and its max (the others at their
     // defaults), all at min, all at max. An effect is on with mix 50 % (the dry blend costs a little too)
