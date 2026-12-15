@@ -230,6 +230,7 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 /* Another chain loading: the old one isn't shown meanwhile */
 #tab-chain.loading .chain-body, #tab-chain.loading .module-panel { display: none; }
 .chain-loading { flex: 1; display: flex; align-items: center; justify-content: center; color: var(--dim); font-size: 15px; }
+.chain-loading[hidden] { display: none; }
 .chain-loading::before { content: ''; width: 16px; height: 16px; margin-right: 10px; border: 2px solid var(--line);
   border-top-color: var(--accent); border-radius: 50%; animation: spin 0.9s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
