@@ -160,6 +160,16 @@ main { flex: 1; min-height: 0; }
 .module-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); column-gap: 28px; align-items: start; }
 .module-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); column-gap: 28px; align-items: start; }
 .module-grid .module-rows { grid-template-columns: 1fr; }
+/* Preset screen: an effect per card, one column of settings each, two or more side by side; moved by the handle */
+.effect-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: 10px; align-items: start; }
+.effect-grid .module-rows, .env-settings-grid .module-rows { grid-template-columns: 1fr; }
+.effect-card { margin: 0; background: #1b1f24; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 8px; }
+.effect-card > summary { margin-bottom: 4px; }
+.effect-card.dragging { opacity: .45; outline: 1px dashed var(--accent); }
+.drag-handle { cursor: grab; color: var(--dim); padding: 0 2px; user-select: none; touch-action: none; }
+.drag-handle:hover { color: var(--text); }
+.env-settings-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); column-gap: 20px; align-items: start; }
+#params-layout-reset { margin-left: auto; padding: 2px 8px; font-size: 12px; }
 .chain-pick { margin-left: 8px; color: var(--dim); display: flex; align-items: center; gap: 6px; }
 .chain-pick select { min-width: 110px; max-width: 170px; color: var(--text); }
 

@@ -1029,7 +1029,14 @@ function buildParams() {
   const groups = [...state.modules()];
   const lfos = groups.filter(([m]) => isLfo(m));
   const leds = groups.filter(([m]) => m === 'led');
-  for (const [module, params] of groups.filter(([m]) => !isLfo(m) && m !== 'led' && !isEnvModule(m))) root.append(moduleBox(module, params));
+  // The effects: a card each, side by side, in the order they were dragged into (per chain), else the chain's
+  const effects = groups.filter(([m]) => !isLfo(m) && m !== 'led' && !isEnvModule(m));
+  const order = effectOrder()[state.chain] ?? [];
+  const at = (m) => (order.includes(m) ? order.indexOf(m) : order.length + effects.findIndex(([x]) => x === m));
+  effects.sort(([a], [b]) => at(a) - at(b));
+  const grid = h('div', { className: 'effect-grid' }, ...effects.map(([module, params]) => effectCard(moduleBox(module, params), module)));
+  root.append(grid);
+  $('params-layout-reset').hidden = !order.length;
   if (hasEnvelopes()) root.append(h('h2', { className: 'section-title', textContent: 'Input envelope' }), envBox());
   if (lfos.length) {
     root.append(h('h2', { className: 'section-title', textContent: 'LFOs' }),
@@ -1130,7 +1137,7 @@ function envBox() {
   for (const e of ENVS) for (const k of ['level', 'dlevel', 'measure', 'explevel']) if (envParam(e, k)) addRow(`${e}.${k}`, showTriggerNote);
   showTriggerNote();
   box.append(h('p', { className: 'trigger-note' }, noteText, cal));
-  ENVS.forEach((e, i) => box.append(envSettingsBox(e, `Envelope ${i + 1}`)));
+  box.append(h('div', { className: 'env-settings-grid' }, ...ENVS.map((e, i) => envSettingsBox(e, `Envelope ${i + 1}`))));
   return box;
 }
 
@@ -1154,6 +1161,54 @@ function envSettingsBox(module, title) {
   const order = ['on', 'source', 'explevel'];
   params.sort((a, b) => (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99));
   box.append(h('div', { className: 'module-rows' }, ...params.map((p) => paramRow(p))));
+  return box;
+}
+
+// The effect cards' order on the Preset screen, per chain: {chain: [module names]} (dragged by their handle)
+const EFFECT_ORDER_KEY = 'pedal.effectOrder';
+const effectOrder = () => { try { return JSON.parse(localStorage.getItem(EFFECT_ORDER_KEY) || '{}'); } catch { return {}; } };
+function saveEffectOrder(order) {
+  const all = effectOrder();
+  if (order) all[state.chain] = order;
+  else delete all[state.chain];
+  localStorage.setItem(EFFECT_ORDER_KEY, JSON.stringify(all));
+  $('params-layout-reset').hidden = !order;
+}
+$('params-layout-reset').addEventListener('click', () => { saveEffectOrder(null); buildParams(); });
+
+let draggedCard = null;
+// A module box as a card that can be dragged among the others by its handle. Only the handle starts a drag, so
+// the sliders inside still slide
+function effectCard(box, module) {
+  box.classList.add('effect-card');
+  box.dataset.module = module;
+  const handle = h('span', { className: 'drag-handle', textContent: '⠿', title: 'Drag to move this card' });
+  handle.addEventListener('pointerdown', () => { box.draggable = true; });
+  handle.addEventListener('pointerup', () => { box.draggable = false; });  // A click, not a drag
+  handle.addEventListener('click', (e) => e.preventDefault());  // Not a fold
+  box.querySelector('summary').prepend(handle);
+  box.addEventListener('dragstart', (e) => {
+    draggedCard = box;
+    box.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', module);
+  });
+  box.addEventListener('dragend', () => {
+    box.draggable = false;
+    box.classList.remove('dragging');
+    draggedCard = null;
+    saveEffectOrder([...box.parentElement.children].map((c) => c.dataset.module));
+  });
+  box.addEventListener('dragover', (e) => {
+    if (!draggedCard || draggedCard === box) return;
+    e.preventDefault();
+    // The left half of a card: before it; the right half: after (the grid flows left to right, then down)
+    const r = box.getBoundingClientRect();
+    const before = e.clientX < r.left + r.width / 2;
+    const ref = before ? box : box.nextSibling;
+    if (ref !== draggedCard && draggedCard.nextSibling !== ref) box.parentElement.insertBefore(draggedCard, ref);
+  });
+  box.addEventListener('drop', (e) => e.preventDefault());
   return box;
 }
 
