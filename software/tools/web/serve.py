@@ -530,11 +530,27 @@ def envelope_source(name, lines):
 # ---- Modules a chain can use ----
 
 CLASS_RE = re.compile(r'^class\s+(\w+)\s*:\s*public\s+(\w+)', re.M)
+# What a module's header says about it, in its first comment, for the page's list of effects:
+#   // Name: Tape Delay                      (several classes in one file: Lpf = Low-pass, Hpf = High-pass)
+#   // Groups: Delay, Tape & Lo-Fi           what it does: as many as fit
+#   // Source: DaisySP                       whose code it is, if not this project's; Upstream and License go with it
+TAG_RE = re.compile(r'^// (Name|Groups|Source|Upstream|License): (.*)$', re.M)
+OWN_SOURCE = 'Built in'
+
+
+def module_tags(text, cls):
+    tags = {k.lower(): v.strip() for k, v in TAG_RE.findall(text.split('#pragma once')[0])}
+    name = tags.get('name', cls)
+    if ' = ' in name:
+        name = dict(part.split(' = ', 1) for part in name.split(', ')).get(cls, cls)
+    return {'name': name, 'groups': [g.strip() for g in tags.get('groups', '').split(',') if g.strip()],
+            'source': tags.get('source', OWN_SOURCE), 'upstream': tags.get('upstream', ''), 'license': tags.get('license', '')}
 
 
 def modules():
     """Every concrete Effect or Source whose constructor takes just a name, plus Mixer."""
     found = {}  # class -> (base, header, description, extra-arg constructor?)
+    tags = {}
     for root in (os.path.join(PEDAL, 'effects'), os.path.join(PEDAL, 'lib', 'dsp')):
         for dirpath, _, files in os.walk(root):
             for f in sorted(files):
@@ -550,6 +566,7 @@ def modules():
                     cls, base = m.group(1), m.group(2)
                     needs_more = re.search(r'\b%s\s*\(\s*const char\s*\*\s*\w+\s*,' % cls, text) is not None
                     found[cls] = (base, header, desc, needs_more)
+                    tags[cls] = module_tags(text, cls)
 
     def kind(cls):
         seen = set()
@@ -562,15 +579,15 @@ def modules():
     for cls, (base, header, desc, needs_more) in sorted(found.items()):
         k = 'mixer' if cls == 'Mixer' else kind(cls)
         if k and (not needs_more or cls == 'Mixer'):  # Mixer's channel count has a default
-            out.append({'cls': cls, 'kind': k, 'header': header, 'desc': desc})
+            out.append({'cls': cls, 'kind': k, 'header': header, 'desc': desc, **tags[cls]})
     return out
 
 
 # ---- Every module's parameters, for the chain editor ----
 #
 # What a module's parameters are (names, ranges, defaults, labels) is in its C++ and only the pedal's code knows
-# it exactly: so the render tool is built once for a chain with one of every module (tools/bench's), and asked.
-# Rebuilt only when the module list changes; make rebuilds what changed in the modules' code.
+# it exactly: so the bench tool, which has one of every module (tools/bench), is built and asked. Rebuilt only
+# when the module list changes; make rebuilds what changed in the modules' code.
 
 catalog_lock = threading.Lock()
 _catalog = {}  # The chain's source -> {'modules': {instance: class}, 'lines': `list` output}
@@ -578,24 +595,18 @@ _catalog = {}  # The chain's source -> {'modules': {instance: class}, 'lines': `
 
 def module_params():
     mods = modules()
-    source = bench_module().all_modules_source(mods)
+    bench = bench_module()
+    source = bench.all_modules_source(mods)
     with catalog_lock:
         if source not in _catalog:
-            ws = Workspace(os.path.join(CACHE, 'catalog'))
-            path = ws.chain_target('catalog')
-            old = None
-            if os.path.exists(path):
-                with open(path, encoding='utf-8') as f:
-                    old = f.read()
-            if old != source:
-                with open(path, 'w', encoding='utf-8', newline='\n') as f:
-                    f.write(source)
-            r = run([ws.render_exe('catalog'), '--cmd', 'list'], timeout=120)
-            if not r['ok']:
-                raise ValueError('could not read the modules\' parameters: ' + r['err'][-500:])
+            try:
+                with bench_lock:
+                    out = bench.list_modules(mods)
+            except RuntimeError as e:
+                raise ValueError('could not read the modules\' parameters: ' + str(e)[-500:])
             _catalog.clear()
             _catalog[source] = {'modules': {'m%d' % i: m['cls'] for i, m in enumerate(mods)},
-                                'lines': [l for l in r['out'].split('\n') if l.startswith('param m')]}
+                                'lines': [l for l in out.split('\n') if l.startswith('param m')]}
         return _catalog[source]
 
 
@@ -847,6 +858,10 @@ def make(ws, chain, target=None):
     lines = (r['out'] + r['err']).splitlines()
     keep = [l for l in lines if len(l) < 300 and re.search(r'error|warning|Error|text\s+data|pedal\.elf|Verified|\*\* ', l)]
     r['log'] = '\n'.join(keep[-60:]) if r['ok'] else '\n'.join(lines[-80:])
+    too_big = oversize('\n'.join(lines)) if not r['ok'] else ''
+    if too_big:
+        r['tooBig'] = too_big
+        r['log'] = too_big
     size = re.search(r'^\s*(\d+)\s+(\d+)\s+(\d+)\s+\d+\s+\w+\s+\S*pedal\.elf', r['out'], re.M)
     if size:
         r['flash'] = int(size.group(1)) + int(size.group(2))
@@ -854,6 +869,22 @@ def make(ws, chain, target=None):
     if r['ok']:
         cpu_store_flash(ws, chain)
     return r
+
+
+def oversize(log):
+    """The linker's "region `RAM' overflowed by 406864 bytes", in words ('' if the build failed for another reason)"""
+    bench = bench_module()
+    caps = {'FLASH': ('flash', bench.FLASH_BYTES), 'RAM': ('RAM', bench.RAM_BYTES)}
+    parts = []
+    for region, over in re.findall(r"region `(\w+)' overflowed by (\d+) bytes", log):
+        if region in caps:
+            what, cap = caps[region]
+            need = cap + int(over)
+            parts.append('%.0f kB of %s, %.0f%% of its %.0f kB' % (need / 1024, what, 100 * need / cap, cap / 1024))
+    if not parts:
+        return ''
+    return ("This chain is too big for the v3.x pedal: it needs %s. It can't be flashed, but it does play in the "
+            'virtual pedal and in Sample mode.' % ' and '.join(parts))
 
 
 def cpu_store_flash(ws, chain):

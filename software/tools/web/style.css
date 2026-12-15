@@ -42,6 +42,7 @@ header button { white-space: nowrap; }
 .session-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 6px 16px; border-bottom: 1px solid var(--line); background: var(--panel); }
 /* The pickers give way first, so the top bar fits on one line where it can (and wraps where it can't) */
 .session-pick select { max-width: 140px; min-width: 0; text-overflow: ellipsis; }
+.session-pick #hw-select { max-width: 280px; }  /* Its memory is at the end */
 .session-pick { color: var(--dim); font-size: 12px; display: flex; align-items: center; gap: 4px; }
 #mode-btn { color: var(--text); font-weight: 600; }
 .status { margin-left: auto; display: flex; gap: 10px; align-items: center; color: var(--dim); }
@@ -312,6 +313,14 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 .sb-form { display: grid; grid-template-columns: auto 1fr; gap: 6px 10px; padding: 2px 12px 10px; align-items: center; }
 .sb-form label { display: contents; color: var(--dim); font-size: 13px; }
 .sb-form input, .sb-form select { width: 100%; min-width: 0; }
+.tree .item .src { font-size: 10px; color: var(--dim); white-space: nowrap; }
+.tree .item .tag.warn { color: var(--warn); border-color: var(--warn); white-space: nowrap; }
+.palette-by { display: flex; align-items: center; gap: 6px; margin: 0 12px 6px; font-size: 12px; color: var(--dim); }
+.palette-by select { flex: 1; min-width: 0; }
+.cpu-head b.over { color: var(--err); }
+.mp-head .from { flex-basis: 100%; }
+.mp-head .from a { color: var(--accent); }
+.cpu-box .hint.err { color: var(--err); }
 #palette-search { margin: 0 12px 6px; width: calc(100% - 24px); padding: 4px 8px; }
 #chain-sidebar .hint { padding: 0 12px 8px; }
 .graph-wrap { flex: 1; overflow: auto; background:
@@ -510,7 +519,7 @@ body.hosted .local-only { display: none !important; }
 /* The chain editor's module panel: the block clicked, its parameters and their ranges */
 .module-panel { border-top: 1px solid var(--line); background: var(--panel); padding: 8px 14px 10px; max-height: 38vh; overflow: auto; }
 .module-panel[hidden] { display: none; }
-.module-panel .mp-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.module-panel .mp-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 10px; margin-bottom: 6px; }
 .module-panel .mp-head .close { margin-left: auto; }
 .module-panel table { border-collapse: collapse; font-size: 12px; width: 100%; }
 .module-panel th { text-align: left; color: var(--dim); font-weight: 600; padding: 3px 10px 3px 0; border-bottom: 1px solid var(--line); }

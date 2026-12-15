@@ -308,8 +308,33 @@ Linker script and memory map
             with open(path, 'w') as f:
                 f.write(self.MAP)
             sizes, total = bench.map_sizes(path)
-        self.assertEqual(sizes, {'pedal/app/Engine.cpp': 0x100, 'pedal/effects/filters/Filters.cpp': 0x90})
+        self.assertEqual(sizes, {'pedal/app/Engine.cpp': 0x100, 'pedal/effects/filters/Filters.cpp': 0x90, 'libm/powf': 0x80})
         self.assertEqual(total, 0x210)
+
+    def test_module_tags(self):
+        """Every effect says where it belongs in the page's list, and a ported one whose code it is"""
+        types = {'Drive', 'Amp & Cab', 'Dynamics', 'EQ & Filters', 'Modulation', 'Pitch', 'Delay', 'Reverb', 'Ambient',
+                 'Tape & Lo-Fi', 'Rhythm & Loop', 'Sources', 'Mixing'}  # main.js's TYPE_ORDER
+        names = set()
+        for m in serve.modules():
+            self.assertTrue(m['groups'] and set(m['groups']) <= types, m)
+            self.assertNotIn((m['source'], m['name']), names)
+            names.add((m['source'], m['name']))
+            if m['source'] != serve.OWN_SOURCE:
+                self.assertTrue(m['license'] and m['upstream'].startswith('https://'), m)
+        self.assertIn((serve.OWN_SOURCE, 'Low-pass (LPF)'), names)
+
+    def test_oversize(self):
+        log = "ld: region `FLASH' overflowed by 32768 bytes\nld: region `RAM' overflowed by 262144 bytes"
+        self.assertIn('160 kB of flash, 125% of its 128 kB and 1280 kB of RAM, 125% of its 1024 kB', serve.oversize(log))
+        self.assertEqual('', serve.oversize('error: expected ;'))
+
+    def test_object_key(self):
+        """A linker map's files: our own, DaisySP's and the maths library's count; the rest is the engine's"""
+        key = serve.bench_module().object_key
+        self.assertEqual('pedal/effects/gain/Gain.cpp', key('build/_up/pedal/effects/gain/Gain.cpp.o'))
+        self.assertEqual('libm/pow', key('C:/tools/thumb/v7e-m+dp/hard\\libm.a(libm_a-pow.o)'))
+        self.assertIsNone(key('/lib/libc_nano.a(libc_a-memcpy.o)'))
 
     def test_module_objects(self):
         """A module's code: its source and the DSP code it includes; Bpf, Hpf and Lpf share theirs"""

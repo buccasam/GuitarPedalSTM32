@@ -13,7 +13,7 @@ import { check, generate, parseSetup, parseEnvelope, chainExtras, missingSources
 import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
-import { Session, MODES, HARDWARE } from './session.js';
+import { Session, MODES, HARDWARE, hardwareName } from './session.js';
 import { chainKey, parseCommands, writeCommands, isTriggerLine, isTriggerKey, isShapeKey, presetLines, shapeOf, applyShape, splitEnvelopeFile,
   fileName, parseChain, writeChain, startupLines, TRIGGER_KEYS, validFolder } from './files.js';
 import { Library, BrowserStore, FolderStore, rememberFolder, rememberedFolder, canPickFolder } from './folder.js';
@@ -308,7 +308,7 @@ function showSession() {
 }
 
 // The hardware, in the header: decides the CPU budget
-for (const [k, v] of Object.entries(HARDWARE)) $('hw-select').append(h('option', { value: k, textContent: `${v.label} (${v.chip})` }));
+for (const k of Object.keys(HARDWARE)) $('hw-select').append(h('option', { value: k, textContent: hardwareName(k) }));
 $('hw-select').addEventListener('change', (e) => {
   session.setHardware(e.target.value);
   editor.draw(); buildPalette(); showInspector();
@@ -2354,44 +2354,67 @@ function remembered(details, key, byDefault = true) {
 }
 for (const d of document.querySelectorAll('#chain-sidebar .sb-sec')) remembered(d, 'sec:' + d.dataset.sec);
 
-// The effects, by what they do. A module not named here goes under its kind
-const EFFECT_GROUPS = [
-  ['Modulation', ['Chorus', 'Flanger', 'Tremolo', 'Detune']],
-  ['Filters', ['Lpf', 'Hpf', 'Bpf']],
-  ['Drive & Dynamics', ['Gain', 'SoftClip', 'Rectifier']],
-  ['Time & Rhythm', ['Flinch']],
-  ['Sources', ['Oscillator', 'Synth']],
-  ['Mixing', ['Mixer', 'multiply']],
-];
-const EFFECT_NAMES = { Lpf: 'Low-pass (LPF)', Hpf: 'High-pass (HPF)', Bpf: 'Band-pass (BPF)', SoftClip: 'Soft Clip',
-  multiply: '× Multiply (ring mod)' };
+// The effects' groups, in this order: by what they do (an effect can be in several), or by whose code they are. Each
+// effect's header says which it's in (serve.py's module_tags); one that doesn't goes under its kind
+const TYPE_ORDER = ['Drive', 'Amp & Cab', 'Dynamics', 'EQ & Filters', 'Modulation', 'Pitch', 'Delay', 'Reverb', 'Ambient',
+  'Tape & Lo-Fi', 'Rhythm & Loop', 'Sources', 'Mixing'];
+const SOURCE_ORDER = ['Built in'];  // Then the others by name
 const KIND_GROUPS = { effect: 'Other effects', source: 'Sources', mixer: 'Mixing' };
+const GROUP_BY_KEY = 'pedal.groupBy';
+$('palette-by').value = localStorage.getItem(GROUP_BY_KEY) === 'source' ? 'source' : 'type';
+$('palette-by').addEventListener('change', () => { localStorage.setItem(GROUP_BY_KEY, $('palette-by').value); buildPalette(); });
+
+// Why a chain of just this effect can't go on the v3.x pedal ('' if it can, or if it isn't known)
+function tooBig(cls) {
+  const why = [];
+  const keys = cpu?.flash?.base && flashKeys(cls), ram = cpu?.ram?.modules?.[cls];
+  const flashPct = keys ? pctOf(cpu.flash.base.bytes + flashOf(keys), HARDWARE.v3.flash) : 0;
+  const ramPct = ram == null ? 0 : pctOf(cpu.ram.base + ram, HARDWARE.v3.ram);
+  if (flashPct > 100) why.push(`flash ${flashPct.toFixed(0)}%`);
+  if (ramPct > 100) why.push(`RAM ${ramPct.toFixed(0)}%`);
+  return why.join(', ');
+}
+// The CPU it needs at its worst settings, with the engine's, if the hardware chosen hasn't that much (else 0)
+function tooSlow(cls) {
+  const pct = share(cpuOf(cls)) + share(cpuBase());
+  return pct > 100 ? pct : 0;
+}
 
 function buildPalette() {
   const pal = $('palette');
   const query = $('palette-search').value.trim().toLowerCase();
+  const by = $('palette-by').value;
   const items = [
-    ...modules.map((m) => ({ key: m.cls, name: EFFECT_NAMES[m.cls] ?? m.cls, kind: m.kind, desc: m.desc, cpu: cpuOf(m.cls),
+    ...modules.map((m) => ({ ...m, key: m.cls, cpu: cpuOf(m.cls), big: target() === 'v4' ? '' : tooBig(m.cls), slow: tooSlow(m.cls),
       add: () => editor.addNode(m.kind, m) })),
-    { key: 'multiply', name: EFFECT_NAMES.multiply, kind: 'mixer', desc: 'A × B: one input times the other (ring modulation)',
-      add: () => editor.addNode('multiply') },
-  ].filter((it) => !query || `${it.name} ${it.key} ${it.desc}`.toLowerCase().includes(query));
-  const groups = new Map(EFFECT_GROUPS.map(([g]) => [g, []]));
+    { key: 'multiply', name: '× Multiply (ring mod)', kind: 'mixer', groups: ['Mixing', 'Modulation'], source: 'Built in',
+      desc: 'A × B: one input times the other (ring modulation)', add: () => editor.addNode('multiply') },
+  ].filter((it) => !query || `${it.name} ${it.key} ${it.desc} ${it.source} ${it.groups.join(' ')}`.toLowerCase().includes(query))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  const groups = new Map((by === 'source' ? SOURCE_ORDER : TYPE_ORDER).map((g) => [g, []]));
+  const sources = by === 'source' ? [...new Set(items.map((it) => it.source))].sort((a, b) => a.localeCompare(b)) : [];
+  for (const g of sources) if (!groups.has(g)) groups.set(g, []);
   for (const it of items) {
-    const g = EFFECT_GROUPS.find(([, keys]) => keys.includes(it.key))?.[0] ?? KIND_GROUPS[it.kind] ?? 'Other effects';
-    if (!groups.has(g)) groups.set(g, []);
-    groups.get(g).push(it);
+    const own = by === 'source' ? [it.source] : it.groups.length ? it.groups : [KIND_GROUPS[it.kind] ?? 'Other effects'];
+    for (const g of own) {
+      if (!groups.has(g)) groups.set(g, []);
+      groups.get(g).push(it);
+    }
   }
   pal.replaceChildren();
   for (const [g, list] of groups) {
     if (!list.length) continue;
-    const d = remembered(h('details', {}), 'fx:' + g);
+    const d = remembered(h('details', {}), (by === 'source' ? 'src:' : 'fx:') + g, by !== 'source' || g === 'Built in');
     if (query) { d.dataset.searching = '1'; d.open = true; }
     d.append(h('summary', {}, h('span', { className: 'folder-name', textContent: g }), h('span', { className: 'count', textContent: list.length })));
     const kids = h('div', { className: 'children' });
     for (const it of list) {
-      const b = h('button', { className: 'item', title: it.desc || it.name },
+      const b = h('button', { className: 'item', title: [it.desc || it.name, it.source !== 'Built in' && `From ${it.source} (${it.license})`,
+        it.big && `Virtual pedal only: too much for the v3.x pedal (${it.big})`,
+        it.slow && `Too slow for ${TARGETS[target()].short} at its most demanding settings (CPU ${it.slow.toFixed(0)}%): it may need lighter ones`].filter(Boolean).join('\n') },
         h('span', { className: 'label', textContent: it.name }),
+        ...(by === 'type' && it.source !== 'Built in' ? [h('span', { className: 'src', textContent: it.source })] : []),
+        ...(it.big ? [h('span', { className: 'tag warn', textContent: 'virtual only' })] : it.slow ? [h('span', { className: 'tag warn', textContent: 'heavy' })] : []),
         h('span', { className: 'cpu', textContent: it.cpu ? `${pctText(it.cpu)}${it.cpu.approx ? ' ≈' : ''}` : '' }));
       b.addEventListener('click', it.add);
       kids.append(b);
@@ -2567,7 +2590,7 @@ let cpu = null;  // cpu.json: {clockHz, pc: {factor, base, baseFactor, ...}, ped
 // estimated) and as this PC's ns per second; the GD32H7 is a Cortex-M7 too, so it is taken to need the same cycles.
 const TARGETS = {
   v3: { label: 'v3.x: STM32H7B0, 280 MHz', short: 'the STM32H7B0', hz: 280e6,
-    flash: 128 * 1024, about: 'The pedal as built (GuitarPedal v3.x): STM32H7B0, Cortex-M7 at 280 MHz, 128 KB flash.' },
+    about: 'The pedal as built (GuitarPedal v3.x): STM32H7B0, Cortex-M7 at 280 MHz, 128 kB flash, 1 MB RAM.' },
   v4: { label: 'v4.0: GD32H7, 600 MHz', short: 'the GD32H7', hz: 600e6,
     about: 'GuitarPedal v4.0, planned: GD32H7, Cortex-M7 at 600 MHz. Taken to need the same cycles as the STM32H7B0 (same core; '
       + 'its caches and flash differ), so every figure is an estimate until there is a board to measure.' },
@@ -2644,7 +2667,8 @@ function chainCpu(graph) {
 // Flash: the base every firmware has, plus the chain's modules' code, each source file once (Bpf, Hpf and Lpf share
 // theirs), plus the pitch detector if the chain has one. From linker maps (tools/bench/bench.py): every Build adds
 // what it links, Measure on this PC sizes every module
-const kB = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
+const kB = (bytes) => `${(bytes / 1024).toFixed(1)} kB`;
+const pctOf = (n, cap) => (100 * n) / cap;
 const flashKeys = (cls) => cpu?.flash?.modules?.[cls] ?? null;
 const flashOf = (keys) => keys.reduce((s, k) => s + (cpu.flash.objects?.[k] ?? 0), 0);
 function chainFlash(graph) {
@@ -2662,6 +2686,14 @@ function chainFlash(graph) {
   return { bytes: f.base.bytes + flashOf([...keys]), unknown, pitch, pitchKnown, built: f.builds?.[editorChain] };
 }
 
+// RAM: the base, plus each module of the chain (two of the same take twice as much)
+function chainRam(graph) {
+  const r = cpu?.ram;
+  if (!r) return null;
+  const sizes = graph.nodes.filter((n) => n.cls).map((n) => [n.cls, r.modules[n.cls]]);
+  return { bytes: r.base + sizes.reduce((t, [, b]) => t + (b ?? 0), 0), unknown: sizes.filter(([, b]) => b == null).map(([c]) => c) };
+}
+
 editor.costText = (n) => { const c = n.cls && nodeCpu(n, editor.graph); return c ? ` · ${pctText(c)}` : ''; };
 
 function cpuBox() {
@@ -2673,7 +2705,7 @@ function cpuBox() {
   const targetSel = h('span', { className: 'hint', textContent: TARGETS[t].label,
     title: 'The hardware the budget is for: change it in the header (the virtual pedal: this computer)' });
   const head = h('div', { className: 'cpu-head' },
-    h('b', { textContent: `CPU ~${used.toFixed(1)}%` }),
+    h('b', { className: used > 100 ? 'over' : '', textContent: `CPU ~${used.toFixed(1)}%` }),
     h('span', { className: 'hint', textContent: ` of ${budget}% budget · ${Math.max(0, budget - used).toFixed(1)}% left` }));
   const bar = h('div', { className: 'cpu-bar', title: 'Each module at its worst settings, plus the base every chain has and the pitch detector. The line is the budget' });
   bar.append(h('div', { className: 'cpu-fill' + (used > budget ? ' over' : '') }), h('div', { className: 'cpu-mark' }));
@@ -2687,15 +2719,24 @@ function cpuBox() {
     h('span', { className: 'hint', textContent: ` on the pedal, ${nowRun.date}, at its settings then${t === 'v4' ? ' (its cycles on the GD32H7)' : ''}` }));
   // Flash: the chain's estimate, and its last build's real size
   const fl = chainFlash(editor.graph);
-  const cap = TARGETS[t].flash ?? TARGETS.v3.flash;
-  const flashHead = fl && h('div', { className: 'cpu-head' },
-    h('b', { textContent: `Flash ~${kB(fl.bytes)}` }),
-    h('span', { className: 'hint', textContent: ` of ${kB(cap)}${TARGETS[t].flash ? '' : ' (the v3.x pedal\'s)'} · ${kB(Math.max(0, cap - fl.bytes))} left`
-      + (fl.built ? ` · last build ${kB(fl.built.bytes)}` : '') + (fl.unknown.length ? ` · not sized yet: ${fl.unknown.join(', ')}` : '')
-      + (fl.pitchKnown ? '' : ' · pitch detection not sized yet (build a chain with it)') }));
-  const flashBar = fl && h('div', { className: 'cpu-bar', title: 'The base every firmware has (the HAL, the engine, the C library), the modules\' code (a file several share counts once) and the pitch detector' },
-    h('div', { className: 'cpu-fill' + (fl.bytes > cap ? ' over' : '') }));
-  if (flashBar) flashBar.firstChild.style.width = `${Math.min(100, (100 * fl.bytes) / cap)}%`;
+  // What the v3.x pedal has: the v4.0's isn't settled yet, and the virtual pedal has plenty
+  const memory = (name, use, cap, title, more) => {
+    const pct = pctOf(use.bytes, cap), over = use.bytes > cap;
+    const bar = h('div', { className: 'cpu-bar', title }, h('div', { className: 'cpu-fill' + (over ? ' over' : '') }));
+    bar.firstChild.style.width = `${Math.min(100, pct)}%`;
+    return [h('div', { className: 'cpu-head' }, h('b', { className: over ? 'over' : '', textContent: `${name} ~${pct.toFixed(0)}%` }),
+      h('span', { className: 'hint', textContent: ` ${kB(use.bytes)} of ${kB(cap)}${t === 'v3' ? '' : ' (the v3.x pedal\'s)'} · `
+        + (over ? `${kB(use.bytes - cap)} too much` : `${kB(cap - use.bytes)} left`) + more
+        + (use.unknown.length ? ` · not sized yet: ${use.unknown.join(', ')}` : '') })), bar];
+  };
+  const ram = chainRam(editor.graph);
+  const flashRows = fl ? memory('Flash', fl, HARDWARE.v3.flash,
+    'The base every firmware has (the HAL, the engine, the C library), the modules\' code (a file several share counts once) and the pitch detector',
+    (fl.built ? ` · last build ${kB(fl.built.bytes)}` : '') + (fl.pitchKnown ? '' : ' · pitch detection not sized yet (build a chain with it)')) : [];
+  const ramRows = ram ? memory('RAM', ram, HARDWARE.v3.ram, 'What the engine and each module keep: delays and reverbs take the most', '') : [];
+  const tooMuch = [fl && fl.bytes > HARDWARE.v3.flash && 'flash', ram && ram.bytes > HARDWARE.v3.ram && 'RAM'].filter(Boolean);
+  const warning = tooMuch.length && t !== 'v4' ? h('p', { className: 'hint err', textContent: `Too much ${tooMuch.join(' and ')} for the v3.x pedal: `
+    + 'this chain can\'t be flashed. It does play in the virtual pedal and in Sample mode.' }) : null;
   const list = h('div', { className: 'cpu-list' });
   const base = cpuBase();
   const flashCell = (bytes) => h('span', { className: 'hint flash-kb', textContent: bytes == null ? '' : kB(bytes) });
@@ -2730,12 +2771,12 @@ function cpuBox() {
     title: real ? (editorChain === state.chain ? 'Run bench fx on the pedal: every module of its chain at its worst settings (the audio clicks while it runs)' : 'Open the chain the pedal runs to measure it')
       : 'Connect the pedal (not the virtual one) to measure the modules of the chain flashed on it' });
   pedalBtn.addEventListener('click', () => measureOnPedal(pedalBtn));
-  box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, ...(nowLine ? [nowLine] : []), ...(fl ? [flashHead, flashBar] : []), list,
+  box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, ...(nowLine ? [nowLine] : []), ...flashRows, ...ramRows, ...(warning ? [warning] : []), list,
     h('div', { className: 'row-controls small' }, h('label', {}, 'Budget ', budgetIn, ' %'), pcBtn, pedalBtn),
     h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not measured yet. ` : '')
       + `Shares of ${TARGETS[t].short}'s CPU. ≈: an estimate${t === 'v3' ? ' (from this PC); Measure on pedal to be sure' : ''}. `
       + 'Each module at its worst settings, so the real load is usually less.'
-      + (fl ? ' KB: each module\'s code in flash; a file several share (Bpf, Hpf, Lpf) counts once in the total, '
+      + (fl ? ' kB: each module\'s code in flash; a file several share (Bpf, Hpf, Lpf) counts once in the total, '
         + 'and each Build checks the estimate against the real size.' : '') }));
   return box;
 }
@@ -2854,8 +2895,10 @@ async function showModulePanel() {
   const m = modules.find((x) => x.cls === n.cls);
   const close = h('button', { className: 'close', textContent: '✕', title: 'Close' });
   close.addEventListener('click', () => { panel.hidden = true; });
-  const head = h('div', { className: 'mp-head' }, h('b', { textContent: n.name }), h('span', { className: 'hint', textContent: n.cls }),
+  const head = h('div', { className: 'mp-head' }, h('b', { textContent: n.name }), h('span', { className: 'hint', textContent: m?.name ?? n.cls }),
     h('span', { className: 'hint', textContent: m?.desc ?? '' }), close);
+  const url = m?.upstream.match(/^https:\/\/\S+/)?.[0];
+  if (url) head.append(h('span', { className: 'hint from' }, `From ${m.source}, ${m.license}: `, h('a', { href: url, target: '_blank', rel: 'noopener', textContent: m.upstream.replace('https://', '') })));
   panel.replaceChildren(head, h('p', { className: 'hint', textContent: 'Reading its parameters (the first time builds the module list: a minute)…' }));
   panel.hidden = false;
   let params;
@@ -3029,8 +3072,9 @@ async function buildChain(flash) {
   try {
     const r = await api(flash && !hosted ? 'flash' : 'build', { chain: name });
     $('chain-log').textContent = r.log || r.err || '';
-    const size = r.flash ? `, ${(r.flash / 1024).toFixed(1)} of 128 KB flash` : '';
-    if (!r.ok) chainMsg(`${flash && !hosted ? 'flash' : 'build'} failed (${r.seconds} s)`, true);
+    const size = r.flash ? `, ${(r.flash / 1024).toFixed(1)} of 128 kB flash (${pctOf(r.flash, HARDWARE.v3.flash).toFixed(0)}%)` : '';
+    if (r.tooBig) chainMsg(r.tooBig, true);
+    else if (!r.ok) chainMsg(`${flash && !hosted ? 'flash' : 'build'} failed (${r.seconds} s)`, true);
     else if (flash && hosted && link.connected && !link.virtual) {
       await serialFlash(name, (text) => chainMsg(`flashing ${name}: ${text}`));
       chainMsg(`built and flashed ${name}${size}`);

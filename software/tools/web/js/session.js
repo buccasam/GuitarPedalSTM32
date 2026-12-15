@@ -19,8 +19,13 @@ export const MODES = {
 };
 
 export const HARDWARE = {
-  v3: { label: 'v3.x', chip: 'STM32H7B0, 280 MHz' },
-  v4: { label: 'v4.0', chip: 'GD32H7, 600 MHz' },
+  v3: { label: 'v3.x', chip: 'STM32H7B0, 280 MHz', flash: 128 * 1024, ram: 1024 * 1024 },
+  v4: { label: 'v4.0', chip: 'GD32H7, 600 MHz' },  // Its flash and RAM: once the part is picked
+};
+// Its name in the header's menu, with the most a firmware can take: "v3.x (STM32H7B0, 280 MHz, 128.0 kB)"
+export const hardwareName = (hw) => {
+  const { label, chip, flash } = HARDWARE[hw];
+  return `${label} (${chip}${flash ? `, ${(flash / 1024).toFixed(1)} kB` : ''})`;
 };
 
 export class Session {

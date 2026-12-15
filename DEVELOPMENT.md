@@ -159,7 +159,7 @@ the roadmap; this is where things are today.
 |--------|------|------|
 | [`platform/`](software/pedal/platform/) | Audio I/O, codec, knobs (ADC), footswitches, relay, LEDs, UART console, timing | Only place that touches the hardware |
 | [`lib/`](software/pedal/lib/) | `Module`/`Effect` interface, parameter registry, tempo, DSP building blocks (biquads, mixer, split/multiply) | No hardware: builds on a PC |
-| [`effects/`](software/pedal/effects/) | One folder per effect or source: Flinch, SoftClip, Tremolo, Detune, Chorus, Flanger, Rectifier, Gain, Oscillator, Synth, filters | No hardware: builds on a PC |
+| [`effects/`](software/pedal/effects/) | One folder per effect or source of our own (Flinch, SoftClip, Tremolo ...), and one per project we ported effects from (`airwindows/`, `daisysp/`, `mutable/` ...: see [Porting an effect](#porting-an-effect)) | No hardware: builds on a PC |
 | [`app/`](software/pedal/app/) | `chains/` (one file per build), `envelopes/` (input envelope settings a chain starts with), `Engine` (runs a chain), `Remote` (UART commands), `App.cpp` (hardware glue: footswitches, tap tempo) | Only `App.cpp` and `Remote.cpp` use `platform/` |
 | `Core/` | CubeMX-generated init. `main()` calls `App_Init()` and `App_Loop()` | Don't add code here; regenerating from the `.ioc` is safe |
 
@@ -189,12 +189,17 @@ can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
 - `bench fx` (always built, ~2.6 KB) times each module of the flashed chain on its own, at its defaults and with each
   parameter at its min and max, and prints the worst case per module (`fx <name> max X.XX% (... <param> at max)`),
   plus the whole engine now and with every effect off (`base`). Each timed block runs with interrupts off, so expect clicks while it runs.
+- The engine's own work, with nothing in the chain, is 17 % of the v3.x pedal (measured 2026-12-16, on `main` too), not
+  the 2.2 % an early version had: that's the calibration the PC estimates still use.
 - **Each effect's cost on the PC.** `python3 software/tools/bench/bench.py` builds every module into a PC bench,
   runs `bench fx` and scales the result to the pedal with the measured playground numbers (2.2% all off, 18.4% all
   on): about 20 pedal cycles per PC ns for effects, 3x for the engine's base work. It writes
   `software/tools/bench/cpu.json`, which the chain editor reads. These are estimates (±10-20%); the chain editor's
   **Measure on pedal** button runs `bench fx` on the connected pedal and stores the real numbers next to them
   (`bench.py --show` lists both). The budget is 80% by default (the rest is headroom for the main loop and spikes).
+- **Flash and RAM.** `bench.py --sizes` links a firmware of every module to size each one; the chain editor adds them
+  up, as percentages of the v3.x pedal's 128 kB and 1 MB, and the double-precision maths they share (`pow()` and `sin()`:
+  10 kB) once. Within 3 kB of the real builds, on the safe side. Over 100% the chain can't be flashed.
 - **The hardware the budget is for** (chain editor, **For**): v3.x (STM32H7B0, 280 MHz, the pedal as built),
   v4.0 (GD32H7, 600 MHz: the same Cortex-M7 core, so taken to need the same cycles; estimates until there is a
   board) or this laptop (the virtual pedal, one core). Each has its own budget. The pitch detector's share is
@@ -503,8 +508,50 @@ git switch main && git switch -c fx/my-effect
 make flash
 ```
 
-The DaisySP modules in `software/deps/DaisySP/Source` (filters, overdrive, chorus, phaser, etc.) are a good starting point.
-Each has `Init(sample_rate)` plus `Process(in)`.
+The effect shows up in the web app's list by itself. The comment at the top of its header says what it is and where it goes:
+
+```cpp
+// Tremolo: volume modulated by an LFO, free-running or synced to the tap tempo.   <- its tooltip
+//
+// Name: Tremolo
+// Groups: Modulation            <- as many as fit: Drive, Amp & Cab, Dynamics, EQ & Filters, Modulation, Pitch, Delay,
+//                                  Reverb, Ambient, Tape & Lo-Fi, Rhythm & Loop, Sources, Mixing
+// Source: DaisySP               <- for code from elsewhere, with Upstream: and License:
+```
+
+### Porting an effect
+
+The effects from other projects, and how each came in:
+
+| Folder | From | How |
+|--------|------|-----|
+| `airwindows/` (`Aw...`) | [Airwindows](https://github.com/airwindows/airwindows), 89 plugins | Their own code, unchanged, in `deps/airwindows`, with wrappers written by `tools/port/airwindows.py` |
+| `daisysp/` (`Ds...`) | DaisySP and DaisySP-LGPL | Wrappers around `deps/DaisySP` and `deps/daisysp-lgpl` (the reverb and the compressor are LGPL-2.1) |
+| `mutable/` (`Mi...`) | Mutable Instruments Clouds and Rings | Wrappers around `deps/mutable` |
+| `chowdsp/` (`Cd...`) | chowdsp_wdf, KlonCentaur | Circuits built from `deps/chowdsp_wdf` |
+| `cloudseed/` | CloudSeedCore | A wrapper around `deps/cloudseed`: virtual pedal only (64 MB of RAM) |
+| `nam/` | Neural Amp Modeler's small models | Wrappers around `deps/nam`; captures go in with `tools/port/nam_captures.py` |
+| `daisyseedprojects/` (`Bk...`), `funbox/` (`Fb...`), `teensy/` (`Ty...`), `q/` (`Q...`) | DaisySeedProjects, FunBox, the Teensy audio library, Q | Written anew for this engine: theirs lean on their own boards or libraries |
+
+To bring in another one:
+
+1. **Check its licence.** MIT, BSD and the like are fine: keep the licence file with the code. GPL code would make the
+   whole firmware GPL, so none is in here. A DAW plugin can be ported only if its source is published: a `.vst3` or
+   `.dll` is compiled for PCs and can't run on the pedal.
+2. **Wrap or rewrite?** Wrap code whose processing takes and gives samples and nothing else: put it in
+   `software/deps/<name>/` with its licence and a README naming the commit, and `#include` its sources from the
+   wrapper's `.cpp`. Rewrite when it's short, or tied to a board or a framework. C works too: a `.c` file under
+   `pedal/effects/` is compiled as C, and named in the wrapper's header with `// Also built from: effects/...`.
+3. **Make it fit the rules.** Memory is in the object, none is allocated while playing. `Init()` must put it back exactly
+   as new: `lib/Renew.h` does that for code that only has a constructor. `Process()` gets at most 64 samples, mono.
+4. **Check it**: `cd software/tools/bench && ./build/bench-all --check m12` (after `bench.py`; `--list` shows the numbers)
+   plays notes through it at every parameter's ends and looks for silence, runaway levels and leftovers from before `Init()`.
+5. **Try it on a pedal**: `python tools/bench/hwtest.py COM5 --only MyEffect` flashes it alone, times it and sees that the
+   pedal still answers. With `--audio` and the audio interface wired to the pedal, in and out, it also plays notes
+   through and compares what comes back with the PC's version. It erases the pedal's chain: flash yours again after.
+
+An effect that doesn't fit the v3.x pedal is still welcome: it plays in the virtual pedal and in Sample mode, and the page
+marks it "virtual only" and says by how much it's over (RAM 146%).
 
 ## Where things stand
 

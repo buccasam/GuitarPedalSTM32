@@ -474,7 +474,8 @@ either.
   picked in the top bar.
 - **Chain editor**: a node graph (modules, ×, mixers; an output can feed several inputs) that generates
   `app/chains/<name>.cpp`, with the graph saved in its first line so it opens again. Build and flash from the page.
-  The module list comes from the effects' headers, so a new effect shows up without changing the page.
+  The module list comes from the effects' headers (name, groups, source, licence), so a new effect shows up without
+  changing the page; it groups them by type or by source.
   Each module shows its worst-case CPU share and the inspector the chain's total against a budget (80% by
   default), from `tools/bench/cpu.json`: estimated on the PC (`tools/bench/bench.py`) or measured on the pedal
   (`bench fx`, the **Measure on pedal** button). The pedal's numbers win where both exist. **For** picks the
@@ -582,4 +583,6 @@ Each step leaves the pedal working.
 | Level detector? | **RMS over a Hilbert pair**: accurate at short windows, where plain RMS ripples |
 | Presets selectable from the footswitches? | **No.** Presets load over UART only |
 | EXP calibration per pedal or per preset? | **Per preset** (`exp range`, saved in the preset) |
+| Code from other projects? | **Wrapped** where it takes and gives samples and nothing else, **rewritten** where it leans on a board or a framework; permissive licences (and LGPL) only, no GPL |
+| Effects too big for the pedal? | **Kept**, for the virtual pedal and a bigger chip; the page says how far over 100% they are |
 | Which preset loads at power-up? | **The last one loaded** (its slot number is stored with the presets) |
