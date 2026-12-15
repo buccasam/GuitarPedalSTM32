@@ -292,6 +292,10 @@ body:not(.offline):not(.virtual) .offline-only { display: none; }
 .tree .item.selected { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 .tree .item.selected .label { font-weight: 600; }
 .tree .item .dot { color: var(--warn); }
+.tree .item .tag { font-size: 10px; color: var(--accent); border: 1px solid var(--accent); border-radius: 8px; padding: 0 5px; }
+.chain-pedal-note { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.chain-pedal-note span { flex: 1; min-width: 300px; }
+#step-why:not(:empty) { cursor: pointer; }
 .tree .item.loading .label::after { content: ' — loading…'; color: var(--dim); font-weight: 400; }
 .tree .empty { color: var(--dim); font-size: 12px; padding: 2px 8px; font-style: italic; }
 .tree.locked .item:not(.selected) { opacity: .45; cursor: not-allowed; }

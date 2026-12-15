@@ -250,6 +250,7 @@ for (const b of document.querySelectorAll('.step')) {
   b.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target === b) showScreen(b.dataset.screen); });
 }
 // The Sample Selector (top bar, Samples mode): opens the input screen; pressed again, back to the step before
+$('step-why').addEventListener('click', () => { if ($('step-why').textContent) showScreen('chain'); });
 $('sample-selector').addEventListener('click', () => showScreen(screen === 'input' ? lastStep : 'input', { force: true }));
 
 const STATE_TEXT = { 'needs-build': 'needs build', built: 'built', 'needs-flash': 'needs Build + flash', 'on-pedal': 'on the pedal' };
@@ -296,9 +297,9 @@ function showSession() {
   $('preset-warning').hidden = !warn;
   $('preset-warning').textContent = warn ? `⚠ ${warn}. Save it to keep it for this chain.` : '';
   const lost = session.lostAtPowerOff();
-  $('step-why').textContent = lost.length ? '⚠ lost at power-off' : '';
-  $('step-why').title = lost.length ? `Live changes last until the pedal is switched off: ${lost.join('; ')}. `
-    + 'Save them, then Build + flash to make the pedal start with them' : '';
+  $('step-why').textContent = lost.length ? '⚠ Reflash to keep' : '';
+  $('step-why').title = lost.length ? `The pedal plays these changes now, but forgets them when it's switched off: ${lost.join('; ')}. `
+    + 'Save them, then Build + flash (Chain screen) to make the pedal start with them. Click to go there' : '';
   $('chain-flash').disabled = Boolean(session.blocked('flash'));
   $('chain-flash').title = session.blocked('flash') || (hosted
     ? (link.connected && !link.virtual ? 'Build the firmware and flash it over the pedal\'s serial port (ST\'s bootloader)'
@@ -531,6 +532,7 @@ async function sync() {
   syncSources();
   state.loadDump(dump.lines);
   await link.command('watch on', { quiet: true });
+  if (state.chain === chainPick.offPedal) chainPick.offPedal = '';  // Flashed: the pedal runs it now
   if (link.virtual) savedChainBuilt();
   else session.pedalConnected(state.chain);
   log(`pedal: chain '${state.chain}', ${state.params.length} parameters, ${state.routes.length} routes`, 'info');
@@ -550,8 +552,8 @@ function setOnline(online) {
   // The Play tab looks the same as offline: the chain picker stays, and switches the virtual pedal's chain
   document.body.classList.toggle('virtual', virtual);
   if (!virtual) $('status-audio').textContent = '';
-  // A connected pedal runs the chain flashed on it: pick another with Build + flash
-  chainPick.locked = online && !virtual;
+  // A connected pedal runs the chain flashed on it; another can still be opened to work on (pickChain)
+  if (!online || virtual) chainPick.offPedal = '';
   buildChainList();
   // Connected, the Play tab works on the pedal itself: every change goes to it as it's made
   const real = online && !virtual;
@@ -629,13 +631,14 @@ function showPedalBadge() {
 
 link.addEventListener('close', async () => {
   if (restartingVirtual) return;  // Switching chains: it comes straight back
+  const next = chainPick.offPedal || state.chain || 'flinch';  // Offline, every screen works on the chain on screen
   pitchLiveStop(false);
   pitchRecEnded();
   setOnline(false);
   session.pedalDisconnected();
   log('pedal disconnected: working offline', 'info');
   hwTouched.clear();
-  await loadOffline(state.chain || 'flinch');
+  await loadOffline(next);
 });
 
 // Unsolicited lines from the pedal: "@src ...", "@led a b", "@set id v", "@tempo 120 BPM", "@fs1 1"
@@ -775,10 +778,21 @@ async function switchChain(name, { force = false } = {}) {
 }
 // A chain clicked in the chain list. Once it's in, the list folds away and the chain's settings open
 async function pickChain(want) {
-  if (chainPick.locked || chainPick.loading || want === state.chain) return;
+  if (chainPick.loading || want === shownChain()) return;
   if (!(await keepWork('chain'))) return;
+  if (link.connected && !link.virtual) {
+    // The pedal keeps running its chain: this one opens to work on, and goes on the pedal with Build + flash.
+    // The Preset and Triggers screens stay on the pedal's chain until then
+    chainPick.offPedal = want === state.chain ? '' : want;
+    await openInEditor(want);
+    buildChainList();
+    showChainSettings();
+    return;
+  }
   if (await selectChain(want)) showChainSettings();
 }
+// The chain the Chain screen shows: the one playing, or (a pedal connected) one opened to work on
+const shownChain = () => chainPick.offPedal || state.chain;
 function showChainSettings() {
   for (const d of document.querySelectorAll('#chain-sidebar .sb-sec')) {
     if (d.dataset.sec === 'select') d.open = false;
@@ -2284,18 +2298,19 @@ async function toServer(name) {
 
 // The chain list (the sidebar's Select Chain): the user's folders, their chains with no folder, then the built-in
 // ones. Clicking one opens it on every screen
-const chainPick = { locked: false, loading: '' };  // locked: a connected pedal runs what was flashed on it
+// loading: a chain on its way; offPedal: a pedal is connected and the Chain screen works on this other chain
+const chainPick = { loading: '', offPedal: '' };
 const chainListShows = { chain: null, dirty: false };  // What the list was drawn for
 let chainFolders = [];
 function buildChainList() {
   const tree = $('chain-tree');
-  tree.classList.toggle('locked', chainPick.locked);
-  tree.title = chainPick.locked ? 'A connected pedal runs the chain flashed on it: pick another with Build + flash' : '';
+  const real = link.connected && !link.virtual;
   const row = (c) => {
-    const current = c.name === state.chain;
+    const current = c.name === shownChain();
     const b = h('button', { className: 'item' + (current ? ' selected' : '') + (c.name === chainPick.loading ? ' loading' : ''),
       title: c.name, role: 'treeitem' }, h('span', { className: 'label', textContent: c.display ?? c.name }));
     if (current && session.chainDirty) b.append(h('span', { className: 'dot', textContent: '●', title: 'unsaved changes' }));
+    if (real && c.name === state.chain) b.append(h('span', { className: 'tag', textContent: 'on pedal', title: 'The chain the pedal runs' }));
     b.addEventListener('click', () => pickChain(c.name));
     return b;
   };
@@ -2313,7 +2328,7 @@ function buildChainList() {
     }
     d.append(sum, h('div', { className: 'children' }, ...(list.length ? list.map(row) : [h('div', { className: 'empty', textContent: 'empty' })])));
     // The folder holding the chain on screen opens, so it can be seen (not remembered as opened)
-    if (list.some((c) => c.name === state.chain) && !d.open) { d.autoOpened = true; d.open = true; }
+    if (list.some((c) => c.name === shownChain()) && !d.open) { d.autoOpened = true; d.open = true; }
     return d;
   };
   const parts = chainFolders.map((f) => folder(f, userChains.filter((c) => c.folder === f), 'folder:' + f, { del: true }));
@@ -2322,8 +2337,9 @@ function buildChainList() {
   // A pedal's chain this helper doesn't have
   if (state.chain && ![...userChains, ...chains].some((c) => c.name === state.chain)) parts.push(row({ name: state.chain }));
   tree.replaceChildren(...parts);
-  chainListShows.chain = state.chain;
+  chainListShows.chain = shownChain() + '|' + state.chain + '|' + real;
   chainListShows.dirty = session.chainDirty;
+  showPedalChainNote();
   showChainFolder();
   showChain();
 }
@@ -2365,13 +2381,29 @@ async function newChainFolder() {
 }
 $('chain-newfolder').addEventListener('click', newChainFolder);
 
+// A pedal connected, and the Chain screen on another chain than the pedal's: says so
+function showPedalChainNote() {
+  const note = $('chain-pedal-note');
+  const other = link.connected && !link.virtual && session.chain && session.chain.name !== state.chain;
+  note.hidden = !other;
+  if (!other) return;
+  const back = h('button', { textContent: `Back to '${state.chain}'` });
+  back.addEventListener('click', () => pickChain(state.chain));
+  const flash = h('button', { className: 'primary', textContent: 'Build + flash' });
+  flash.addEventListener('click', () => $('chain-flash').click());
+  note.replaceChildren(h('span', { textContent: `⚠ The pedal runs '${state.chain}'. '${session.chain.name}' is only on screen: `
+    + 'Build + flash puts it on the pedal (the pedal restarts with it). Until then the Preset and Triggers screens stay on '
+    + `'${state.chain}'.` }), flash, back);
+}
+
 let editorOpening = null;  // The chain editor opening the chain picked
 function showChain() {
   // Called on every change of the model: the list is drawn again only when the chain or its unsaved dot changed
-  if (chainListShows.chain !== state.chain || chainListShows.dirty !== session.chainDirty) { buildChainList(); return; }
+  if (chainListShows.chain !== shownChain() + '|' + state.chain + '|' + (link.connected && !link.virtual)
+    || chainListShows.dirty !== session.chainDirty) { buildChainList(); return; }
   showChainTitle();
-  // The chain editor follows the chain picked, unless it has unsaved changes
-  if (state.chain && state.chain !== editorChain && chains.length) {
+  // The chain editor follows the chain playing, unless it has unsaved changes or another was opened to work on
+  if (state.chain && state.chain !== editorChain && chains.length && !chainPick.offPedal) {
     if (session.chainDirty) chainMsg(`unsaved changes to ${editing.name}: ${state.chain} is the chain playing`, true);
     else editorOpening = openInEditor(state.chain);
   }
@@ -2587,13 +2619,6 @@ function fillChainPitch() {
   if (now && ![...sel.options].some((o) => o.value === now)) sel.append(h('option', { value: now, textContent: 'Custom: ' + now }));
   sel.value = now;
 }
-let setupTimer = 0;
-$('chain-setup').addEventListener('input', () => {
-  editor.graph.setup = $('chain-setup').value.split('\n');
-  chainEdited(true);
-  clearTimeout(setupTimer);
-  setupTimer = setTimeout(showInspector, 400);  // Warnings: an LFO or envelope the chain doesn't have
-});
 
 // A change to the chain on screen: unsaved, and maybe not what's playing any more. Moving a block around
 // changes neither (it's still kept when the chain is saved). touched: a change the key doesn't see (a
@@ -2664,7 +2689,6 @@ async function showModulePanel() {
 // folder: where it's listed (undefined: the one the last chain was in, for a new chain)
 function openGraph(graph, name, generated, chain = name, folder) {
   editor.load({ ...graph, envelope: graph.envelope || 'default', ...chainExtras(graph) });
-  $('chain-setup').value = (graph.setup || []).join('\n');
   $('chain-lfos').value = editor.graph.lfos;
   $('chain-envs').value = editor.graph.envelopes;
   fillChainPitch();
@@ -2677,6 +2701,7 @@ function openGraph(graph, name, generated, chain = name, folder) {
   $('chain-log').textContent = '';
   chainMsg(generated ? `opened ${name}` : 'copy of a hand-written chain: save it under a new name');
   buildChainList();
+  showStartup();
 }
 
 // The chain picked in the top bar, in the editor (a hand-written one: a copy to save under a new name)
@@ -2729,8 +2754,19 @@ async function saveChain() {
   if (!s) return null;
   if (chains.some((c) => c.name === s.name)) { chainMsg(`'${s.name}' is a built-in chain: pick another name`, true); return null; }
   if (isUserChain(s.name) && !(editing.generated && editing.name === s.name) && !confirm(`Replace your chain '${s.name}'?`)) return null;
-  const startup = session.chain?.name === s.name ? session.chain.startup : { preset: '', trigger: '' };
+  const startup = session.chain?.name === s.name ? { ...session.chain.startup } : { preset: '', trigger: '' };
   const g = editor.graph;
+  // A copy of a built-in chain: what it started with (its set and route lines) becomes this chain's preset
+  // "Defaults", and what it starts with. A chain of the user's has no start-up lines of its own: that's a preset
+  const setup = (g.setup || []).map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  if (setup.length && !isUserChain(s.name) && !startup.preset) {
+    try {
+      if (!(await lib.exists('preset', 'defaults', s.name))) {
+        await lib.save('preset', 'defaults', writeCommands({ name: 'Defaults', chain: s.name }, presetLines(setup)), { chain: s.name });
+      }
+      startup.preset = 'defaults';
+    } catch (e) { log(`${s.name}: its start-up settings weren't kept as a preset: ${e.message}`, 'err'); }
+  }
   try {
     await lib.save('chain', s.name, writeChain({ name: s.name, folder: editing.folder,
       graph: { nodes: g.nodes, wires: g.wires, lfos: g.lfos, envelopes: g.envelopes, pitch: g.pitch }, startup }), { overwrite: true });
@@ -2748,15 +2784,19 @@ async function saveChain() {
   showStartup();
   // Every screen now works on the saved chain (a connected pedal gets it with Build + flash)
   if (!link.connected || link.virtual) selectChain(s.name, { force: true });
+  else { chainPick.offPedal = s.name === state.chain ? '' : s.name; buildChainList(); }
   return s.name;
 }
 
 // What the chain on screen starts with, in the chain editor
 function showStartup() {
   const st = session.chain?.startup;
-  $('chain-startup').textContent = st?.preset || st?.trigger
+  const setup = (editor.graph?.setup || []).filter((l) => l.trim() && !l.trim().startsWith('#'));
+  $('chain-startup').textContent = (st?.preset || st?.trigger
     ? `The pedal starts with preset ${st.preset || 'none'} and triggers ${st.trigger || 'its default'} (chosen at Build + flash).`
-    : 'What the pedal starts with (a preset and triggers) is chosen at Build + flash.';
+    : 'What the pedal starts with (a preset and triggers) is chosen at Build + flash.')
+    + (!isUserChain(editing.name) && setup.length
+      ? ` This built-in chain starts with ${setup.length} settings of its own: saved under a name of yours, they become its preset Defaults.` : '');
 }
 
 // Build + flash of a user chain: what the pedal should start with, written into the chain file. False: cancelled

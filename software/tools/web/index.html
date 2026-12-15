@@ -189,6 +189,7 @@
       <button id="chain-build" class="not-live">Build</button>
       <button id="chain-flash" class="primary mode-live">Build + flash</button>
     </div>
+    <div class="banner chain-pedal-note" id="chain-pedal-note" hidden></div>
     <div class="chain-body">
       <aside class="sidebar" id="chain-sidebar">
         <details class="sb-sec" data-sec="select" open>
@@ -220,11 +221,7 @@
       <div class="graph-wrap"><svg id="graph"></svg></div>
       <div class="inspector">
         <div id="inspector"></div>
-        <h3 class="builtin-only">Setup commands</h3>
-        <p class="hint builtin-only">Run at start-up: starting values and default routes (<code>set lpf.on 0</code>,
-          <code>route knob1 lpf.freq</code>). FS2 → tempo.tap and FS1 → led.1 are always added.</p>
-        <p class="hint user-only" id="chain-startup"></p>
-        <textarea id="chain-setup" class="builtin-only" rows="10" spellcheck="false"></textarea>
+        <p class="hint" id="chain-startup"></p>
         <pre id="chain-log"></pre>
       </div>
     </div>

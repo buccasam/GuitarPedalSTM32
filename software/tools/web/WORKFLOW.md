@@ -54,7 +54,11 @@ with the sound. Only where the commands go differs.
 **Live pedal: the chain on the pedal.** The pedal runs whatever chain was last flashed. On connecting, the page
 reads it. If the chain on screen differs from the flashed one, the header says so ("the pedal runs `flinch`;
 `mychain` has changes: Build + flash") and the preset step works on the **flashed** chain until it's flashed,
-so a slider never points at a parameter the pedal doesn't have.
+so a slider never points at a parameter the pedal doesn't have. Any chain can be opened on the Chain screen while
+connected (the pedal's is marked *on pedal*); a banner says the pedal still runs its own until Build + flash, with
+Build + flash and Back to it. Disconnecting carries on offline with the chain on screen. Changes the pedal plays
+but won't start with (a preset or triggers other than, or changed from, what was flashed) show **⚠ Reflash to
+keep** in the steps row: Save, then Build + flash.
 
 ## Hardware
 
@@ -246,7 +250,7 @@ the page offers Save and Build + flash.
 | Samples tab: input, render | the Sample Selector (a top-bar button in Samples mode); labelling recordings for `tools/pitch/labels.json` is a developer tool, local only |
 | Presets kept in the browser's storage | `.preset` files in the folder |
 | Chains, envelope files, pitch presets in the server's workspace | files in the folder; the server keeps none |
-| A chain's "default preset" (`kChainSetup`) and `CHAIN_ENVELOPE` | the start-up preset and triggers, chosen at Build + flash |
+| A chain's "default preset" (`kChainSetup`) and `CHAIN_ENVELOPE` | the start-up preset and triggers, chosen at Build + flash. The Chain screen has no setup commands: a built-in chain's start-up lines become the preset `Defaults` (its start-up preset) when a copy is saved |
 | Connect pedal / Virtual pedal buttons | the mode, then the connection in the header |
 
 ## Decided
