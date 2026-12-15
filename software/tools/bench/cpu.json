@@ -1,68 +1,2959 @@
 {
  "clockHz": 280000000.0,
+ "flash": {
+  "base": {
+   "bytes": 99612,
+   "chain": "five_band_clip",
+   "date": "2026-12-16"
+  },
+  "builds": {
+   "five_band_clip": {
+    "bytes": 105536,
+    "date": "2026-12-16"
+   }
+  },
+  "bytes": 131072,
+  "modules": {
+   "AwADT": [
+    "pedal/effects/airwindows/AwADT.cpp",
+    "libm/e_asin",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_nan",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp",
+    "libm/w_asin"
+   ],
+   "AwAir3": [
+    "pedal/effects/airwindows/AwAir3.cpp",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwBassAmp": [
+    "pedal/effects/airwindows/AwBassAmp.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwBassDrive": [
+    "pedal/effects/airwindows/AwBassDrive.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwBaxandall2": [
+    "pedal/effects/airwindows/AwBaxandall2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_rem_pio2",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwBigAmp": [
+    "pedal/effects/airwindows/AwBigAmp.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwBitGlitter": [
+    "pedal/effects/airwindows/AwBitGlitter.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwBrightAmbience3": [
+    "pedal/effects/airwindows/AwBrightAmbience3.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cbrt",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwButterComp2": [
+    "pedal/effects/airwindows/AwButterComp2.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwCabs2": [
+    "pedal/effects/airwindows/AwCabs2.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwCapacitor2": [
+    "pedal/effects/airwindows/AwCapacitor2.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cbrt",
+    "libm/sf_frexp"
+   ],
+   "AwChamber2": [
+    "pedal/effects/airwindows/AwChamber2.cpp",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwChorus": [
+    "pedal/effects/airwindows/AwChorus.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwChorusEnsemble": [
+    "pedal/effects/airwindows/AwChorusEnsemble.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwChromeOxide": [
+    "pedal/effects/airwindows/AwChromeOxide.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwClearCoat": [
+    "pedal/effects/airwindows/AwClearCoat.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwCompresaturator": [
+    "pedal/effects/airwindows/AwCompresaturator.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwCrunchyGrooveWear": [
+    "pedal/effects/airwindows/AwCrunchyGrooveWear.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwDeRez3": [
+    "pedal/effects/airwindows/AwDeRez3.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwDensity2": [
+    "pedal/effects/airwindows/AwDensity2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cos",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwDirt": [
+    "pedal/effects/airwindows/AwDirt.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_rem_pio2",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwDistortion": [
+    "pedal/effects/airwindows/AwDistortion.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwDoublelay": [
+    "pedal/effects/airwindows/AwDoublelay.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwDrive": [
+    "pedal/effects/airwindows/AwDrive.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwDustBunny": [
+    "pedal/effects/airwindows/AwDustBunny.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data"
+   ],
+   "AwEdge": [
+    "pedal/effects/airwindows/AwEdge.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_rem_pio2",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwEnsemble": [
+    "pedal/effects/airwindows/AwEnsemble.cpp",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwFireAmp": [
+    "pedal/effects/airwindows/AwFireAmp.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwFlutter2": [
+    "pedal/effects/airwindows/AwFlutter2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwFracture2": [
+    "pedal/effects/airwindows/AwFracture2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwGalactic3": [
+    "pedal/effects/airwindows/AwGalactic3.cpp",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwGalacticVibe": [
+    "pedal/effects/airwindows/AwGalacticVibe.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwGatelope": [
+    "pedal/effects/airwindows/AwGatelope.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwGlitchShifter": [
+    "pedal/effects/airwindows/AwGlitchShifter.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwGrindAmp": [
+    "pedal/effects/airwindows/AwGrindAmp.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwGringer": [
+    "pedal/effects/airwindows/AwGringer.cpp",
+    "libm/e_asin",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_nan",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp",
+    "libm/w_asin"
+   ],
+   "AwGrooveWear": [
+    "pedal/effects/airwindows/AwGrooveWear.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwGuitarConditioner": [
+    "pedal/effects/airwindows/AwGuitarConditioner.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwHardVacuum": [
+    "pedal/effects/airwindows/AwHardVacuum.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwHolt2": [
+    "pedal/effects/airwindows/AwHolt2.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwInfinity2": [
+    "pedal/effects/airwindows/AwInfinity2.cpp",
+    "libm/e_asin",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_rem_pio2",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_nan",
+    "libm/s_scalbn",
+    "libm/s_tan",
+    "libm/sf_frexp",
+    "libm/w_asin"
+   ],
+   "AwIronOxide5": [
+    "pedal/effects/airwindows/AwIronOxide5.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwKCathedral5": [
+    "pedal/effects/airwindows/AwKCathedral5.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwKCosmos": [
+    "pedal/effects/airwindows/AwKCosmos.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwKGuitarHall2": [
+    "pedal/effects/airwindows/AwKGuitarHall2.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwKPlate140": [
+    "pedal/effects/airwindows/AwKPlate140.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwKPlateA": [
+    "pedal/effects/airwindows/AwKPlateA.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwLeadAmp": [
+    "pedal/effects/airwindows/AwLeadAmp.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwLilAmp": [
+    "pedal/effects/airwindows/AwLilAmp.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwLogical4": [
+    "pedal/effects/airwindows/AwLogical4.cpp",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cos",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwMV2": [
+    "pedal/effects/airwindows/AwMV2.cpp",
+    "libm/e_asin",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_nan",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp",
+    "libm/w_asin"
+   ],
+   "AwMatrixVerb": [
+    "pedal/effects/airwindows/AwMatrixVerb.cpp",
+    "libm/e_asin",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_nan",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp",
+    "libm/w_asin"
+   ],
+   "AwMelt": [
+    "pedal/effects/airwindows/AwMelt.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwMidAmp": [
+    "pedal/effects/airwindows/AwMidAmp.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwMojo": [
+    "pedal/effects/airwindows/AwMojo.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwNonlinearSpace": [
+    "pedal/effects/airwindows/AwNonlinearSpace.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwPitchDelay": [
+    "pedal/effects/airwindows/AwPitchDelay.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwPitchNasty": [
+    "pedal/effects/airwindows/AwPitchNasty.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwPocketVerbs": [
+    "pedal/effects/airwindows/AwPocketVerbs.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cos",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwPop2": [
+    "pedal/effects/airwindows/AwPop2.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwPowerSag2": [
+    "pedal/effects/airwindows/AwPowerSag2.cpp",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwPressure5": [
+    "pedal/effects/airwindows/AwPressure5.cpp",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwPurestDrive": [
+    "pedal/effects/airwindows/AwPurestDrive.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwPurestEcho": [
+    "pedal/effects/airwindows/AwPurestEcho.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwResEQ2": [
+    "pedal/effects/airwindows/AwResEQ2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cos",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwReverb": [
+    "pedal/effects/airwindows/AwReverb.cpp",
+    "libm/e_asin",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_nan",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp",
+    "libm/w_asin"
+   ],
+   "AwRingModulator": [
+    "pedal/effects/airwindows/AwRingModulator.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwSoftGate": [
+    "pedal/effects/airwindows/AwSoftGate.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwSpiral2": [
+    "pedal/effects/airwindows/AwSpiral2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwStarChild2": [
+    "pedal/effects/airwindows/AwStarChild2.cpp",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwSurge": [
+    "pedal/effects/airwindows/AwSurge.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwSwell": [
+    "pedal/effects/airwindows/AwSwell.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwTapeDelay2": [
+    "pedal/effects/airwindows/AwTapeDelay2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwTapeHack": [
+    "pedal/effects/airwindows/AwTapeHack.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwTexturize": [
+    "pedal/effects/airwindows/AwTexturize.cpp",
+    "libm/e_asin",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_nan",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp",
+    "libm/w_asin"
+   ],
+   "AwToTape8": [
+    "pedal/effects/airwindows/AwToTape8.cpp",
+    "libm/e_rem_pio2",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/k_tan",
+    "libm/log",
+    "libm/log_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cos",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/s_tan",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwToVinyl4": [
+    "pedal/effects/airwindows/AwToVinyl4.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwToneSlant": [
+    "pedal/effects/airwindows/AwToneSlant.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwTremoSquare": [
+    "pedal/effects/airwindows/AwTremoSquare.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwTremolo": [
+    "pedal/effects/airwindows/AwTremolo.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cos",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwTube2": [
+    "pedal/effects/airwindows/AwTube2.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwVariMu": [
+    "pedal/effects/airwindows/AwVariMu.cpp",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwVerbTiny": [
+    "pedal/effects/airwindows/AwVerbTiny.cpp",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp"
+   ],
+   "AwVerbity2": [
+    "pedal/effects/airwindows/AwVerbity2.cpp",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwVibrato": [
+    "pedal/effects/airwindows/AwVibrato.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin",
+    "libm/sf_frexp"
+   ],
+   "AwWeight": [
+    "pedal/effects/airwindows/AwWeight.cpp",
+    "libm/e_sqrt",
+    "libm/exp_data",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_frexp",
+    "libm/w_sqrt"
+   ],
+   "AwZBandpass2": [
+    "pedal/effects/airwindows/AwZBandpass2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_rem_pio2",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwZLowpass2": [
+    "pedal/effects/airwindows/AwZLowpass2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_rem_pio2",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "AwZNotch2": [
+    "pedal/effects/airwindows/AwZNotch2.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_rem_pio2",
+    "libm/k_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_tan",
+    "libm/sf_frexp"
+   ],
+   "BkCabinet": [
+    "pedal/effects/daisyseedprojects/BkCabinet.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "BkChopper": [
+    "pedal/effects/daisyseedprojects/BkChopper.cpp"
+   ],
+   "BkDistortion": [
+    "pedal/effects/daisyseedprojects/BkDistortion.cpp",
+    "pedal/lib/dsp/Biquad.cpp",
+    "pedal/lib/dsp/DbGain.cpp",
+    "libm/sf_atan",
+    "libm/sf_expm1",
+    "libm/sf_fabs",
+    "libm/sf_tanh"
+   ],
+   "BkGranularDelay": [
+    "pedal/effects/daisyseedprojects/BkGranularDelay.cpp",
+    "libm/sf_exp2",
+    "libm/sf_expm1",
+    "libm/sf_fabs",
+    "libm/sf_tanh"
+   ],
+   "BkGraphicEq": [
+    "pedal/effects/daisyseedprojects/BkGraphicEq.cpp",
+    "pedal/lib/dsp/Biquad.cpp"
+   ],
+   "BkHarmonicTremolo": [
+    "pedal/effects/daisyseedprojects/BkHarmonicTremolo.cpp",
+    "pedal/lib/dsp/Biquad.cpp"
+   ],
+   "BkLooper": [
+    "pedal/effects/daisyseedprojects/BkLooper.cpp"
+   ],
+   "BkMultiTap": [
+    "pedal/effects/daisyseedprojects/BkMultiTap.cpp"
+   ],
+   "BkNoiseGate": [
+    "pedal/effects/daisyseedprojects/BkNoiseGate.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "BkParametricEq": [
+    "pedal/effects/daisyseedprojects/BkParametricEq.cpp",
+    "pedal/lib/dsp/Biquad.cpp"
+   ],
+   "BkPolyOctave": [
+    "pedal/effects/daisyseedprojects/BkPolyOctave.cpp",
+    "pedal/lib/dsp/Biquad.cpp",
+    "libm/e_rem_pio2",
+    "libm/exp_data",
+    "libm/k_cos",
+    "libm/k_rem_pio2",
+    "libm/k_sin",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/s_cos",
+    "libm/s_fabs",
+    "libm/s_floor",
+    "libm/s_scalbn",
+    "libm/s_sin"
+   ],
+   "BkTapeDelay": [
+    "pedal/effects/daisyseedprojects/BkTapeDelay.cpp",
+    "libm/sf_expm1",
+    "libm/sf_fabs",
+    "libm/sf_tanh"
+   ],
+   "Bpf": [
+    "pedal/effects/filters/Filters.cpp",
+    "pedal/lib/dsp/Biquad.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "CdDiodeClipper": [
+    "pedal/effects/chowdsp/CdDiodeClipper.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "CdKlon": [
+    "pedal/effects/chowdsp/CdKlon.cpp",
+    "pedal/lib/dsp/DbGain.cpp",
+    "libm/ef_rem_pio2",
+    "libm/kf_rem_pio2",
+    "libm/kf_tan",
+    "libm/sf_fabs",
+    "libm/sf_floor",
+    "libm/sf_scalbn",
+    "libm/sf_tan"
+   ],
+   "Chorus": [
+    "pedal/effects/chorus/Chorus.cpp"
+   ],
+   "CloudSeed": [
+    "pedal/effects/cloudseed/CloudSeed.cpp",
+    "libm/e_fmod",
+    "libm/e_sqrt",
+    "libm/ef_rem_pio2",
+    "libm/exp_data",
+    "libm/kf_rem_pio2",
+    "libm/kf_tan",
+    "libm/math_err",
+    "libm/pow",
+    "libm/pow_log_data",
+    "libm/sf_fabs",
+    "libm/sf_floor",
+    "libm/sf_scalbn",
+    "libm/sf_tan",
+    "libm/w_fmod",
+    "libm/w_sqrt"
+   ],
+   "Detune": [
+    "pedal/effects/detune/Detune.cpp",
+    "libm/sf_exp2"
+   ],
+   "DsAutowah": [
+    "DaisySP/Source/Effects/autowah.cpp",
+    "pedal/effects/daisysp/DsAutowah.cpp"
+   ],
+   "DsChorus": [
+    "DaisySP/Source/Effects/chorus.cpp",
+    "pedal/effects/daisysp/DsChorus.cpp"
+   ],
+   "DsCompressor": [
+    "pedal/effects/daisysp/DsCompressor.cpp",
+    "libm/sf_frexp"
+   ],
+   "DsDecimator": [
+    "DaisySP/Source/Effects/decimator.cpp",
+    "pedal/effects/daisysp/DsDecimator.cpp"
+   ],
+   "DsFlanger": [
+    "DaisySP/Source/Effects/flanger.cpp",
+    "pedal/effects/daisysp/DsFlanger.cpp"
+   ],
+   "DsLadder": [
+    "DaisySP/Source/Filters/ladder.cpp",
+    "pedal/effects/daisysp/DsLadder.cpp"
+   ],
+   "DsLimiter": [
+    "DaisySP/Source/Dynamics/limiter.cpp",
+    "pedal/effects/daisysp/DsLimiter.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "DsOverdrive": [
+    "DaisySP/Source/Effects/overdrive.cpp",
+    "pedal/effects/daisysp/DsOverdrive.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "DsPhaser": [
+    "DaisySP/Source/Effects/phaser.cpp",
+    "pedal/effects/daisysp/DsPhaser.cpp"
+   ],
+   "DsPitchShifter": [
+    "DaisySP/Source/Control/phasor.cpp",
+    "DaisySP/Source/Effects/pitchshifter.cpp",
+    "pedal/effects/daisysp/DsPitchShifter.cpp"
+   ],
+   "DsResonator": [
+    "DaisySP/Source/PhysicalModeling/resonator.cpp",
+    "pedal/effects/daisysp/DsResonator.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "DsReverb": [
+    "pedal/effects/daisysp/DsReverb.cpp"
+   ],
+   "DsString": [
+    "DaisySP/Source/Dynamics/crossfade.cpp",
+    "DaisySP/Source/PhysicalModeling/KarplusString.cpp",
+    "DaisySP/Source/Utility/dcblock.cpp",
+    "pedal/effects/daisysp/DsString.cpp",
+    "pedal/lib/dsp/DbGain.cpp",
+    "libm/ef_rem_pio2",
+    "libm/kf_rem_pio2",
+    "libm/kf_tan",
+    "libm/sf_atan",
+    "libm/sf_fabs",
+    "libm/sf_floor",
+    "libm/sf_scalbn",
+    "libm/sf_tan"
+   ],
+   "DsSvf": [
+    "DaisySP/Source/Filters/svf.cpp",
+    "pedal/effects/daisysp/DsSvf.cpp"
+   ],
+   "DsTremolo": [
+    "DaisySP/Source/Effects/tremolo.cpp",
+    "DaisySP/Source/Synthesis/oscillator.cpp",
+    "pedal/effects/daisysp/DsTremolo.cpp"
+   ],
+   "DsWavefolder": [
+    "DaisySP/Source/Effects/wavefolder.cpp",
+    "DaisySP/Source/Utility/dcblock.cpp",
+    "pedal/effects/daisysp/DsWavefolder.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "FbSaturn": [
+    "pedal/effects/funbox/FbSaturn.cpp"
+   ],
+   "FbVenus": [
+    "pedal/effects/funbox/FbVenus.cpp"
+   ],
+   "Flanger": [
+    "pedal/effects/flanger/Flanger.cpp"
+   ],
+   "Flinch": [
+    "pedal/effects/flinch/Flinch.cpp"
+   ],
+   "Gain": [
+    "pedal/effects/gain/Gain.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "Hpf": [
+    "pedal/effects/filters/Filters.cpp",
+    "pedal/lib/dsp/Biquad.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "Lpf": [
+    "pedal/effects/filters/Filters.cpp",
+    "pedal/lib/dsp/Biquad.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "MiClouds": [
+    "pedal/effects/mutable/MiClouds.cpp"
+   ],
+   "MiEnsemble": [
+    "pedal/effects/mutable/MiEnsemble.cpp"
+   ],
+   "MiPitchShifter": [
+    "pedal/effects/mutable/MiPitchShifter.cpp",
+    "libm/sf_exp2"
+   ],
+   "MiReverb": [
+    "pedal/effects/mutable/MiReverb.cpp"
+   ],
+   "Mixer": [
+    "pedal/lib/dsp/DbGain.cpp",
+    "pedal/lib/dsp/Mixer.cpp"
+   ],
+   "NamFull": [
+    "pedal/effects/nam/NamEngineFull.c",
+    "pedal/effects/nam/NamFull.cpp",
+    "pedal/effects/nam/NamFullCaptures.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "NamLite": [
+    "pedal/effects/nam/NamEngineLite.c",
+    "pedal/effects/nam/NamLite.cpp",
+    "pedal/effects/nam/NamLiteCaptures.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "Oscillator": [
+    "DaisySP/Source/Synthesis/oscillator.cpp",
+    "pedal/effects/oscillator/Oscillator.cpp"
+   ],
+   "QCompressor": [
+    "pedal/effects/q/QCompressor.cpp"
+   ],
+   "QExpander": [
+    "pedal/effects/q/QExpander.cpp"
+   ],
+   "Rectifier": [
+    "pedal/effects/rectifier/Rectifier.cpp",
+    "pedal/lib/dsp/Biquad.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "SoftClip": [
+    "pedal/effects/softclip/SoftClip.cpp",
+    "pedal/lib/dsp/DbGain.cpp"
+   ],
+   "Synth": [
+    "pedal/effects/synth/Synth.cpp",
+    "pedal/lib/dsp/DbGain.cpp",
+    "libm/sf_exp2"
+   ],
+   "Tremolo": [
+    "pedal/effects/tremolo/Tremolo.cpp"
+   ],
+   "TyFreeverb": [
+    "pedal/effects/teensy/TyFreeverb.cpp"
+   ]
+  },
+  "objects": {
+   "DaisySP/Source/Control/phasor.cpp": 100,
+   "DaisySP/Source/Dynamics/crossfade.cpp": 212,
+   "DaisySP/Source/Dynamics/limiter.cpp": 196,
+   "DaisySP/Source/Effects/autowah.cpp": 548,
+   "DaisySP/Source/Effects/chorus.cpp": 600,
+   "DaisySP/Source/Effects/decimator.cpp": 176,
+   "DaisySP/Source/Effects/flanger.cpp": 660,
+   "DaisySP/Source/Effects/overdrive.cpp": 496,
+   "DaisySP/Source/Effects/phaser.cpp": 1344,
+   "DaisySP/Source/Effects/tremolo.cpp": 256,
+   "DaisySP/Source/Effects/wavefolder.cpp": 84,
+   "DaisySP/Source/Filters/ladder.cpp": 6192,
+   "DaisySP/Source/Filters/svf.cpp": 712,
+   "DaisySP/Source/PhysicalModeling/KarplusString.cpp": 2448,
+   "DaisySP/Source/PhysicalModeling/resonator.cpp": 1528,
+   "DaisySP/Source/Synthesis/oscillator.cpp": 824,
+   "DaisySP/Source/Utility/dcblock.cpp": 60,
+   "libm/e_asin": 588,
+   "libm/e_fmod": 792,
+   "libm/e_rem_pio2": 1060,
+   "libm/e_sqrt": 8,
+   "libm/ef_rem_pio2": 1528,
+   "libm/exp_data": 2160,
+   "libm/k_cos": 304,
+   "libm/k_rem_pio2": 1736,
+   "libm/k_sin": 176,
+   "libm/k_tan": 584,
+   "libm/kf_rem_pio2": 1652,
+   "libm/kf_tan": 448,
+   "libm/log": 496,
+   "libm/log_data": 2192,
+   "libm/math_err": 236,
+   "libm/pow": 1496,
+   "libm/pow_log_data": 4168,
+   "libm/s_cbrt": 324,
+   "libm/s_cos": 128,
+   "libm/s_fabs": 16,
+   "libm/s_floor": 280,
+   "libm/s_nan": 16,
+   "libm/s_scalbn": 260,
+   "libm/s_sin": 128,
+   "libm/s_tan": 96,
+   "libm/sf_atan": 452,
+   "libm/sf_exp2": 208,
+   "libm/sf_expm1": 620,
+   "libm/sf_fabs": 16,
+   "libm/sf_floor": 148,
+   "libm/sf_frexp": 96,
+   "libm/sf_scalbn": 224,
+   "libm/sf_tan": 84,
+   "libm/sf_tanh": 260,
+   "libm/w_asin": 89,
+   "libm/w_fmod": 80,
+   "libm/w_sqrt": 72,
+   "pedal/effects/airwindows/AwADT.cpp": 12,
+   "pedal/effects/airwindows/AwAir3.cpp": 2372,
+   "pedal/effects/airwindows/AwBassAmp.cpp": 7020,
+   "pedal/effects/airwindows/AwBassDrive.cpp": 5482,
+   "pedal/effects/airwindows/AwBaxandall2.cpp": 1849,
+   "pedal/effects/airwindows/AwBigAmp.cpp": 33348,
+   "pedal/effects/airwindows/AwBitGlitter.cpp": 2328,
+   "pedal/effects/airwindows/AwBrightAmbience3.cpp": 6560,
+   "pedal/effects/airwindows/AwButterComp2.cpp": 4016,
+   "pedal/effects/airwindows/AwCabs2.cpp": 1659,
+   "pedal/effects/airwindows/AwCapacitor2.cpp": 2908,
+   "pedal/effects/airwindows/AwChamber2.cpp": 7708,
+   "pedal/effects/airwindows/AwChorus.cpp": 2792,
+   "pedal/effects/airwindows/AwChorusEnsemble.cpp": 4076,
+   "pedal/effects/airwindows/AwChromeOxide.cpp": 1973,
+   "pedal/effects/airwindows/AwClearCoat.cpp": 12784,
+   "pedal/effects/airwindows/AwCompresaturator.cpp": 3352,
+   "pedal/effects/airwindows/AwCrunchyGrooveWear.cpp": 9154,
+   "pedal/effects/airwindows/AwDeRez3.cpp": 1432,
+   "pedal/effects/airwindows/AwDensity2.cpp": 2580,
+   "pedal/effects/airwindows/AwDirt.cpp": 3724,
+   "pedal/effects/airwindows/AwDistortion.cpp": 2545,
+   "pedal/effects/airwindows/AwDoublelay.cpp": 9328,
+   "pedal/effects/airwindows/AwDrive.cpp": 1368,
+   "pedal/effects/airwindows/AwDustBunny.cpp": 1637,
+   "pedal/effects/airwindows/AwEdge.cpp": 4052,
+   "pedal/effects/airwindows/AwEnsemble.cpp": 2356,
+   "pedal/effects/airwindows/AwFireAmp.cpp": 37356,
+   "pedal/effects/airwindows/AwFlutter2.cpp": 2332,
+   "pedal/effects/airwindows/AwFracture2.cpp": 1460,
+   "pedal/effects/airwindows/AwGalactic3.cpp": 7984,
+   "pedal/effects/airwindows/AwGalacticVibe.cpp": 2072,
+   "pedal/effects/airwindows/AwGatelope.cpp": 1944,
+   "pedal/effects/airwindows/AwGlitchShifter.cpp": 4444,
+   "pedal/effects/airwindows/AwGrindAmp.cpp": 38300,
+   "pedal/effects/airwindows/AwGringer.cpp": 1188,
+   "pedal/effects/airwindows/AwGrooveWear.cpp": 9164,
+   "pedal/effects/airwindows/AwGuitarConditioner.cpp": 1452,
+   "pedal/effects/airwindows/AwHardVacuum.cpp": 1816,
+   "pedal/effects/airwindows/AwHolt2.cpp": 4220,
+   "pedal/effects/airwindows/AwInfinity2.cpp": 11856,
+   "pedal/effects/airwindows/AwIronOxide5.cpp": 10676,
+   "pedal/effects/airwindows/AwKCathedral5.cpp": 20912,
+   "pedal/effects/airwindows/AwKCosmos.cpp": 12276,
+   "pedal/effects/airwindows/AwKGuitarHall2.cpp": 20544,
+   "pedal/effects/airwindows/AwKPlate140.cpp": 17528,
+   "pedal/effects/airwindows/AwKPlateA.cpp": 21548,
+   "pedal/effects/airwindows/AwLeadAmp.cpp": 38300,
+   "pedal/effects/airwindows/AwLilAmp.cpp": 28836,
+   "pedal/effects/airwindows/AwLogical4.cpp": 16956,
+   "pedal/effects/airwindows/AwMV2.cpp": 19600,
+   "pedal/effects/airwindows/AwMatrixVerb.cpp": 16216,
+   "pedal/effects/airwindows/AwMelt.cpp": 6344,
+   "pedal/effects/airwindows/AwMidAmp.cpp": 33188,
+   "pedal/effects/airwindows/AwMojo.cpp": 1237,
+   "pedal/effects/airwindows/AwNonlinearSpace.cpp": 18124,
+   "pedal/effects/airwindows/AwPitchDelay.cpp": 3952,
+   "pedal/effects/airwindows/AwPitchNasty.cpp": 2832,
+   "pedal/effects/airwindows/AwPocketVerbs.cpp": 160548,
+   "pedal/effects/airwindows/AwPop2.cpp": 3212,
+   "pedal/effects/airwindows/AwPowerSag2.cpp": 2100,
+   "pedal/effects/airwindows/AwPressure5.cpp": 3956,
+   "pedal/effects/airwindows/AwPurestDrive.cpp": 789,
+   "pedal/effects/airwindows/AwPurestEcho.cpp": 1870,
+   "pedal/effects/airwindows/AwResEQ2.cpp": 2839,
+   "pedal/effects/airwindows/AwReverb.cpp": 15608,
+   "pedal/effects/airwindows/AwRingModulator.cpp": 2188,
+   "pedal/effects/airwindows/AwSoftGate.cpp": 1672,
+   "pedal/effects/airwindows/AwSpiral2.cpp": 2276,
+   "pedal/effects/airwindows/AwStarChild2.cpp": 17260,
+   "pedal/effects/airwindows/AwSurge.cpp": 1296,
+   "pedal/effects/airwindows/AwSwell.cpp": 1792,
+   "pedal/effects/airwindows/AwTapeDelay2.cpp": 3492,
+   "pedal/effects/airwindows/AwTapeHack.cpp": 1072,
+   "pedal/effects/airwindows/AwTexturize.cpp": 2936,
+   "pedal/effects/airwindows/AwToTape8.cpp": 7743,
+   "pedal/effects/airwindows/AwToVinyl4.cpp": 9012,
+   "pedal/effects/airwindows/AwToneSlant.cpp": 1058,
+   "pedal/effects/airwindows/AwTremoSquare.cpp": 1596,
+   "pedal/effects/airwindows/AwTremolo.cpp": 1522,
+   "pedal/effects/airwindows/AwTube2.cpp": 1801,
+   "pedal/effects/airwindows/AwVariMu.cpp": 3804,
+   "pedal/effects/airwindows/AwVerbTiny.cpp": 11812,
+   "pedal/effects/airwindows/AwVerbity2.cpp": 13348,
+   "pedal/effects/airwindows/AwVibrato.cpp": 3080,
+   "pedal/effects/airwindows/AwWeight.cpp": 2075,
+   "pedal/effects/airwindows/AwZBandpass2.cpp": 3846,
+   "pedal/effects/airwindows/AwZLowpass2.cpp": 3838,
+   "pedal/effects/airwindows/AwZNotch2.cpp": 3822,
+   "pedal/effects/chorus/Chorus.cpp": 1259,
+   "pedal/effects/chowdsp/CdDiodeClipper.cpp": 2548,
+   "pedal/effects/chowdsp/CdKlon.cpp": 10175,
+   "pedal/effects/cloudseed/CloudSeed.cpp": 43698,
+   "pedal/effects/daisyseedprojects/BkCabinet.cpp": 8973,
+   "pedal/effects/daisyseedprojects/BkChopper.cpp": 1407,
+   "pedal/effects/daisyseedprojects/BkDistortion.cpp": 1331,
+   "pedal/effects/daisyseedprojects/BkGranularDelay.cpp": 1239,
+   "pedal/effects/daisyseedprojects/BkGraphicEq.cpp": 1125,
+   "pedal/effects/daisyseedprojects/BkHarmonicTremolo.cpp": 1390,
+   "pedal/effects/daisyseedprojects/BkLooper.cpp": 2003,
+   "pedal/effects/daisyseedprojects/BkMultiTap.cpp": 1356,
+   "pedal/effects/daisyseedprojects/BkNoiseGate.cpp": 657,
+   "pedal/effects/daisyseedprojects/BkParametricEq.cpp": 1059,
+   "pedal/effects/daisyseedprojects/BkPolyOctave.cpp": 3404,
+   "pedal/effects/daisyseedprojects/BkTapeDelay.cpp": 2848,
+   "pedal/effects/daisysp/DsAutowah.cpp": 238,
+   "pedal/effects/daisysp/DsChorus.cpp": 393,
+   "pedal/effects/daisysp/DsCompressor.cpp": 1219,
+   "pedal/effects/daisysp/DsDecimator.cpp": 371,
+   "pedal/effects/daisysp/DsFlanger.cpp": 401,
+   "pedal/effects/daisysp/DsLadder.cpp": 493,
+   "pedal/effects/daisysp/DsLimiter.cpp": 175,
+   "pedal/effects/daisysp/DsOverdrive.cpp": 291,
+   "pedal/effects/daisysp/DsPhaser.cpp": 454,
+   "pedal/effects/daisysp/DsPitchShifter.cpp": 1941,
+   "pedal/effects/daisysp/DsResonator.cpp": 523,
+   "pedal/effects/daisysp/DsReverb.cpp": 1715,
+   "pedal/effects/daisysp/DsString.cpp": 527,
+   "pedal/effects/daisysp/DsSvf.cpp": 473,
+   "pedal/effects/daisysp/DsTremolo.cpp": 387,
+   "pedal/effects/daisysp/DsWavefolder.cpp": 375,
+   "pedal/effects/detune/Detune.cpp": 1852,
+   "pedal/effects/filters/Filters.cpp": 2097,
+   "pedal/effects/flanger/Flanger.cpp": 1797,
+   "pedal/effects/flinch/Flinch.cpp": 2105,
+   "pedal/effects/funbox/FbSaturn.cpp": 2117,
+   "pedal/effects/funbox/FbVenus.cpp": 2707,
+   "pedal/effects/gain/Gain.cpp": 227,
+   "pedal/effects/mutable/MiClouds.cpp": 83775,
+   "pedal/effects/mutable/MiEnsemble.cpp": 21746,
+   "pedal/effects/mutable/MiPitchShifter.cpp": 901,
+   "pedal/effects/mutable/MiReverb.cpp": 1541,
+   "pedal/effects/nam/NamEngineFull.c": 47744,
+   "pedal/effects/nam/NamEngineLite.c": 31340,
+   "pedal/effects/nam/NamFull.cpp": 1211,
+   "pedal/effects/nam/NamFullCaptures.cpp": 48605,
+   "pedal/effects/nam/NamLite.cpp": 1207,
+   "pedal/effects/nam/NamLiteCaptures.cpp": 7505,
+   "pedal/effects/oscillator/Oscillator.cpp": 616,
+   "pedal/effects/q/QCompressor.cpp": 963,
+   "pedal/effects/q/QExpander.cpp": 806,
+   "pedal/effects/rectifier/Rectifier.cpp": 2059,
+   "pedal/effects/softclip/SoftClip.cpp": 1176,
+   "pedal/effects/synth/Synth.cpp": 3107,
+   "pedal/effects/teensy/TyFreeverb.cpp": 1296,
+   "pedal/effects/tremolo/Tremolo.cpp": 1075,
+   "pedal/lib/dsp/Biquad.cpp": 952,
+   "pedal/lib/dsp/DbGain.cpp": 72,
+   "pedal/lib/dsp/Fft.cpp": 416,
+   "pedal/lib/dsp/Mixer.cpp": 1615,
+   "pedal/lib/pitch/PitchDetector.cpp": 15425
+  },
+  "pitch": [
+   "pedal/lib/pitch/PitchDetector.cpp",
+   "pedal/lib/dsp/Fft.cpp"
+  ]
+ },
  "modules": {
-  "Bpf": {
-   "pc": 10483351,
+  "AwADT": {
+   "pc": 80453086,
+   "pcWorst": "alevel at max",
+   "pedal": 116075100,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwAir3": {
+   "pc": 47232946,
+   "pcWorst": "at its defaults",
+   "pedal": 62295300,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwBassAmp": {
+   "pc": 243656511,
+   "pcWorst": "all at max",
+   "pedal": 266409066,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwBassDrive": {
+   "pc": 495349115,
+   "pcWorst": "all at min",
+   "pedal": 171029666,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "high at max"
+  },
+  "AwBaxandall2": {
+   "pc": 50074508,
+   "pcWorst": "all at max",
+   "pedal": 63528300,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwBigAmp": {
+   "pc": 501567980,
+   "pcWorst": "tone at min"
+  },
+  "AwBitGlitter": {
+   "pc": 680985028,
+   "pcWorst": "all at max",
+   "pedal": 592979933,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "input at max"
+  },
+  "AwBrightAmbience3": {
+   "pc": 666539345,
+   "pcWorst": "all at max",
+   "pedal": 918099766,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwButterComp2": {
+   "pc": 117256254,
+   "pcWorst": "all at min",
+   "pedal": 86715733,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwCabs2": {
+   "pc": 140205195,
+   "pcWorst": "all at max",
+   "pedal": 185072166,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "hipass at max"
+  },
+  "AwCapacitor2": {
+   "pc": 59861399,
+   "pcWorst": "nonlin at min",
+   "pedal": 73802966,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
+  },
+  "AwChamber2": {
+   "pc": 79724481,
    "pcWorst": "all at max"
   },
+  "AwChorus": {
+   "pc": 70434756,
+   "pcWorst": "at its defaults",
+   "pedal": 81022500,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "speed at max"
+  },
+  "AwChorusEnsemble": {
+   "pc": 128811085,
+   "pcWorst": "drywet at max",
+   "pedal": 134901000,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "AwChromeOxide": {
+   "pc": 65197366,
+   "pcWorst": "at its defaults",
+   "pedal": 80304200,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "bias at max"
+  },
+  "AwClearCoat": {
+   "pc": 129888993,
+   "pcWorst": "drywet at min",
+   "pedal": 170220933,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
+  },
+  "AwCompresaturator": {
+   "pc": 68221080,
+   "pcWorst": "all at min",
+   "pedal": 83677266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
+  },
+  "AwCrunchyGrooveWear": {
+   "pc": 104182065,
+   "pcWorst": "at its defaults",
+   "pedal": 168688266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwDeRez3": {
+   "pc": 80324509,
+   "pcWorst": "all at max",
+   "pedal": 84327266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwDensity2": {
+   "pc": 901600450,
+   "pcWorst": "density at max",
+   "pedal": 576417166,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "density at max"
+  },
+  "AwDirt": {
+   "pc": 81801007,
+   "pcWorst": "lowpass at max",
+   "pedal": 109724033,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "gain at max"
+  },
+  "AwDistortion": {
+   "pc": 70841918,
+   "pcWorst": "mode at max",
+   "pedal": 104379333,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwDoublelay": {
+   "pc": 103794189,
+   "pcWorst": "at its defaults",
+   "pedal": 170180100,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "feedbk at min"
+  },
+  "AwDrive": {
+   "pc": 68716103,
+   "pcWorst": "all at max",
+   "pedal": 71811066,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwDustBunny": {
+   "pc": 357949053,
+   "pcWorst": "all at min",
+   "pedal": 14166966,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwEdge": {
+   "pc": 75037831,
+   "pcWorst": "all at min",
+   "pedal": 103864233,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "gain at min"
+  },
+  "AwEnsemble": {
+   "pc": 807901738,
+   "pcWorst": "ensemble at max",
+   "pedal": 1000313600,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "ensemble at max"
+  },
+  "AwFireAmp": {
+   "pc": 341900437,
+   "pcWorst": "at its defaults"
+  },
+  "AwFlutter2": {
+   "pc": 64080884,
+   "pcWorst": "flutter at max",
+   "pedal": 76278866,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
+  },
+  "AwFracture2": {
+   "pc": 76077165,
+   "pcWorst": "all at max",
+   "pedal": 192597366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwGalactic3": {
+   "pc": 168385098,
+   "pcWorst": "replace at min"
+  },
+  "AwGalacticVibe": {
+   "pc": 59154223,
+   "pcWorst": "drywet at max",
+   "pedal": 74562833,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwGatelope": {
+   "pc": 47505101,
+   "pcWorst": "basssus at min",
+   "pedal": 57638933,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "thresh at max"
+  },
+  "AwGlitchShifter": {
+   "pc": 300303472,
+   "pcWorst": "all at max"
+  },
+  "AwGrindAmp": {
+   "pc": 9417736333,
+   "pcWorst": "gain at min"
+  },
+  "AwGringer": {
+   "pc": 62589385,
+   "pcWorst": "all at max",
+   "pedal": 90020333,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "AwGrooveWear": {
+   "pc": 113795376,
+   "pcWorst": "at its defaults",
+   "pedal": 169576533,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwGuitarConditioner": {
+   "pc": 50728111,
+   "pcWorst": "all at max",
+   "pedal": 61516500,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwHardVacuum": {
+   "pc": 131110480,
+   "pcWorst": "drive at max",
+   "pedal": 177872133,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwHolt2": {
+   "pc": 71351942,
+   "pcWorst": "at its defaults",
+   "pedal": 96935166,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
+  },
+  "AwInfinity2": {
+   "pc": 104640658,
+   "pcWorst": "damping at min"
+  },
+  "AwIronOxide5": {
+   "pc": 121038575,
+   "pcWorst": "at its defaults",
+   "pedal": 149066033,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwKCathedral5": {
+   "pc": 93150115,
+   "pcWorst": "filter at min",
+   "pedal": 144940600,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "filter at max"
+  },
+  "AwKCosmos": {
+   "pc": 150429249,
+   "pcWorst": "predlay at min"
+  },
+  "AwKGuitarHall2": {
+   "pc": 96334551,
+   "pcWorst": "positin at max",
+   "pedal": 151841866,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "earlyrf at min"
+  },
+  "AwKPlate140": {
+   "pc": 507111814,
+   "pcWorst": "input at min",
+   "pedal": 255535533,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "wetness at max"
+  },
+  "AwKPlateA": {
+   "pc": 200420182,
+   "pcWorst": "lowcut at max"
+  },
+  "AwLeadAmp": {
+   "pc": 410095802,
+   "pcWorst": "gain at min"
+  },
+  "AwLilAmp": {
+   "pc": 473561657,
+   "pcWorst": "gain at min"
+  },
+  "AwLogical4": {
+   "pc": 308446714,
+   "pcWorst": "ratio at max",
+   "pedal": 268406733,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwMV2": {
+   "pc": 126342397,
+   "pcWorst": "depth at max"
+  },
+  "AwMatrixVerb": {
+   "pc": 293180279,
+   "pcWorst": "at its defaults"
+  },
+  "AwMelt": {
+   "pc": 91410033,
+   "pcWorst": "depth at max",
+   "pedal": 71967266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
+  },
+  "AwMidAmp": {
+   "pc": 460663191,
+   "pcWorst": "gain at min"
+  },
+  "AwMojo": {
+   "pc": 93527275,
+   "pcWorst": "input at max",
+   "pedal": 100324066,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwNonlinearSpace": {
+   "pc": 154423724,
+   "pcWorst": "treble at max"
+  },
+  "AwPitchDelay": {
+   "pc": 140295199,
+   "pcWorst": "at its defaults"
+  },
+  "AwPitchNasty": {
+   "pc": 55686916,
+   "pcWorst": "drywet at max",
+   "pedal": 64101133,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwPocketVerbs": {
+   "pc": 545211471,
+   "pcWorst": "all at max"
+  },
+  "AwPop2": {
+   "pc": 80373797,
+   "pcWorst": "drywet at min",
+   "pedal": 74601700,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "compres at max"
+  },
+  "AwPowerSag2": {
+   "pc": 45585011,
+   "pcWorst": "all at max",
+   "pedal": 61347900,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "invwet at min"
+  },
+  "AwPressure5": {
+   "pc": 71465519,
+   "pcWorst": "pressre at max",
+   "pedal": 82548833,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwPurestDrive": {
+   "pc": 46652204,
+   "pcWorst": "drive at max",
+   "pedal": 57465266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "AwPurestEcho": {
+   "pc": 50113082,
+   "pcWorst": "tap1 at max"
+  },
+  "AwResEQ2": {
+   "pc": 111088819,
+   "pcWorst": "mboost at max",
+   "pedal": 137057133,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwReverb": {
+   "pc": 285499916,
+   "pcWorst": "all at min"
+  },
+  "AwRingModulator": {
+   "pc": 77017924,
+   "pcWorst": "freq at max",
+   "pedal": 86237500,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "pb at max"
+  },
+  "AwSoftGate": {
+   "pc": 49048031,
+   "pcWorst": "at its defaults",
+   "pedal": 59470533,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwSpiral2": {
+   "pc": 61918639,
+   "pcWorst": "output at min",
+   "pedal": 80355366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwStarChild2": {
+   "pc": 198962971,
+   "pcWorst": "all at max",
+   "pedal": 375077266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "grain at max"
+  },
+  "AwSurge": {
+   "pc": 56254800,
+   "pcWorst": "drywet at max",
+   "pedal": 61600033,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "surge at max"
+  },
+  "AwSwell": {
+   "pc": 43294188,
+   "pcWorst": "swell at max",
+   "pedal": 51217633,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
+  },
+  "AwTapeDelay2": {
+   "pc": 125993095,
+   "pcWorst": "time at max"
+  },
+  "AwTapeHack": {
+   "pc": 49408048,
+   "pcWorst": "input at max",
+   "pedal": 66784600,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "AwTexturize": {
+   "pc": 68958258,
+   "pcWorst": "drywet at min",
+   "pedal": 108864600,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "punchy at max"
+  },
+  "AwToTape8": {
+   "pc": 2159647738,
+   "pcWorst": "all at min",
+   "pedal": 348635300,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "bias at min"
+  },
+  "AwToVinyl4": {
+   "pc": 156825980,
+   "pcWorst": "all at max",
+   "pedal": 173660900,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "gvwear at max"
+  },
+  "AwToneSlant": {
+   "pc": 140005900,
+   "pcWorst": "all at max",
+   "pedal": 459540800,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "voicing at max"
+  },
+  "AwTremoSquare": {
+   "pc": 41599108,
+   "pcWorst": "drywet at min",
+   "pedal": 49552466,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
+  },
+  "AwTremolo": {
+   "pc": 93143686,
+   "pcWorst": "at its defaults",
+   "pedal": 132135433,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "AwTube2": {
+   "pc": 70863348,
+   "pcWorst": "at its defaults",
+   "pedal": 83217300,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "AwVariMu": {
+   "pc": 94978058,
+   "pcWorst": "intensty at max",
+   "pedal": 76356266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwVerbTiny": {
+   "pc": 78432277,
+   "pcWorst": "filter at max",
+   "pedal": 103536300,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwVerbity2": {
+   "pc": 105977864,
+   "pcWorst": "at its defaults"
+  },
+  "AwVibrato": {
+   "pc": 68006784,
+   "pcWorst": "depth at min",
+   "pedal": 94415133,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwWeight": {
+   "pc": 54176131,
+   "pcWorst": "all at max",
+   "pedal": 82471266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "AwZBandpass2": {
+   "pc": 200745912,
+   "pcWorst": "input at min",
+   "pedal": 135657733,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "poles at max"
+  },
+  "AwZLowpass2": {
+   "pc": 314361279,
+   "pcWorst": "input at min",
+   "pedal": 136380333,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "poles at max"
+  },
+  "AwZNotch2": {
+   "pc": 237703372,
+   "pcWorst": "input at min",
+   "pedal": 136121500,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "poles at max"
+  },
+  "BkCabinet": {
+   "pc": 185788063,
+   "pcWorst": "cab at max",
+   "pedal": 157062333,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "cab at max"
+  },
+  "BkChopper": {
+   "pc": 15420728,
+   "pcWorst": "duty at min",
+   "pedal": 6151766,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "BkDistortion": {
+   "pc": 43015604,
+   "pcWorst": "type at max",
+   "pedal": 30544433,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "type at max"
+  },
+  "BkGranularDelay": {
+   "pc": 46744351,
+   "pcWorst": "all at min",
+   "pedal": 40726400,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "feedback at min"
+  },
+  "BkGraphicEq": {
+   "pc": 10491924,
+   "pcWorst": "b400 at min",
+   "pedal": 7396333,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "b3200 at max"
+  },
+  "BkHarmonicTremolo": {
+   "pc": 53231086,
+   "pcWorst": "all at min",
+   "pedal": 12381366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "sync at max"
+  },
+  "BkLooper": {
+   "pc": 8828989,
+   "pcWorst": "reverse at max",
+   "pedal": 7144033,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "rec at max"
+  },
+  "BkMultiTap": {
+   "pc": 20392392,
+   "pcWorst": "tap3 at min",
+   "pedal": 13738266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "BkNoiseGate": {
+   "pc": 7189625,
+   "pcWorst": "at its defaults",
+   "pedal": 3710666,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "BkParametricEq": {
+   "pc": 8104669,
+   "pcWorst": "midFreq at max",
+   "pedal": 4837966,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "highQ at max"
+  },
+  "BkPolyOctave": {
+   "pc": 514875752,
+   "pcWorst": "all at min",
+   "pedal": 187209533,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "up at max"
+  },
+  "BkTapeDelay": {
+   "pc": 131146910,
+   "pcWorst": "repeats at max",
+   "pedal": 41490400,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "Bpf": {
+   "pc": 11826987,
+   "pcWorst": "slope at max",
+   "pedal": 9833466,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "CdDiodeClipper": {
+   "pc": 39816167,
+   "pcWorst": "all at max",
+   "pedal": 12807833,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "level at min"
+  },
+  "CdKlon": {
+   "pc": 90070684,
+   "pcWorst": "treble at max",
+   "pedal": 46739466,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
+  },
   "Chorus": {
-   "pc": 39391324,
+   "pc": 40544773,
+   "pcWorst": "all at max",
+   "pedal": 25894866,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "CloudSeed": {
+   "pc": 783139854,
    "pcWorst": "all at max"
   },
   "Detune": {
-   "pc": 25648586,
-   "pcWorst": "window at min"
+   "pc": 28145615,
+   "pcWorst": "voices at max",
+   "pedal": 23331066,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "DsAutowah": {
+   "pc": 93608708,
+   "pcWorst": "level at min",
+   "pedal": 38697833,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "level at min"
+  },
+  "DsChorus": {
+   "pc": 6611027,
+   "pcWorst": "feedback at max",
+   "pedal": 6364300,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "DsCompressor": {
+   "pc": 118604174,
+   "pcWorst": "all at min",
+   "pedal": 11181500,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
+  },
+  "DsDecimator": {
+   "pc": 4828085,
+   "pcWorst": "smooth at min",
+   "pedal": 4466700,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "smooth at max"
+  },
+  "DsFlanger": {
+   "pc": 8295392,
+   "pcWorst": "feedback at max",
+   "pedal": 7007733,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
+  },
+  "DsLadder": {
+   "pc": 2201973309,
+   "pcWorst": "drive at min",
+   "pedal": 28078366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "DsLimiter": {
+   "pc": 8595406,
+   "pcWorst": "all at max",
+   "pedal": 5843066,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "gain at min"
+  },
+  "DsOverdrive": {
+   "pc": 3475878,
+   "pcWorst": "at its defaults",
+   "pedal": 5202966,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "at its defaults"
+  },
+  "DsPhaser": {
+   "pc": 36831026,
+   "pcWorst": "all at max",
+   "pedal": 40435366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "poles at max"
+  },
+  "DsPitchShifter": {
+   "pc": 20195240,
+   "pcWorst": "size at min",
+   "pedal": 22841200,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "pitch at min"
+  },
+  "DsResonator": {
+   "pc": 183630103,
+   "pcWorst": "level at min",
+   "pedal": 171151766,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "structure at max"
+  },
+  "DsReverb": {
+   "pc": 456660145,
+   "pcWorst": "all at min",
+   "pedal": 46993800,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "tone at min"
+  },
+  "DsString": {
+   "pc": 63013691,
+   "pcWorst": "freq at max",
+   "pedal": 50525266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "bend at max"
+  },
+  "DsSvf": {
+   "pc": 16603642,
+   "pcWorst": "res at max",
+   "pedal": 10564200,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "freq at min"
+  },
+  "DsTremolo": {
+   "pc": 9362585,
+   "pcWorst": "rate at max",
+   "pedal": 10989600,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
+  },
+  "DsWavefolder": {
+   "pc": 6218865,
+   "pcWorst": "gain at max",
+   "pedal": 4958666,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "offset at max"
+  },
+  "FbSaturn": {
+   "pc": 149509920,
+   "pcWorst": "at its defaults",
+   "pedal": 90062266,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "high at max"
+  },
+  "FbVenus": {
+   "pc": 199753722,
+   "pcWorst": "detune at max",
+   "pedal": 121332133,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
   },
   "Flanger": {
-   "pc": 14859895,
-   "pcWorst": "all at max"
+   "pc": 16670073,
+   "pcWorst": "shape at max",
+   "pedal": 12405600,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
   },
   "Flinch": {
-   "pc": 11949469,
-   "pcWorst": "all at max"
+   "pc": 13618500,
+   "pcWorst": "all at max",
+   "pedal": 12910533,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
   },
   "Gain": {
-   "pc": 2653553,
-   "pcWorst": "all at max"
+   "pc": 2858706,
+   "pcWorst": "all at max",
+   "pedal": 2307733,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
   },
   "Hpf": {
-   "pc": 8292655,
-   "pcWorst": "slope at max"
+   "pc": 7736080,
+   "pcWorst": "all at max",
+   "pedal": 6390366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
   },
   "Lpf": {
-   "pc": 6882274,
-   "pcWorst": "slope at max"
+   "pc": 7864657,
+   "pcWorst": "all at max",
+   "pedal": 6394766,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
   },
-  "Mixer": {
-   "pc": 3608347,
+  "MiClouds": {
+   "pc": 460969634,
    "pcWorst": "all at max"
   },
+  "MiEnsemble": {
+   "pc": 27389151,
+   "pcWorst": "depth at min",
+   "pedal": 11599766,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "MiPitchShifter": {
+   "pc": 15144287,
+   "pcWorst": "at its defaults",
+   "pedal": 8912100,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "MiReverb": {
+   "pc": 31934366,
+   "pcWorst": "time at max",
+   "pedal": 21102733,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
+  "Mixer": {
+   "pc": 2016524,
+   "pcWorst": "gainB at max"
+  },
+  "NamFull": {
+   "pc": 417859740,
+   "pcWorst": "all at min",
+   "pedal": 977589066,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
+  },
+  "NamLite": {
+   "pc": 110705230,
+   "pcWorst": "capture at min",
+   "pedal": 222362100,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
+  },
   "Oscillator": {
-   "pc": 6741720,
-   "pcWorst": "at its defaults"
+   "pc": 7984663,
+   "pcWorst": "at its defaults",
+   "pedal": 8645166,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "freq at max"
+  },
+  "QCompressor": {
+   "pc": 11456255,
+   "pcWorst": "at its defaults",
+   "pedal": 8223766,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "knee at max"
+  },
+  "QExpander": {
+   "pc": 10134050,
+   "pcWorst": "ratio at max",
+   "pedal": 7468233,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
   },
   "Rectifier": {
-   "pc": 17423785,
-   "pcWorst": "octave at max"
+   "pc": 16434348,
+   "pcWorst": "all at max",
+   "pedal": 15314466,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "octave at max"
   },
   "SoftClip": {
-   "pc": 28561436,
-   "pcWorst": "hardness at max"
+   "pc": 30449296,
+   "pcWorst": "level at max",
+   "pedal": 25172000,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
   },
   "Synth": {
-   "pc": 24453882,
-   "pcWorst": "release at max"
+   "pc": 27127710,
+   "pcWorst": "attack at min",
+   "pedal": 22577700,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
   },
   "Tremolo": {
-   "pc": 6402453,
-   "pcWorst": "at its defaults"
+   "pc": 7532499,
+   "pcWorst": "all at min",
+   "pedal": 7453600,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "sync at max"
+  },
+  "TyFreeverb": {
+   "pc": 14051378,
+   "pcWorst": "all at min",
+   "pedal": 13328366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at min"
   }
  },
  "pc": {
   "base": 6160000,
-  "baseFactor": 3.484,
+  "baseFactor": 2.349,
   "calibration": "the pedal's cpu command (commit ff1c9c1): playground all off 2.2 %, fully on (clip hardness 5, tremolo, HPF/BPF/LPF at 48 dB/oct) 18.4 %",
-  "date": "2026-12-14",
-  "factor": 19.387
+  "date": "2026-12-16",
+  "factor": 17.144
+ },
+ "pedalBase": {
+  "chain": "hwtest",
+  "cycles": 48512400,
+  "date": "2026-12-16"
+ },
+ "ram": {
+  "base": 44478,
+  "bytes": 1048576,
+  "date": "2026-12-16",
+  "modules": {
+   "AwADT": 160112,
+   "AwAir3": 328,
+   "AwBassAmp": 984,
+   "AwBassDrive": 1880,
+   "AwBaxandall2": 664,
+   "AwBigAmp": 10704,
+   "AwBitGlitter": 224,
+   "AwBrightAmbience3": 524696,
+   "AwButterComp2": 192,
+   "AwCabs2": 1304,
+   "AwCapacitor2": 352,
+   "AwChamber2": 2080480,
+   "AwChorus": 131248,
+   "AwChorusEnsemble": 131248,
+   "AwChromeOxide": 208,
+   "AwClearCoat": 329352,
+   "AwCompresaturator": 88120,
+   "AwCrunchyGrooveWear": 1648,
+   "AwDeRez3": 232,
+   "AwDensity2": 224,
+   "AwDirt": 720,
+   "AwDistortion": 368,
+   "AwDoublelay": 849248,
+   "AwDrive": 120,
+   "AwDustBunny": 184,
+   "AwEdge": 720,
+   "AwEnsemble": 524872,
+   "AwFireAmp": 10976,
+   "AwFlutter2": 16144,
+   "AwFracture2": 152,
+   "AwGalactic3": 1056928,
+   "AwGalacticVibe": 49896,
+   "AwGatelope": 168,
+   "AwGlitchShifter": 1059176,
+   "AwGrindAmp": 2984,
+   "AwGringer": 352,
+   "AwGrooveWear": 1648,
+   "AwGuitarConditioner": 160,
+   "AwHardVacuum": 104,
+   "AwHolt2": 344,
+   "AwInfinity2": 1150072,
+   "AwIronOxide5": 6168,
+   "AwKCathedral5": 737392,
+   "AwKCosmos": 1557096,
+   "AwKGuitarHall2": 340232,
+   "AwKPlate140": 683632,
+   "AwKPlateA": 586344,
+   "AwLeadAmp": 10952,
+   "AwLilAmp": 2560,
+   "AwLogical4": 48624,
+   "AwMV2": 3783624,
+   "AwMatrixVerb": 1150272,
+   "AwMelt": 256632,
+   "AwMidAmp": 10672,
+   "AwMojo": 64,
+   "AwNonlinearSpace": 1192632,
+   "AwPitchDelay": 1411984,
+   "AwPitchNasty": 160176,
+   "AwPocketVerbs": 7569216,
+   "AwPop2": 488,
+   "AwPowerSag2": 262272,
+   "AwPressure5": 656,
+   "AwPurestDrive": 104,
+   "AwPurestEcho": 1048648,
+   "AwResEQ2": 32704,
+   "AwReverb": 1150248,
+   "AwRingModulator": 128,
+   "AwSoftGate": 136,
+   "AwSpiral2": 136,
+   "AwStarChild2": 365424,
+   "AwSurge": 112,
+   "AwSwell": 96,
+   "AwTapeDelay2": 1411968,
+   "AwTapeHack": 72,
+   "AwTexturize": 168,
+   "AwToTape8": 16992,
+   "AwToVinyl4": 1216,
+   "AwToneSlant": 2520,
+   "AwTremoSquare": 88,
+   "AwTremolo": 128,
+   "AwTube2": 120,
+   "AwVariMu": 216,
+   "AwVerbTiny": 299552,
+   "AwVerbity2": 1079240,
+   "AwVibrato": 262352,
+   "AwWeight": 360,
+   "AwZBandpass2": 992,
+   "AwZLowpass2": 992,
+   "AwZNotch2": 992,
+   "BkCabinet": 4416,
+   "BkChopper": 60,
+   "BkDistortion": 108,
+   "BkGranularDelay": 524380,
+   "BkGraphicEq": 216,
+   "BkHarmonicTremolo": 204,
+   "BkLooper": 768052,
+   "BkMultiTap": 524356,
+   "BkNoiseGate": 76,
+   "BkParametricEq": 144,
+   "BkPolyOctave": 5872,
+   "BkTapeDelay": 524420,
+   "Bpf": 300,
+   "CdDiodeClipper": 352,
+   "CdKlon": 3264,
+   "Chorus": 16452,
+   "CloudSeed": 67108960,
+   "Detune": 65600,
+   "DsAutowah": 100,
+   "DsChorus": 9656,
+   "DsCompressor": 104,
+   "DsDecimator": 60,
+   "DsFlanger": 3896,
+   "DsLadder": 112,
+   "DsLimiter": 44,
+   "DsOverdrive": 52,
+   "DsPhaser": 77212,
+   "DsPitchShifter": 131284,
+   "DsResonator": 352,
+   "DsReverb": 396120,
+   "DsString": 5260,
+   "DsSvf": 100,
+   "DsTremolo": 72,
+   "DsWavefolder": 52,
+   "FbSaturn": 552020,
+   "FbVenus": 59488,
+   "Flanger": 4172,
+   "Flinch": 454228,
+   "Gain": 48,
+   "Hpf": 184,
+   "Lpf": 184,
+   "MiClouds": 213024,
+   "MiEnsemble": 9248,
+   "MiPitchShifter": 9280,
+   "MiReverb": 33824,
+   "Mixer": 512,
+   "NamFull": 319584,
+   "NamLite": 106592,
+   "Oscillator": 64,
+   "QCompressor": 68,
+   "QExpander": 56,
+   "Rectifier": 356,
+   "SoftClip": 108,
+   "Synth": 316,
+   "Tremolo": 56,
+   "TyFreeverb": 54912
+  }
  }
 }
