@@ -142,7 +142,12 @@ async function keepWork(action) {
   if (!lose.length) return true;
   const a = await ask(`Save ${unsavedText(lose)} first? Unsaved changes are lost otherwise.`);
   if (a === 'cancel') return false;
-  if (a === 'discard') return true;
+  if (a === 'discard') {
+    // The chain on screen stops counting as changed, so the next chain replaces it (otherwise the editor
+    // keeps it, and the old chain stays on screen)
+    if (lose.some((u) => u.kind === 'chain')) { session.discardChainEdits(); editing.dirty = false; }
+    return true;
+  }
   for (const u of lose) {
     const ok = u.kind === 'preset' ? await savePreset() : u.kind === 'trigger' ? await saveTrigger() : Boolean(await saveChain());
     if (!ok) return false;
@@ -662,9 +667,17 @@ function chainLoading(name) {
   chainPick.loading = name || '';
   buildChainList();
 }
-async function selectChain(name, { force = false } = {}) {
-  if (!name || (name === state.chain && !force)) return;
-  if (link.connected && !link.virtual) return;  // A connected pedal runs the chain flashed on it
+// One switch at a time: Save before switching starts one (the chain saved), then the one picked follows. Two at
+// once raced, and whichever finished last stayed on screen
+let chainSwitching = Promise.resolve();
+function selectChain(name, opts) {
+  const run = chainSwitching.then(() => switchChain(name, opts));
+  chainSwitching = run.catch(() => {});
+  return run;
+}
+async function switchChain(name, { force = false } = {}) {
+  if (!name || (name === state.chain && !force)) return false;
+  if (link.connected && !link.virtual) return false;  // A connected pedal runs the chain flashed on it
   const prev = state.chain;
   // The triggers are the instrument's, not the chain's (WORKFLOW.md): the values in use, saved or not, stay
   const keep = session.trigger ? triggerLines() : [];
@@ -679,18 +692,25 @@ async function selectChain(name, { force = false } = {}) {
   if (!ok) {
     chainMsg(`'${name}' didn't load (see the log): still on '${prev}'`, true);
     showChain();
-    return;
+    return false;
   }
   localStorage.setItem(LAST_CHAIN_KEY, name);
   await applyingDo(async () => {
     for (const line of keep) if (state.byId.has(line.split(' ')[1])) await send(line);
   });
+  return true;
 }
-// A chain clicked in the chain list
+// A chain clicked in the chain list. Once it's in, the list folds away and the chain's settings open
 async function pickChain(want) {
   if (chainPick.locked || chainPick.loading || want === state.chain) return;
   if (!(await keepWork('chain'))) return;
-  selectChain(want);
+  if (await selectChain(want)) showChainSettings();
+}
+function showChainSettings() {
+  for (const d of document.querySelectorAll('#chain-sidebar .sb-sec')) {
+    if (d.dataset.sec === 'select') d.open = false;
+    if (d.dataset.sec === 'chain') d.open = true;
+  }
 }
 
 // ---- The pedal picture ----
@@ -2612,6 +2632,9 @@ $('chain-new').addEventListener('click', async () => {
     nodes: [{ id: 'in', type: 'input', x: 60, y: 200 }, { id: 'out', type: 'output', x: 600, y: 200 }],
     wires: [{ from: 'in', to: 'out', port: 0 }], setup: [],
   }, 'mychain', false);
+  showChainSettings();  // To name it
+  $('chain-name').focus();
+  $('chain-name').select();
 });
 
 function currentSource() {

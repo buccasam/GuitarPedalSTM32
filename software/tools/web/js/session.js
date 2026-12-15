@@ -107,6 +107,14 @@ export class Session {
     this.changed();
   }
 
+  // "Don't save": the chain's changes are dropped (what's on screen is replaced next)
+  discardChainEdits() {
+    if (!this.chain) return;
+    this.chain.key = this.chain.loadedKey;
+    this.chain.touched = false;
+    this.changed();
+  }
+
   get chainDirty() {
     return Boolean(this.chain && (this.chain.touched || this.chain.key !== this.chain.loadedKey));
   }
