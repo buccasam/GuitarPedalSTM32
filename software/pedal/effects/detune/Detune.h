@@ -1,5 +1,8 @@
 // Detune: the guitar plus copies shifted a few cents up and down, slightly delayed: the thick "micro-pitch" doubling.
 //
+// Name: Detune
+// Groups: Modulation, Pitch
+//
 // Each copy is a pitch shifter made of a delay line read at a steadily changing delay (a delay that shrinks
 // plays faster, so higher). The delay can't change forever, so two read heads take turns, half a window
 // apart, each faded in and out so the two always sum to one: the head that jumps back is silent when

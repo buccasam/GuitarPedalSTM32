@@ -1,5 +1,8 @@
 // Low-pass, high-pass and band-pass filters, built on BiquadCascade (lib/dsp/Biquad.h).
 //
+// Name: Lpf = Low-pass (LPF), Hpf = High-pass (HPF), Bpf = Band-pass (BPF)
+// Groups: EQ & Filters
+//
 // Lpf, Hpf parameters:
 //   freq   20..20000 Hz       Cutoff (-3 dB point when q = 0.707)
 //   q      0.5..10            0.707 = flat; higher adds a resonant peak at the cutoff

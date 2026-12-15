@@ -1,6 +1,9 @@
 // Synth: plays the notes the guitar plays, from the chain's pitch detector (CHAIN_PITCH, the chain editor's
 // Pitch). A source, like an oscillator: mix it with the guitar (or anything) through a Mixer.
 //
+// Name: Synth
+// Groups: Sources, Pitch
+//
 // One note or chords comes from the chain's pitch settings, so it is fixed when the chain is built: with one
 // note (mode=mono) it has one voice, following the detected note's exact pitch (bends and vibrato too); with
 // chords (mode=poly) a voice per note, as many as the detector's maxnotes. Only those voices run.

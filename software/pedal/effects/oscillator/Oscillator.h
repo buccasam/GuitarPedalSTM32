@@ -1,5 +1,8 @@
 // Oscillator: a signal source, e.g. the carrier for ring modulation (Multiply in lib/dsp/Blocks.h).
 //
+// Name: Oscillator
+// Groups: Sources
+//
 // Wraps DaisySP's Oscillator. Triangle, square and saw are band-limited (PolyBLEP), so they don't alias
 // at audio rates.
 //

@@ -1,5 +1,8 @@
 // Flinch: momentary tempo-synced stutter.
 //
+// Name: Flinch
+// Groups: Rhythm & Loop
+//
 // While `hold` is 1, the last division played before it went to 1 (a semiquaver by default) is frozen and
 // retriggered every division. When `hold` is 0 the input passes straight through. The tempo comes from
 // the TempoClock (Context::bpm); a tempo or division change takes effect on the next hold.

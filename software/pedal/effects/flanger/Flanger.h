@@ -1,5 +1,8 @@
 // Flanger: the guitar plus a copy delayed by a few sweeping milliseconds, fed back: the jet-plane whoosh.
 //
+// Name: Flanger
+// Groups: Modulation
+//
 // Adding a copy delayed by d cuts notches into the spectrum (at odd multiples of 1/(2d)); sweeping d moves
 // them up and down. Feedback sharpens the notches into resonant peaks; negative feedback puts the peaks
 // where the notches were, for a hollower sound. The output is half dry, half the delayed copy.

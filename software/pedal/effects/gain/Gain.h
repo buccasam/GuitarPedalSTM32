@@ -1,5 +1,8 @@
 // Gain: clean gain or attenuation, nothing else. For levelling a branch, a boost, or a volume control.
 //
+// Name: Gain
+// Groups: Dynamics
+//
 // Parameters:
 //   gain  -60..+24 dB   0 dB passes the signal unchanged; -60 dB is silence
 //

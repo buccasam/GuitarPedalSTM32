@@ -1,5 +1,8 @@
 // SoftClip: smooth saturation with an adjustable curve.
 //
+// Name: Soft Clip
+// Groups: Drive
+//
 //   y = x / (1 + |x|^k)^(1/k)
 //
 // Small signals pass at unity gain for any k; loud ones approach +-1. k sets how sharply the curve bends:

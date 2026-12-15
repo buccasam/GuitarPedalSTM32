@@ -1,5 +1,8 @@
 // Chorus: the guitar plus copies of it, each delayed by a slowly swaying amount, so they drift in time and pitch against it.
 //
+// Name: Chorus
+// Groups: Modulation
+//
 // Each copy (voice) reads a delay line at delay + swing * sin(LFO), the voices spread evenly around the LFO's
 // cycle, so while one sharpens another flattens. The output is half dry, half the voices: the classic
 // chorus blend. `mix` (every effect's) fades that towards the dry guitar.

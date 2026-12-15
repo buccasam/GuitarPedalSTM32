@@ -1,5 +1,8 @@
 // Tremolo: volume modulated by an LFO, free-running or synced to the tap tempo.
 //
+// Name: Tremolo
+// Groups: Modulation
+//
 // Gain swings between 1 and (1 - depth). Each cycle starts at full volume, so a synced tremolo is loudest
 // on the beat (or on each 1/8, 1/16 ...). All shapes pass through a ~2 ms smoother, so the square's edges
 // don't click.

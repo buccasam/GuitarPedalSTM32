@@ -1,5 +1,8 @@
 // Rectifier: full-wave rectifier, the classic octave-up fuzz, with an octave-down mode.
 //
+// Name: Rectifier
+// Groups: Drive, Pitch
+//
 //   u = lowpass(x) + bias * peak
 //   y = |u|                                  (round off)
 //   y = |u| + (exp(-k|u|) - 1) / k           (round on)
