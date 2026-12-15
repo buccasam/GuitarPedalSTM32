@@ -39,7 +39,8 @@ function fitCanvas(canvas) {
 }
 
 export class EnvScope {
-  // layers(): [{level, rearm, active}] in dB, one per envelope; onLevel(n, dB) when a line is dragged
+  // layers(): [{level, rearm, active, off}] in dB, one per envelope (off: why it's switched off, drawn faded, or
+  // ''); onLevel(n, dB) when a line is dragged
   constructor(canvas, { layers, onLevel }) {
     this.canvas = canvas;
     this.layers = layers;
@@ -196,23 +197,26 @@ export class EnvScope {
       g.fillStyle = ENV_COLORS[i].line;
       g.lineWidth = this.dragging === i ? 2.5 : 1.5;
       const y = this.y(l.level, h);
+      const fade = l.off ? 0.45 : 1;
+      g.globalAlpha = fade;
       g.setLineDash([]);
       g.beginPath(); g.moveTo(left, y); g.lineTo(right, y); g.stroke();
       g.lineWidth = 1;
       g.setLineDash([4, 4]);
-      g.globalAlpha = 0.5;
+      g.globalAlpha = 0.5 * fade;
       const yr = this.y(Math.max(DB_MIN, l.level - l.rearm), h);
       g.beginPath(); g.moveTo(left, yr); g.lineTo(right, yr); g.stroke();
-      g.globalAlpha = 1;
+      g.globalAlpha = l.off ? 0.8 : 1;
       g.setLineDash([]);
       g.textAlign = 'left';
-      g.fillText(`env${i + 1} trigger ${l.level.toFixed(1)} dB`, left + 6 + i * 150, y - 4);
+      g.fillText(`env${i + 1} trigger ${l.level.toFixed(1)} dB${l.off ? ` · ${l.off}` : ''}`, left + 6 + i * 260, y - 4);
+      g.globalAlpha = 1;
     });
 
     if (!visible.length) {
       g.fillStyle = '#8c96a1';
       g.textAlign = 'center';
-      g.fillText('No input yet: 🎧 Listen (Samples mode), or connect the pedal and play', (left + right) / 2, h / 2);
+      g.fillText('No input yet: 🎧 Listen (Samples mode), or connect the pedal and play', (left + right) / 2, h / 4);  // Above the trigger lines' usual place
     }
   }
 }

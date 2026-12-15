@@ -271,8 +271,9 @@ class Cpu(Hosted):
     def test_pedal_measurements_stay_in_the_workspace(self):
         ws = self.ws()
         shared = serve.cpu_load(serve.LOCAL)
-        mine = serve.cpu_store_pedal(ws, 'flinch', 1234567, {'Flinch': [99999, 'x']})
+        mine = serve.cpu_store_pedal(ws, 'flinch', 1234567, {'Flinch': [99999, 'x']}, 7654321)
         self.assertEqual(mine['pedalBase']['cycles'], 1234567)
+        self.assertEqual(mine['pedalNow']['flinch']['cycles'], 7654321)
         self.assertEqual(mine['modules']['Flinch']['pedal'], 99999)
         self.assertEqual(serve.cpu_load(serve.LOCAL), shared)
         self.assertEqual(serve.cpu_load(self.ws('b' * 40)), shared)

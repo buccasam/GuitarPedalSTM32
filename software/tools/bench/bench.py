@@ -152,12 +152,15 @@ def measure_pc(mods=None, log=print):
     return data
 
 
-def store_pedal(chain, base, fx):
-    """What `bench fx` measured on the pedal: base (cycles/s), fx {class: [cycles/s, worst at]}"""
+def store_pedal(chain, base, fx, now=None):
+    """What `bench fx` measured on the pedal: base (cycles/s), fx {class: [cycles/s, worst at]}, now (cycles/s:
+    the whole engine at the chain's settings then, its real load)"""
     data = load()
     today = datetime.date.today().isoformat()
     if base:
         data['pedalBase'] = {'cycles': int(base), 'chain': chain, 'date': today}
+    if now:
+        data.setdefault('pedalNow', {})[chain] = {'cycles': int(now), 'date': today}
     for cls, (cycles, worst) in fx.items():
         e = data.setdefault('modules', {}).setdefault(cls, {})
         # A module that appears twice in a chain: keep the worse

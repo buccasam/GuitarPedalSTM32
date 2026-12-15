@@ -1561,10 +1561,18 @@ const envSource = (env) => (envLabel(env, 'source') === 'exp' ? 'exp' : 'level')
 const envMeasure = (env) => (envLabel(env, 'source') === 'rise' ? 'level-and-delta' : envLabel(env, 'measure') ?? 'level');
 const usesLevel = (env) => envMeasure(env) !== 'delta';
 const SOURCE_TEXT = { level: 'the instrument', exp: 'the expression pedal' };
+// Why an envelope is off, for the graph: what turns it on (a footswitch routed to env.on, as five_band_clip's FS1)
+function envOffText(env) {
+  if (envOn(env)) return '';
+  const by = state.routes.filter((r) => r.dest === `${env}.on`).map((r) => SHORT[r.src] ?? r.src.toUpperCase());
+  return by.length ? `off: ${by.join(' or ')} turns it on` : `off (${env}.on is 0)`;
+}
 const scope = new EnvScope($('env-scope'), {
-  // An envelope the expression pedal fires has no line on the input level
+  // An envelope the expression pedal fires has no line on the input level. One switched off keeps its lines,
+  // faded, saying what turns it on (it doesn't fire, so its output stays at 0)
   layers: () => (hasEnvelopes()
-    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value, active: envOn(e) && envSource(e) !== 'exp' && usesLevel(e) }))
+    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value,
+      active: envSource(e) !== 'exp' && usesLevel(e), off: envOffText(e) }))
     : []),
   onLevel: (i, db) => setParam(`${ENVS[i]}.level`, db),
 });
@@ -2516,6 +2524,12 @@ function cpuBox() {
   bar.append(h('div', { className: 'cpu-fill' + (used > budget ? ' over' : '') }), h('div', { className: 'cpu-mark' }));
   bar.firstChild.style.width = `${Math.min(100, used)}%`;
   bar.lastChild.style.left = `${budget}%`;
+  // The real load the pedal measured, at the settings it had then: the estimate above is every module at its worst
+  const nowRun = cpu?.pedalNow?.[editorChain];
+  const nowLine = nowRun && h('div', { className: 'cpu-now', title: `bench fx on the pedal (${nowRun.date}): the whole engine, the chain at its settings then. `
+      + 'Settings that cost more (a harder clip, a steeper filter) raise it, up to the worst-case estimate above' },
+    h('span', { textContent: 'Measured now ' }), h('b', { textContent: share({ cycles: nowRun.cycles }).toFixed(1) + '%' }),
+    h('span', { className: 'hint', textContent: ` on the pedal, ${nowRun.date}, at its settings then${t === 'v4' ? ' (its cycles on the GD32H7)' : ''}` }));
   const list = h('div', { className: 'cpu-list' });
   const base = cpuBase();
   list.append(h('div', { title: 'The mod matrix, LFOs, envelopes: every chain has these (measured with 4 LFOs and 2 envelopes)' },
@@ -2547,7 +2561,7 @@ function cpuBox() {
     title: real ? (editorChain === state.chain ? 'Run bench fx on the pedal: every module of its chain at its worst settings (the audio clicks while it runs)' : 'Open the chain the pedal runs to measure it')
       : 'Connect the pedal (not the virtual one) to measure the modules of the chain flashed on it' });
   pedalBtn.addEventListener('click', () => measureOnPedal(pedalBtn));
-  box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, list,
+  box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, ...(nowLine ? [nowLine] : []), list,
     h('div', { className: 'row-controls small' }, h('label', {}, 'Budget ', budgetIn, ' %'), pcBtn, pedalBtn),
     h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not measured yet. ` : '')
       + `Shares of ${TARGETS[t].short}'s CPU. ≈: an estimate${t === 'v3' ? ' (from this PC); Measure on pedal to be sure' : ''}. `
@@ -2562,18 +2576,24 @@ async function measureOnPedal(btn) {
     if (!r.ok) throw new Error('bench fx: ' + (r.error || 'failed') + ' (firmware from before bench fx? rebuild and flash)');
     const clsOf = new Map(editor.graph.nodes.filter((n) => n.cls).map((n) => [n.name, n.cls]));
     const fx = {};
-    let base = null;
+    let base = null, now = null, oldBase = false;
     for (const line of r.lines) {
       let m = line.match(/^\s*fx (\S+) max [\d.]+% \((\d+) cycles\/s, (.*)\)/);
       if (m && clsOf.has(m[1])) {
         const cls = clsOf.get(m[1]);
         if (!fx[cls] || fx[cls][0] < +m[2]) fx[cls] = [+m[2], m[3]];
       }
+      m = line.match(/^\s*now [\d.]+% \((\d+) cycles\/s\)/);
+      if (m) now = +m[1];
       m = line.match(/^\s*base [\d.]+% \((\d+) cycles\/s\)/);
-      if (m) base = +m[1];
+      // Firmware from before the fix counted the modules' updates in the base as well as in each module: kept
+      // out, as it made the total far too high
+      if (m && /module updates excluded/.test(line)) base = +m[1];
+      else if (m) oldBase = true;
     }
-    cpu = await api('cpu/pedal', { chain: state.chain, base, fx });
-    log(`Measured ${Object.keys(fx).length} module(s) on the pedal`);
+    cpu = await api('cpu/pedal', { chain: state.chain, base, fx, now });
+    log(`Measured ${Object.keys(fx).length} module(s) on the pedal` + (now ? `: ${share({ cycles: now }).toFixed(1)}% now, at its current settings` : '')
+      + (oldBase ? '. Its base wasn\'t kept: older firmware counts the modules\' updates twice there (Build + flash, then measure again)' : ''));
     editor.draw();
     buildPalette();
   } catch (e) { log(e.message, 'err'); }

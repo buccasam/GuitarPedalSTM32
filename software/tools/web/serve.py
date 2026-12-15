@@ -807,20 +807,22 @@ def cpu_load(ws):
         mine = read_json(ws.json_file('cpu.json'), {})
         if mine.get('pedalBase'):
             data['pedalBase'] = mine['pedalBase']
+        if mine.get('pedalNow'):
+            data.setdefault('pedalNow', {}).update(mine['pedalNow'])
         for cls, e in mine.get('modules', {}).items():
             data.setdefault('modules', {}).setdefault(cls, {}).update(e)
     return data
 
 
-def cpu_store_pedal(ws, chain, base, fx):
+def cpu_store_pedal(ws, chain, base, fx, now=None):
     """What bench fx measured on the pedal: into cpu.json, or hosted, the workspace's own (only its pedal's
     measurements: the estimates stay the server's)"""
     bench = bench_module()
     with bench_lock:
         if not ws.own:
-            return bench.store_pedal(chain, base, fx)
+            return bench.store_pedal(chain, base, fx, now)
         bench.CPU_JSON = ws.json_file('cpu.json')  # A fresh copy of the module: this changes only this one
-        bench.store_pedal(chain, base, fx)
+        bench.store_pedal(chain, base, fx, now)
     return cpu_load(ws)
 
 
@@ -1371,7 +1373,8 @@ class Handler(SimpleHTTPRequestHandler):
             if route == ('POST', '/api/cpu/pc'):
                 return self.send_json(cpu_measure_pc())
             if route == ('POST', '/api/cpu/pedal'):
-                return self.send_json(cpu_store_pedal(ws, body.get('chain', ''), body.get('base'), body.get('fx', {})))
+                return self.send_json(cpu_store_pedal(ws, body.get('chain', ''), body.get('base'), body.get('fx', {}),
+                                                      body.get('now')))
             if route == ('GET', '/api/info'):
                 return self.send_json(chain_info(ws, q.get('chain', '')))
             if route == ('POST', '/api/build'):
