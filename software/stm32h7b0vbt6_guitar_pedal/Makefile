@@ -58,7 +58,9 @@ COMMON := $(MCU) $(DEFS) $(INCS) -g3 -ffunction-sections -fdata-sections -Wall -
 
 CFLAGS   := $(COMMON) -std=gnu11 -O0
 CXXFLAGS := $(COMMON) -std=gnu++20 -O3 -fno-exceptions -fno-rtti -fno-use-cxa-atexit
-LDFLAGS  := $(MCU) -TSTM32H7B0VBTX_FLASH.ld --specs=nano.specs --specs=nosys.specs \
+# The linker script: tools/bench gives one with more flash, to size a firmware of every module (too big to fit)
+LDSCRIPT ?= STM32H7B0VBTX_FLASH.ld
+LDFLAGS  := $(MCU) -T$(LDSCRIPT) --specs=nano.specs --specs=nosys.specs \
             -Wl,--gc-sections -Wl,-Map=$(OUT)/$(TARGET).map -static \
             -Wl,--start-group -lc -lm -lstdc++ -lsupc++ -Wl,--end-group
 

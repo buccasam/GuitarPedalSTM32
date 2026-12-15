@@ -2512,7 +2512,7 @@ let cpu = null;  // cpu.json: {clockHz, pc: {factor, base, baseFactor, ...}, ped
 // estimated) and as this PC's ns per second; the GD32H7 is a Cortex-M7 too, so it is taken to need the same cycles.
 const TARGETS = {
   v3: { label: 'v3.x: STM32H7B0, 280 MHz', short: 'the STM32H7B0', hz: 280e6,
-    about: 'The pedal as built (GuitarPedal v3.x): STM32H7B0, Cortex-M7 at 280 MHz, 128 KB flash.' },
+    flash: 128 * 1024, about: 'The pedal as built (GuitarPedal v3.x): STM32H7B0, Cortex-M7 at 280 MHz, 128 KB flash.' },
   v4: { label: 'v4.0: GD32H7, 600 MHz', short: 'the GD32H7', hz: 600e6,
     about: 'GuitarPedal v4.0, planned: GD32H7, Cortex-M7 at 600 MHz. Taken to need the same cycles as the STM32H7B0 (same core; '
       + 'its caches and flash differ), so every figure is an estimate until there is a board to measure.' },
@@ -2586,6 +2586,27 @@ function chainCpu(graph) {
   const total = share(cpuBase()) + rows.reduce((s, r) => s + share(r.c), 0) + (pitch?.pending ? 0 : share(pitch));
   return { rows, total, pitch, unknown: rows.filter((r) => !r.c).length };
 }
+// Flash: the base every firmware has, plus the chain's modules' code, each source file once (Bpf, Hpf and Lpf share
+// theirs), plus the pitch detector if the chain has one. From linker maps (tools/bench/bench.py): every Build adds
+// what it links, Measure on this PC sizes every module
+const kB = (bytes) => `${(bytes / 1024).toFixed(1)} KB`;
+const flashKeys = (cls) => cpu?.flash?.modules?.[cls] ?? null;
+const flashOf = (keys) => keys.reduce((s, k) => s + (cpu.flash.objects?.[k] ?? 0), 0);
+function chainFlash(graph) {
+  const f = cpu?.flash;
+  if (!f?.base) return null;
+  const keys = new Set(), unknown = [];
+  for (const n of graph.nodes.filter((x) => x.cls)) {
+    const ks = flashKeys(n.cls);
+    if (!ks) unknown.push(n.cls);
+    else ks.forEach((k) => keys.add(k));
+  }
+  const pitch = Boolean(chainExtras(graph).pitch);
+  if (pitch) (f.pitch ?? []).forEach((k) => keys.add(k));
+  const pitchKnown = !pitch || (f.pitch ?? []).some((k) => f.objects?.[k]);
+  return { bytes: f.base.bytes + flashOf([...keys]), unknown, pitch, pitchKnown, built: f.builds?.[editorChain] };
+}
+
 editor.costText = (n) => { const c = n.cls && nodeCpu(n, editor.graph); return c ? ` · ${pctText(c)}` : ''; };
 
 function cpuBox() {
@@ -2609,26 +2630,40 @@ function cpuBox() {
       + 'Settings that cost more (a harder clip, a steeper filter) raise it, up to the worst-case estimate above' },
     h('span', { textContent: 'Measured now ' }), h('b', { textContent: share({ cycles: nowRun.cycles }).toFixed(1) + '%' }),
     h('span', { className: 'hint', textContent: ` on the pedal, ${nowRun.date}, at its settings then${t === 'v4' ? ' (its cycles on the GD32H7)' : ''}` }));
+  // Flash: the chain's estimate, and its last build's real size
+  const fl = chainFlash(editor.graph);
+  const cap = TARGETS[t].flash ?? TARGETS.v3.flash;
+  const flashHead = fl && h('div', { className: 'cpu-head' },
+    h('b', { textContent: `Flash ~${kB(fl.bytes)}` }),
+    h('span', { className: 'hint', textContent: ` of ${kB(cap)}${TARGETS[t].flash ? '' : ' (the v3.x pedal\'s)'} · ${kB(Math.max(0, cap - fl.bytes))} left`
+      + (fl.built ? ` · last build ${kB(fl.built.bytes)}` : '') + (fl.unknown.length ? ` · not sized yet: ${fl.unknown.join(', ')}` : '')
+      + (fl.pitchKnown ? '' : ' · pitch detection not sized yet (build a chain with it)') }));
+  const flashBar = fl && h('div', { className: 'cpu-bar', title: 'The base every firmware has (the HAL, the engine, the C library), the modules\' code (a file several share counts once) and the pitch detector' },
+    h('div', { className: 'cpu-fill' + (fl.bytes > cap ? ' over' : '') }));
+  if (flashBar) flashBar.firstChild.style.width = `${Math.min(100, (100 * fl.bytes) / cap)}%`;
   const list = h('div', { className: 'cpu-list' });
   const base = cpuBase();
+  const flashCell = (bytes) => h('span', { className: 'hint flash-kb', textContent: bytes == null ? '' : kB(bytes) });
   list.append(h('div', { title: 'The mod matrix, LFOs, envelopes: every chain has these (measured with 4 LFOs and 2 envelopes)' },
     h('span', { textContent: 'base' }), h('span', { className: 'hint', textContent: 'every chain' }),
-    h('span', { textContent: pctText(base) + (base.approx ? ' ≈' : '') })));
+    h('span', { textContent: pctText(base) + (base.approx ? ' ≈' : '') }), flashCell(cpu?.flash?.base?.bytes)));
   const ex = chainExtras(editor.graph);
   if (ex.pitch) {
     const name = presetNameOf(ex.pitch) ?? 'custom';
     list.append(h('div', { title: pitch.pending ? 'Working out its cost…' : `About ${(pitch.ops / 1e6).toFixed(1)} M operations a second, ~1.75 cycles each: an estimate. Its settings: ${ex.pitch}` },
       h('span', { textContent: 'pitch' }), h('span', { className: 'hint', textContent: name }),
-      h('span', { textContent: pitch.pending ? '…' : pctText(pitch) + ' ≈' })));
+      h('span', { textContent: pitch.pending ? '…' : pctText(pitch) + ' ≈' }),
+      flashCell(cpu?.flash?.pitch && fl?.pitchKnown ? flashOf(cpu.flash.pitch) : null)));
   }
   for (const { n, c } of rows) {
     list.append(h('div', { title: c ? `${c.from}; worst with ${c.worst}` : 'Not measured yet: Measure on this PC' },
       h('span', { textContent: n.name }), h('span', { className: 'hint', textContent: n.cls }),
-      h('span', { textContent: c ? pctText(c) + (c.approx ? ' ≈' : '') : '?' })));
+      h('span', { textContent: c ? pctText(c) + (c.approx ? ' ≈' : '') : '?' }),
+      flashCell(flashKeys(n.cls) ? flashOf(flashKeys(n.cls)) : null)));
   }
   const budgetIn = h('input', { type: 'number', min: 5, max: 100, step: 5, value: budget, title: `How much of ${TARGETS[t].short}'s CPU the chain may use: room is left for the rest (the UI, control, spikes)` });
   budgetIn.addEventListener('change', () => { localStorage.setItem(`${CPU_BUDGET_KEY}.${t}`, String(+budgetIn.value || 80)); showInspector(); });
-  const pcBtn = h('button', { className: 'local-only', textContent: 'Measure on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings (python tools/bench/bench.py). '
+  const pcBtn = h('button', { className: 'local-only', textContent: 'Measure on this PC', title: 'Build every module into a test chain on this PC and time each at its worst settings, and size each one\'s flash (python tools/bench/bench.py). '
     + 'For the pedals, scaled by factors calibrated against what the pedal measured (playground all off and all on)' });
   pcBtn.addEventListener('click', async () => {
     pcBtn.disabled = true; pcBtn.textContent = 'Measuring…';
@@ -2640,11 +2675,13 @@ function cpuBox() {
     title: real ? (editorChain === state.chain ? 'Run bench fx on the pedal: every module of its chain at its worst settings (the audio clicks while it runs)' : 'Open the chain the pedal runs to measure it')
       : 'Connect the pedal (not the virtual one) to measure the modules of the chain flashed on it' });
   pedalBtn.addEventListener('click', () => measureOnPedal(pedalBtn));
-  box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, ...(nowLine ? [nowLine] : []), list,
+  box.append(h('div', { className: 'row-controls small' }, h('label', { title: TARGETS[t].about }, 'For ', targetSel)), head, bar, ...(nowLine ? [nowLine] : []), ...(fl ? [flashHead, flashBar] : []), list,
     h('div', { className: 'row-controls small' }, h('label', {}, 'Budget ', budgetIn, ' %'), pcBtn, pedalBtn),
     h('p', { className: 'hint', textContent: (unknown ? `${unknown} module(s) not measured yet. ` : '')
       + `Shares of ${TARGETS[t].short}'s CPU. ≈: an estimate${t === 'v3' ? ' (from this PC); Measure on pedal to be sure' : ''}. `
-      + 'Each module at its worst settings, so the real load is usually less.' }));
+      + 'Each module at its worst settings, so the real load is usually less.'
+      + (fl ? ' KB: each module\'s code in flash; a file several share (Bpf, Hpf, Lpf) counts once in the total, '
+        + 'and each Build checks the estimate against the real size.' : '') }));
   return box;
 }
 

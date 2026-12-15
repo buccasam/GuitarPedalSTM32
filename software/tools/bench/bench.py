@@ -13,6 +13,12 @@ Two sources, kept in cpu.json next to this file:
 
 Each module is measured at its worst: its defaults, each parameter at its min and max, all at min, all at max.
 
+Flash, in cpu.json's "flash": the bytes each module's code takes (its source file, the DaisySP files and the
+shared DSP code it includes: Bpf, Hpf and Lpf share theirs), and the base every firmware has, read from a
+firmware's linker map. Every Build of a chain adds what it links; measuring on this PC also sizes a firmware of
+every module (linked with a bigger flash, as it wouldn't fit). A chain's estimate: the base plus its modules' code,
+each file once.
+
     python bench.py                 measure every module on this PC, update cpu.json
     python bench.py --show          print cpu.json's estimates
 """
@@ -130,6 +136,10 @@ def measure_pc(mods=None, log=print):
     on = min(parse(build_and_run(CALIBRATION['chain'], cal_src, CALIBRATION['commands']))['now'] for _ in range(RUNS))
     # Pedal cycles per PC nanosecond, for the effects' own work
     factor = (CALIBRATION['pedal_on'] - CALIBRATION['pedal_off']) * PEDAL_HZ / max(1, on - off)
+    try:
+        measure_flash(mods, log)  # Into cpu.json first: loaded again below
+    except (RuntimeError, OSError) as e:  # No ARM toolchain: the CPU figures still count
+        log(str(e))
     data = load()
     data['clockHz'] = PEDAL_HZ
     data['pc'] = {
@@ -169,6 +179,141 @@ def store_pedal(chain, base, fx, now=None):
         e.update({'pedal': int(cycles), 'pedalWorst': worst, 'pedalChain': chain, 'pedalDate': today})
     save(data)
     return data
+
+
+# ---- Flash ----
+
+FIRMWARE = os.path.join(SOFTWARE, 'stm32h7b0vbt6_guitar_pedal')
+FLASH_BYTES = 128 * 1024  # The STM32H7B0's
+# The pitch detector: in a firmware when its chain has pitch detection (CHAIN_PITCH), whatever the modules
+PITCH_OBJECTS = ['pedal/lib/pitch/PitchDetector.cpp', 'pedal/lib/dsp/Fft.cpp']
+DAISYSP_DIRS = ('Control', 'Drums', 'Dynamics', 'Effects', 'Filters', 'Noise', 'PhysicalModeling', 'Sampling',
+                'Synthesis', 'Utility')
+
+
+def object_key(path):
+    """A linker map's object file, as a key: 'pedal/effects/filters/Filters.cpp', 'DaisySP/Source/Effects/chorus.cpp'
+    (None for the rest: the engine, HAL, the C library)"""
+    path = path.replace('\\', '/')
+    if path.endswith('.o'):
+        path = path[:-2]
+    for root in ('pedal/', 'DaisySP/'):
+        i = path.rfind('/' + root)
+        if i >= 0:
+            return path[i + 1:]
+        if path.startswith(root):
+            return path
+    return None
+
+
+def module_objects(mods):
+    """{class: [object keys]}: the module's own source and what it includes of the DSP code (lib/dsp, lib/pitch,
+    effects/, DaisySP), followed through their includes"""
+    def includes(rel):
+        out = []
+        for ext in ('.h', '.cpp'):
+            f = os.path.join(PEDAL, rel + ext)
+            if os.path.exists(f):
+                out += re.findall(r'#include\s+"([^"]+)\.h"', open(f, encoding='utf-8', errors='replace').read())
+        return out
+
+    result = {}
+    for m in mods:
+        keys, todo, seen = [], [m['header'][:-2]], set()
+        while todo:
+            rel = todo.pop()
+            if rel in seen:
+                continue
+            seen.add(rel)
+            if os.path.exists(os.path.join(PEDAL, rel + '.cpp')):
+                keys.append('pedal/' + rel + '.cpp')
+            for inc in includes(rel):
+                if inc.split('/')[0] in DAISYSP_DIRS:
+                    keys.append('DaisySP/Source/' + inc + '.cpp')
+                elif re.match(r'(lib/dsp|effects)/', inc):  # Not lib/pitch: a chain's pitch detection (PITCH_OBJECTS)
+                    todo.append(inc)
+        result[m['cls']] = sorted(set(keys))
+    return result
+
+
+def map_sizes(map_path):
+    """From a linker map: {object key: bytes in flash} for our own code, and the firmware's whole flash use. Code
+    and constants, and initialised data (its starting values are in flash too). The whole comes from the output
+    sections: the objects' constant strings add up to more, as the linker merges the same ones"""
+    text = open(map_path, encoding='utf-8', errors='replace').read()
+    text = text[text.find('Linker script and memory map'):]
+    sizes, total, pending, out = {}, 0, None, None
+    for line in text.splitlines():
+        # An output section: its name, address and size (.data: then its load address, in flash)
+        m = re.match(r'^(\.\S+)(?:\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)(?:\s+load address.*)?)?\s*$', line)
+        if m:
+            out = m.group(1) if not m.group(2) else None
+            if m.group(2) and (0x08000000 <= int(m.group(2), 16) < 0x09000000 or m.group(1) == '.data'):
+                total += int(m.group(3), 16)
+            continue
+        m = re.match(r'^\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)(?:\s+load address.*)?\s*$', line)  # On their own line
+        if m and out:
+            if 0x08000000 <= int(m.group(1), 16) < 0x09000000 or out == '.data':
+                total += int(m.group(2), 16)
+            out = None
+            continue
+        out = None
+        m = re.match(r'^ (\.\S+)\s*$', line)  # A long section name: its address and size on the next line
+        if m:
+            pending = m.group(1)
+            continue
+        m = re.match(r'^ (\.\S+)?\s+0x([0-9a-fA-F]+)\s+0x([0-9a-fA-F]+)\s+(\S.*\.o\)?)\s*$', line)
+        name, pending = (m.group(1) or pending) if m else None, None
+        if not m or not name:
+            continue
+        addr, size = int(m.group(2), 16), int(m.group(3), 16)
+        in_flash = 0x08000000 <= addr < 0x08000000 + 16 * 1024 * 1024
+        if not (in_flash or name.startswith('.data')) or name.startswith(('.bss', '.debug', '.comment', '.ARM.attributes')):
+            continue
+        key = object_key(m.group(4).strip())
+        if key:
+            sizes[key] = sizes.get(key, 0) + size
+    return sizes, total
+
+
+def store_flash(map_path, mods, chain=None, data=None):
+    """What a firmware's map says: the objects' sizes (kept, newest wins), the base (everything not a module's), and
+    a chain's whole size (chain None: the firmware of every module). Into cpu.json; returns its data"""
+    data = data or load()
+    sizes, total = map_sizes(map_path)
+    owned = module_objects(mods)
+    module_keys = {k for keys in owned.values() for k in keys} | set(PITCH_OBJECTS)
+    flash = data.setdefault('flash', {})
+    flash.setdefault('objects', {}).update({k: v for k, v in sizes.items() if k in module_keys})
+    flash['modules'] = owned
+    flash['pitch'] = PITCH_OBJECTS
+    flash['bytes'] = FLASH_BYTES
+    # The base: what isn't any module's code
+    base = total - sum(v for k, v in sizes.items() if k in module_keys)
+    flash['base'] = {'bytes': base, 'chain': chain or 'every module', 'date': datetime.date.today().isoformat()}
+    if chain:
+        flash.setdefault('builds', {})[chain] = {'bytes': int(total), 'date': datetime.date.today().isoformat()}
+    save(data)
+    return data
+
+
+def measure_flash(mods, log=print):
+    """A firmware of every module, linked with more flash than the pedal has, for every module's size"""
+    os.makedirs(BUILD, exist_ok=True)
+    out = os.path.join(BUILD, 'fw')
+    os.makedirs(out, exist_ok=True)
+    ld = open(os.path.join(FIRMWARE, 'STM32H7B0VBTX_FLASH.ld'), encoding='utf-8').read()
+    big = os.path.join(BUILD, 'flash_sizing.ld')
+    with open(big, 'w', encoding='utf-8', newline='\n') as f:
+        f.write(re.sub(r'(FLASH \(rx\)\s*: ORIGIN = 0x08000000, LENGTH =) 128K', r'\1 2048K', ld))
+    rel = lambda p: os.path.relpath(p, FIRMWARE).replace('\\', '/')
+    log('building a firmware of every module, to size each...')
+    r = subprocess.run(['make', '-j8', 'CHAIN=all_modules', 'CHAIN_DIR=' + rel(BUILD), 'OUT=' + rel(out),
+                        'LDSCRIPT=' + rel(big)], cwd=FIRMWARE, capture_output=True, text=True, encoding='utf-8',
+                       errors='replace')
+    if r.returncode:
+        raise RuntimeError('flash sizing build failed:\n' + (r.stdout + r.stderr)[-3000:])
+    return store_flash(os.path.join(out, 'pedal.map'), mods)
 
 
 def show(data):

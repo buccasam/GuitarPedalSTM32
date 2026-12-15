@@ -279,6 +279,47 @@ class Cpu(Hosted):
         self.assertEqual(serve.cpu_load(self.ws('b' * 40)), shared)
 
 
+class Flash(unittest.TestCase):
+    MAP = """Discarded input sections
+
+ .text._ZN3Bpf6UpdateEv
+                0x00000000       0x40 build/_up/pedal/effects/filters/Filters.cpp.o
+
+Linker script and memory map
+
+.text           0x08000000      0x200
+ .text          0x08000000      0x100 build/_up/pedal/app/Engine.cpp.o
+ .text._ZN3Bpf7ProcessEPfj
+                0x08000100       0x80 build/_up/pedal/effects/filters/Filters.cpp.o
+                0x08000100                Bpf::Process(float*, unsigned int)
+ .text          0x08000180       0x80 C:/arm/lib\\libm.a(lib_a-powf.o)
+.data           0x24000000       0x10 load address 0x08000200
+ .data._ZN1x    0x24000000       0x10 build/_up/pedal/effects/filters/Filters.cpp.o
+.bss            0x24000010      0x100
+ .bss.y         0x24000010      0x100 build/_up/pedal/effects/filters/Filters.cpp.o
+"""
+
+    def test_map_sizes(self):
+        """Our objects' flash (code and initial data), the whole from the output sections; RAM-only and
+        discarded sections don't count"""
+        bench = serve.bench_module()
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, 'pedal.map')
+            with open(path, 'w') as f:
+                f.write(self.MAP)
+            sizes, total = bench.map_sizes(path)
+        self.assertEqual(sizes, {'pedal/app/Engine.cpp': 0x100, 'pedal/effects/filters/Filters.cpp': 0x90})
+        self.assertEqual(total, 0x210)
+
+    def test_module_objects(self):
+        """A module's code: its source and the DSP code it includes; Bpf, Hpf and Lpf share theirs"""
+        own = serve.bench_module().module_objects(serve.modules())
+        self.assertIn('pedal/effects/filters/Filters.cpp', own['Bpf'])
+        self.assertEqual(own['Bpf'], own['Lpf'])
+        self.assertIn('DaisySP/Source/Synthesis/oscillator.cpp', own['Oscillator'])
+        self.assertNotIn('pedal/lib/pitch/PitchDetector.cpp', own['Synth'])
+
+
 class QuietHandler(serve.Handler):
     def log_message(self, *a):
         pass

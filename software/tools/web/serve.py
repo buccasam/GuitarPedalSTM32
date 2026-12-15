@@ -807,6 +807,8 @@ def cpu_load(ws):
         mine = read_json(ws.json_file('cpu.json'), {})
         if mine.get('pedalBase'):
             data['pedalBase'] = mine['pedalBase']
+        if mine.get('flash'):
+            data['flash'] = mine['flash']
         if mine.get('pedalNow'):
             data.setdefault('pedalNow', {}).update(mine['pedalNow'])
         for cls, e in mine.get('modules', {}).items():
@@ -849,7 +851,25 @@ def make(ws, chain, target=None):
     if size:
         r['flash'] = int(size.group(1)) + int(size.group(2))
         r['ram'] = int(size.group(2)) + int(size.group(3))
+    if r['ok']:
+        cpu_store_flash(ws, chain)
     return r
+
+
+def cpu_store_flash(ws, chain):
+    """A chain just built: what its firmware's linker map says each module's code takes, into cpu.json (hosted, the
+    workspace's own). A map that can't be read only loses the estimate"""
+    path = os.path.join(ws.firmware_out(), 'pedal.map')
+    if not os.path.exists(path):
+        return
+    bench = bench_module()
+    with bench_lock:
+        try:
+            if ws.own:
+                bench.CPU_JSON = ws.json_file('cpu.json')
+            bench.store_flash(path, modules(), chain)
+        except (OSError, ValueError) as e:
+            print('flash sizes:', e)
 
 
 def firmware_file(ws, chain, fmt):
