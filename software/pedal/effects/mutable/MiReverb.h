@@ -6,7 +6,7 @@
 // Upstream: https://github.com/pichenettes/eurorack (clouds/dsp/fx/reverb.h)
 // License: MIT
 //
-// Uses 33 KB of RAM.
+// Its memory is 12-bit in the original; float here, as that lost some of a quiet guitar. Uses 66 KB of RAM.
 //
 // Parameters:
 //   time       0..0.98   Short to nearly endless
@@ -29,5 +29,5 @@ protected:
     void Process(float *buf, size_t frames) override;
 
 private:
-    Storage<33 * 1024> state_;
+    Storage<66 * 1024> state_;
 };

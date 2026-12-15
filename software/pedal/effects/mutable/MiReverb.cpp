@@ -2,8 +2,16 @@
 
 // Mutable's PC tests define this too: no hardware, no assembly
 #define TEST
+// Its memory is 12-bit, coarse enough to lose 5 dB of a quiet guitar: here it's float. Under a name of its own, as the
+// Clouds effect has the 12-bit one
+#define clouds clouds_float
 #include "clouds/dsp/frame.h"
+#include "clouds/dsp/fx/fx_engine.h"
+#define FORMAT_12_BIT FORMAT_32_BIT
+#define uint16_t float
 #include "clouds/dsp/fx/reverb.h"
+#undef uint16_t
+#undef FORMAT_12_BIT
 #undef TEST
 
 namespace {
@@ -17,7 +25,7 @@ const ParamDesc kParams[] = {
 
 struct State {
     clouds::Reverb reverb;
-    uint16_t memory[16384];
+    float memory[16384];
 };
 
 }  // namespace

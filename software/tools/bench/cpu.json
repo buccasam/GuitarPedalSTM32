@@ -1700,7 +1700,7 @@
    "pedal/effects/mutable/MiClouds.cpp": 83775,
    "pedal/effects/mutable/MiEnsemble.cpp": 21746,
    "pedal/effects/mutable/MiPitchShifter.cpp": 901,
-   "pedal/effects/mutable/MiReverb.cpp": 1541,
+   "pedal/effects/mutable/MiReverb.cpp": 1201,
    "pedal/effects/nam/NamEngineFull.c": 47744,
    "pedal/effects/nam/NamEngineLite.c": 31340,
    "pedal/effects/nam/NamFull.cpp": 1211,
@@ -2702,10 +2702,10 @@
   "MiReverb": {
    "pc": 31934366,
    "pcWorst": "time at max",
-   "pedal": 21102733,
+   "pedal": 11945900,
    "pedalChain": "hwtest",
    "pedalDate": "2026-12-16",
-   "pedalWorst": "all at max"
+   "pedalWorst": "all at min"
   },
   "Mixer": {
    "pc": 2016524,
@@ -2942,7 +2942,7 @@
    "MiClouds": 213024,
    "MiEnsemble": 9248,
    "MiPitchShifter": 9280,
-   "MiReverb": 33824,
+   "MiReverb": 67616,
    "Mixer": 512,
    "NamFull": 319584,
    "NamLite": 106592,
