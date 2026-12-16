@@ -283,9 +283,9 @@ per-sample levels.
   chain.
 - **Watch.** With `watch on`, the pedal sends `@env <loudest dB in the last 50 ms> <env1> <stage1> <env2>
   <stage2> ...`, a pair per envelope (stages: 0 idle, 1 attack, 2 hold, 3 release).
-- **Live render.** The render tool's live status line is `lfo lfoA=... lfoB=...` (the chain's LFOs), the swept
+- **Render trace.** The render tool's status line, in `--trace-out` (a line per 24 ms) and `--live`, is `lfo lfoA=... lfoB=...` (the chain's LFOs), the swept
   parameters, `env1= stage1= ...` and `trace=<frames per point>:<levels>:<env1 values>:...`, a point per
-  millisecond, for the Envelope tab.
+  2 ms (`--live`: 1 ms), for the Envelope tab.
 - **Shared files.** An envelope file holds settings for up to four envelopes; saving it from a chain with fewer
   keeps the others' lines, so chains sharing a file don't lose them.
 - **History.** An earlier version had up to three trigger "layers" per envelope, with higher ones overriding
@@ -495,13 +495,15 @@ either.
   detector the chain declares counts too. The toolbar sets the chain's LFOs, envelopes and pitch preset
   (`#define CHAIN_LFOS / CHAIN_ENVELOPES / CHAIN_PITCH` at the top of the file, `app/Chain.h`); `list` reports
   them (`lfos 2`, `envelopes 1`, `pitch ...`) and the page shows only the chain's own.
-- **Listen** (header): hear the Play tab's chain and settings live on the computer. The helper keeps the render
-  tool running (`--live`); the page fetches ~43 ms of audio at a time, about 0.25 s ahead, and every change made
-  in the page goes along with the next request, so it's heard within ~0.3 s. LFO meters and swept parameters
-  move with it, each position shown when its audio is heard (not when it's rendered, ~0.25 s earlier). Before/After switches instantly.
+- **▶** (header, Samples Mode): hear the chain and settings on the computer. One player for every screen. The
+  helper renders the input through the chain (`/api/render`), unless nothing changed since the last time; a change
+  made while it plays is rendered and takes over at the same position. With the audio comes a trace of what the
+  engine did (`--trace-out`) and the notes the detector found, so the LFO meters, swept parameters, the Envelope
+  graph and the Pitch tab follow the playhead. Hosted, audio is sent as Opus: the server renders in ~0.1 s, but its
+  connection is slow. Before/After switches instantly.
 - **Envelope**: calibrate the input envelopes. A scrolling graph of the input level (blue) with env1 (yellow)
-  and env2 (red): their outputs, draggable trigger lines and dashed re-arm lines. It's fed by Listen (a point
-  per ms) or by the pedal's `@env` (a point per 50 ms). Alongside: the detector window, each envelope's settings
+  and env2 (red): their outputs, draggable trigger lines and dashed re-arm lines. It's fed by ▶ (a point
+  per 2 ms) or by the pedal's `@env` (a point per 50 ms). Alongside: the detector window, each envelope's settings
   with a shape preview, and the routes from the envelopes (⇄ inverts one). `js/envelope.js` draws it.
 - **Samples** (the tab `render` in the code): the input (a generator or a sample: the IDMT-SMT-GUITAR dataset,
   recordings, imports), recording from the virtual pedal, importing, and labelling for `tools/pitch/labels.json`

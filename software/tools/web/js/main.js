@@ -10,7 +10,7 @@ import { PedalState, SOURCES, splitDest, PRESS_MODES, toPos, fromPos, fmt, displ
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
 import { check, generate, parseSetup, parseEnvelope, chainExtras, missingSources, pitchVoices, FOLLOWS_PITCH, TEMPLATES } from './chaingen.js';
-import { ABPlayer, LivePlayer, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
+import { ABPlayer, fitLength, levels, spectrum, drawWave, drawSpectrum } from './audio.js';
 import { EnvScope, drawCurve, ENV_COLORS } from './envelope.js';
 import { noteName, noteHz, chordName, frameAt, drawKeyboard, drawFretboard, drawTuner, renderRoll, drawRoll, INSTRUMENTS } from './pitch.js';
 import { Session, MODES, HARDWARE, hardwareName } from './session.js';
@@ -27,10 +27,17 @@ const h = (tag, props = {}, ...children) => {
 
 const link = new PedalLink();
 const state = new PedalState();
-const livePlayer = new LivePlayer();
+// Samples Mode's sound, the top bar's ▶: the chosen input through the chain, rendered by the server ("Playing" below)
+const player = new ABPlayer();
+const rendering = { on: false, id: 0, abort: null, timer: 0 };  // id: the latest request; an older one gives up
+let renderResult = null;  // What the waveform shows: {buffers, specs, input, sample, single, key, urls, trace}
 
-// Every change to the settings also goes to live listening, if it's on, so you hear what the pedal would do
-const mirror = (cmd) => livePlayer.queue(cmd);
+// Something that may change the sound: while it plays, it's rendered again (if it did change) and carries on
+function soundChanged() {
+  if (session.mode !== 'samples' || !(player.playing || rendering.on)) return;
+  clearTimeout(rendering.timer);
+  rendering.timer = setTimeout(playInput, 250);
+}
 let view = null;
 let chains = [];   // [{name, generated, envelope}]
 let envelopes = [];  // Envelope file names (app/envelopes/<name>.cpp)
@@ -117,6 +124,7 @@ session.onChange(() => {
   localStorage.setItem(SESSION_KEY, JSON.stringify(session));
   showSession();
   showEnvStatus();
+  soundChanged();  // A chain saved
 });
 
 // The user's files: their folder, or this browser's storage until they choose one (start() sets it up)
@@ -254,7 +262,7 @@ $('sample-selector').addEventListener('click', () => showScreen(screen === 'inpu
 
 const STATE_TEXT = { 'needs-build': 'needs build', built: 'built', 'needs-flash': 'needs Build + flash', 'on-pedal': 'on the pedal' };
 const STATE_ABOUT = {
-  'needs-build': 'The chain as shown isn\'t built yet: it builds by itself when you listen or render (a few seconds)',
+  'needs-build': 'The chain as shown isn\'t built yet: it builds by itself when you press ▶ (a few seconds)',
   built: 'What you hear is this chain as shown',
   'needs-flash': 'The pedal doesn\'t run this chain as shown: Build + flash puts it there',
   'on-pedal': 'The pedal runs this chain as shown',
@@ -372,7 +380,7 @@ function enterMode(mode) {
 // A new mode: stop what the old one had running (the pedal's connection, the virtual pedal, listening)
 async function setMode(mode) {
   if (link.connected && (mode !== 'virtual' || !link.virtual) && (mode !== 'live' || link.virtual)) await link.disconnect();
-  if (mode !== 'samples' && livePlayer.running) livePlayer.stop();
+  if (mode !== 'samples') stopPlaying();
   session.setMode(mode);
   if (screen === 'input' && mode !== 'samples') showScreen('preset');
 }
@@ -432,7 +440,7 @@ async function conRun(cmd) {
   const known = ['set', 'route', 'unroute', 'range', 'bpm', 'duty', 'mode', 'exprange', 'source', 'chain', 'longpress', 'doubletap'];
   if (!known.includes(w[0]) && !w[0].includes('.')) { conAppend(`err unknown command '${w[0]}'`, 'err'); return; }
   const error = state.apply(cmd);
-  if (!error) mirror(cmd);
+  if (!error) soundChanged();
   conAppend(error ? 'err ' + error : 'ok (offline model)', error ? 'err' : 'info');
 }
 
@@ -467,13 +475,13 @@ $('con-clear').addEventListener('click', () => { $('con-log').innerHTML = ''; })
 async function send(cmd, { log: show = false } = {}) {
   if (link.connected) {
     const r = await link.command(cmd, { quiet: !show });
-    if (r.ok) { state.apply(cmd); mirror(cmd); }
+    if (r.ok) { state.apply(cmd); soundChanged(); }
     else if (!show) log(`${cmd}: ${r.error}`, 'err');
     return r;
   }
   if (show) log('> ' + cmd, 'tx');
   const error = state.apply(cmd);
-  if (!error) mirror(cmd);
+  if (!error) soundChanged();
   if (show) log(error ? 'err ' + error : 'ok (offline model)', error ? 'err' : '');
   return { ok: !error, error };
 }
@@ -489,7 +497,7 @@ function setParam(id, value) {
   p.value = Math.min(p.max, Math.max(p.min, value));
   touched.set(id, performance.now());
   state.changed('param:' + id);
-  mirror(`set ${id} ${fmt(p.value)}`);
+  soundChanged();
   queueCommand('set ' + id, `set ${id} ${fmt(p.value)}`);
 }
 
@@ -497,7 +505,7 @@ function setParam(id, value) {
 function setRange(i) {
   const r = state.routes[i];
   const cmd = `range ${i} ${fmt(r.lo)} ${fmt(r.hi)}`;
-  mirror(cmd);
+  soundChanged();
   queueCommand('range ' + i, cmd);
 }
 
@@ -724,7 +732,6 @@ link.addEventListener('event', (e) => {
       if (!p || performance.now() - (touched.get(w[1]) ?? 0) < 500) break;
       p.value = +w[2];
       state.changed('param:' + p.id);
-      mirror(`set ${p.id} ${w[2]}`);
       break;
     }
     case 'eff':
@@ -767,7 +774,6 @@ link.addEventListener('event', (e) => {
     case 'tempo':
       state.bpm = +w[1];
       state.changed('bpm');
-      mirror(`bpm ${w[1]}`);
       break;
     default:
       break;
@@ -918,7 +924,7 @@ function turnKnob(src, pos) {
   if (state.routesFrom(src).some((r) => r.mode === 'range')) {
     // The pedal holds it there until its real knob is moved
     hwTouched.set(src, performance.now());
-    mirror(`source ${src} ${fmt(pos)}`);
+    soundChanged();
     queueCommand('source ' + src, `source ${src} ${fmt(pos)}`);
   }
   refreshPedal();
@@ -973,20 +979,19 @@ $('exp').addEventListener('input', async (e) => {
   state.sources.exp = v;
   hwTouched.set('exp', performance.now());
   if (link.connected) { refreshPedal(); queueCommand('source exp', `source exp ${fmt(v)}`); return; }
-  // No pedal: what its abs routes would do, and the same move for live listening (its sweeps from exp)
+  // No pedal: what its abs routes would do, and the sound playing follows (its sweeps from exp)
   for (const r of state.routesFrom('exp')) {
     const p = state.byId.get(r.dest);
     if (r.mode === 'abs' && p) setParam(p.id, fromPos(p, controlPos(p, r, v)));
   }
-  mirror(`source exp ${fmt(v)}`);
+  soundChanged();
   refreshPedal();
 });
 
-// No pedal: the model plays the switch's routes, and live listening gets the same press
+// No pedal: the model plays the switch's routes, and the sound playing is rendered with what they changed
 function offlineSwitch(src, value) {
-  const done = state.switchSource(src, value);
-  mirror(`source ${src} ${value}`);
-  if (done.includes('tap')) mirror(`bpm ${fmt(state.bpm)}`);
+  state.switchSource(src, value);
+  soundChanged();
 }
 
 async function makePedal() {
@@ -1104,7 +1109,7 @@ function levelBar(color, title) {
 // The input level as a bar (-80..0 dB), as the detector sees it, with each envelope's trigger level marked
 const INPUT_FLOOR_DB = -80;
 const dbPos = (db) => Math.min(1, Math.max(0, (db - INPUT_FLOOR_DB) / -INPUT_FLOOR_DB));
-let inputDb = -120;  // The loudest level in the last report: the pedal's @env, or live listening
+let inputDb = -120;  // The loudest level in the last report: the pedal's @env, or the sound playing
 
 // The two envelopes, live, routed or not: on/off, a bar moving with each, its stage, and what it drives. Above
 // them the input level, so you can see what makes them fire.
@@ -1299,7 +1304,7 @@ function moduleBox(module, params) {
   return box;
 }
 
-// LFO and envelope meters: from the pedal's @src, or from live listening
+// LFO and envelope meters: from the pedal's @src, or the sound playing
 function showLfos() {
   for (const m of document.querySelectorAll('.lfo-meter')) {
     if (m.dataset.lfo) m.firstChild.style.left = `${((state.sources[m.dataset.lfo] ?? 0) + 1) * 50}%`;
@@ -2486,10 +2491,10 @@ state.addEventListener('change', (e) => {
   }
   showChain();
   showRenderWhat();
-  if (what === 'all' && livePlayer.running && livePlayer.chain !== state.chain) startListening();
+  soundChanged();
   if (document.activeElement !== $('bpm')) $('bpm').value = fmt(state.bpm);
   refreshPedal();
-  if (what === 'all') { buildPresets(); showEnvelopeInfo(); }
+  if (what === 'all') { buildPresets(); showEnvelopeInfo(); updatePitchButton(); }
 });
 
 // ---- Chain editor ----
@@ -3328,10 +3333,8 @@ function showModal(text) {
 $('modal-close').addEventListener('click', () => { $('modal').hidden = true; });
 $('modal').addEventListener('click', (e) => { if (e.target.id === 'modal') $('modal').hidden = true; });
 
-// ---- Render ----
+// ---- The Sample Selector ----
 
-const player = new ABPlayer();
-let renderResult = null;  // {buffers, specs}
 let chosenSample = '';
 
 let searchTimer = 0;
@@ -3351,17 +3354,17 @@ async function searchSamples() {
     const li = h('li', { textContent: `📁 ${f}`, title: `samples/${f} in ${lib.where}`, className: sentSamples.get(f) === chosenSample ? 'chosen' : '' });
     li.addEventListener('click', async () => {
       try {
-        const rel = await sendSample(f, await lib.readFile('samples', f));
+        const file = await lib.readFile('samples', f);
+        const rel = await sendSample(f, file);
         ul.querySelectorAll('li').forEach((x) => x.classList.toggle('chosen', x === li));
         chosenSample = rel;
         document.querySelector('input[name=render-src][value=sample]').checked = true;
         $('sample-chosen').textContent = f;
         showSampleName();
-        if (livePlayer.running) startListening();
-        previewSample(rel);
+        sampleChosen(rel, file);
       } catch (e) { log(`${f}: ${e.message}`, 'err'); }
     });
-    li.addEventListener('dblclick', () => doRender());
+    li.addEventListener('dblclick', playInput);
     ul.append(li);
   }
   for (const s of r.samples) {
@@ -3372,16 +3375,15 @@ async function searchSamples() {
       ul.querySelectorAll('li').forEach((x) => x.classList.toggle('chosen', x === li));
       $('sample-chosen').textContent = s;
       showSampleName();
-      if (livePlayer.running) startListening();
-      previewSample(s);
+      sampleChosen(s);
     });
-    li.addEventListener('dblclick', () => doRender());
+    li.addEventListener('dblclick', playInput);
     ul.append(li);
   }
 }
 $('sample-search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(searchSamples, 200); });
 
-// What to play: a generator or the chosen sample (Samples tab), for rendering and live listening
+// What to play: a generator or the chosen sample (the Sample Selector)
 function currentInput() {
   const src = document.querySelector('input[name=render-src]:checked').value;
   if (src === 'sample') {
@@ -3397,38 +3399,173 @@ function showRenderWhat() {
     ? `Chain '${state.chain}' with the preset's settings${state.live ? ' (from the pedal)' : ''}.` : '';
 }
 
-async function doRender() {
-  const chain = state.chain;
-  const msg = $('render-msg');
-  msg.classList.remove('err');
+// ---- Playing (Samples Mode, the top bar's ▶) ----
+//
+// ▶ plays the input through the chain. It's rendered first, unless nothing changed since the last time; what
+// changes while it plays is rendered and takes over where the sound is. The waveform, the level and envelopes
+// (Triggers & Envelopes), the LFOs and the notes (Pitch Detection) all follow this one player.
+
+// Compressed audio, where the browser plays it: hosted, a WAV can take longer to arrive than to play
+const PLAYS_OPUS = document.createElement('audio').canPlayType('audio/ogg; codecs="opus"') !== '';
+
+function renderRequest() {
+  const input = currentInput();
+  const at = $('render-events').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const m = l.match(/^([\d.]+)\s+(.+)$/);
+    if (!m) throw new Error(`event '${l}': seconds, then a command`);
+    return [+m[1], m[2]];
+  });
+  const req = { chain: state.chain, input, commands: [...state.dump(), ...state.controlLines()], at,
+    len: input.startsWith('gen:') ? +$('gen-len').value : 0, tail: +$('render-tail').value, follow: true, opus: PLAYS_OPUS };
+  return pitchWanted() ? { ...req, pitch: pitchConfig().text, pitch_of: $('pitch-of').value } : req;
+}
+
+function showPlaying() {
+  const b = $('listen');
+  b.textContent = rendering.on ? '' : player.playing ? '⏸' : '▶';
+  b.title = rendering.on ? 'Rendering… (click to stop)' : player.playing ? 'Pause' : 'Play the sound through the chain';
+  b.setAttribute('aria-label', rendering.on ? 'Rendering, click to stop' : player.playing ? 'Pause' : 'Play');
+  b.classList.toggle('rendering', rendering.on);
+  b.classList.toggle('on', player.playing);
+}
+
+// A new request: the one before gives up. stale(): whether this one has been overtaken
+function newRequest() {
+  clearTimeout(rendering.timer);
+  rendering.abort?.abort();
+  rendering.abort = new AbortController();
+  const id = ++rendering.id;
+  return { signal: rendering.abort.signal, stale: () => id !== rendering.id };
+}
+
+function renderMsg(text, err = false) {
+  $('render-msg').textContent = text;
+  $('render-msg').classList.toggle('err', err);
+}
+
+async function playInput() {
+  const { signal, stale } = newRequest();
+  rendering.on = true;
+  showPlaying();
   try {
-    const input = currentInput();
-    const at = $('render-events').value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
-      const m = l.match(/^([\d.]+)\s+(.+)$/);
-      if (!m) throw new Error(`event '${l}': seconds, then a command`);
-      return [+m[1], m[2]];
-    });
-    msg.textContent = 'rendering…';
-    const r = await api('render', {
-      chain, input, commands: [...state.dump(), ...state.controlLines()], at, len: +$('gen-len').value, tail: +$('render-tail').value,
-    });
-    if (!r.ok) throw new Error((r.err || r.error || 'render failed').trim());
-    await livePlayer.stop();
-    pitchPlayer.stop();
-    const buffers = await player.load(r.dry, r.wet);
-    const sample = input.startsWith('sample:') ? input.slice(7) : null;
-    if (renderResult?.sample !== sample || !sample) waveView = null;  // A new input: show all of it
-    renderResult = { buffers, specs: { dry: spectrum(buffers.dry), wet: spectrum(buffers.wet) }, sample };
-    savedChainBuilt();
-    const a = levels(buffers.dry), b = levels(buffers.wet);
-    $('levels').textContent = `before: peak ${a.peak} dB, rms ${a.rms} dB · after: peak ${b.peak} dB, rms ${b.rms} dB`;
-    msg.textContent = `${chain}: ${buffers.wet.duration.toFixed(2)} s, rendered in ${r.seconds} s`;
-    $('play').disabled = false;
-    redrawPlots();
-    player.play(0);
+    if (!state.chain) throw new Error('the chain is still loading: try again in a moment');
+    await toServer(state.chain);
+    if (stale()) return;
+    const req = renderRequest();
+    const key = JSON.stringify([req, sentChains.get(req.chain)]);
+    const last = renderResult?.single ? null : renderResult;
+    // Run locally, the helper is asked every time: an effect's code may have changed (it's quick when nothing has)
+    if (!(hosted && last?.key === key)) {
+      renderMsg('rendering…');
+      const r = await api('render', req);
+      if (stale()) return;
+      if (!r.ok) throw new Error((r.err || r.error || 'render failed').trim());
+      savedChainBuilt();
+      if (last && last.urls.wet === r.wet && last.urls.dry === r.dry) last.key = key;
+      else await useRender(req, r, key, signal);
+      if (stale()) return;
+      renderMsg(`${req.chain}: ${player.duration.toFixed(2)} s` + (r.cached ? '' : `, rendered in ${r.seconds} s`));
+      loadFollow(req, r, renderResult);
+    }
+    if (!player.playing) player.play();
   } catch (e) {
-    msg.textContent = e.message;
-    msg.classList.add('err');
+    if (stale()) return;
+    renderMsg(e.message, true);
+    log('play: ' + e.message, 'err');
+  } finally {
+    if (!stale()) { rendering.on = false; showPlaying(); }
+  }
+}
+
+// A render's audio, into the player and the waveform. The same input goes on from where it was
+async function useRender(req, r, key, signal) {
+  const before = renderResult, same = before?.input === req.input;
+  // A WAV that's been looked at is here already: no need to get the input again
+  const here = same && before.single && /\.wav$/i.test(req.input) ? before.buffers.dry : null;
+  const [dry, wet] = await Promise.all([here ?? player.decode(r.dry, signal), player.decode(r.wet, signal)]);
+  signal.throwIfAborted();
+  const buffers = { dry: here ? fitLength(dry, wet.length) : dry, wet };
+  const sample = req.input.startsWith('sample:') ? req.input.slice(7) : null;
+  if (!same) { waveView = null; waveSel = null; }
+  renderResult = { buffers, input: req.input, sample, key, urls: { dry: r.dry, wet: r.wet }, trace: null,
+    specs: { dry: spectrum(buffers.dry), wet: spectrum(buffers.wet) } };
+  const a = levels(buffers.dry), b = levels(buffers.wet);
+  $('levels').textContent = `before: peak ${a.peak} dB, rms ${a.rms} dB · after: peak ${b.peak} dB, rms ${b.rms} dB`;
+  player.use(buffers, same ? player.position : 0);
+  if (sample && labels?.sample !== sample) loadLabels(sample).then(redrawPlots);
+  showLabelTools();
+  redrawPlots();
+}
+
+// What the engine did and the notes found, for the other screens to follow: after the audio, which doesn't wait
+async function loadFollow(req, r, result) {
+  const get = async (url) => (await fetch(url)).json();
+  try {
+    if (result.urls.trace !== r.trace) {
+      result.urls.trace = r.trace;
+      const trace = await get(r.trace);
+      if (renderResult !== result) return;
+      result.trace = trace;
+    }
+    if (result.urls.pitch === r.pitch) return;
+    result.urls.pitch = r.pitch;
+    const data = r.pitch ? await get(r.pitch) : null;
+    if (renderResult === result && result.urls.pitch === r.pitch) showPitchResult(data, req.pitch);
+  } catch (e) {
+    result.urls.trace = result.urls.pitch = undefined;
+    log(`levels and notes: ${e.message}`, 'err');
+  }
+}
+
+function stopPlaying() {
+  newRequest();
+  rendering.on = false;
+  player.stop();
+  showPlaying();
+}
+
+$('listen').addEventListener('click', () => (player.playing || rendering.on ? stopPlaying() : playInput()));
+player.addEventListener('state', () => { showPlaying(); redrawPlots(); pitchDirty = true; });
+// Space plays and pauses, on the screens that show the sound
+document.addEventListener('keydown', (e) => {
+  if (session.mode !== 'samples' || !['input', 'pitch', 'triggers'].includes(screen)
+    || ['INPUT', 'TEXTAREA', 'SELECT', 'SUMMARY'].includes(document.activeElement?.tagName)) return;
+  if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) $('listen').click(); }
+});
+
+// The trace, a line per chunk as it's heard: "lfo lfoA=0.1 ... id=value ... env1=0.5 stage1=2 ... trace=...".
+// Moves the LFO meters, the dots on swept parameters, and the level and envelopes
+let traceAt = 0;  // Chunks shown so far
+function followTrace() {
+  const tr = renderResult?.trace;
+  if (player.playing && tr && !link.connected) {
+    const pos = player.heard, now = performance.now(), len = tr.chunk / tr.rate;
+    const done = Math.min(tr.lines.length, Math.floor(pos / len));
+    if (done < traceAt || done - traceAt > 40) traceAt = Math.max(0, done - 1);  // Looped, or jumped
+    if (traceAt < done) {
+      for (; traceAt < done; traceAt++) showTraceLine(tr.lines[traceAt], now - (pos - (traceAt + 1) * len) * 1000, tr.rate);
+      showLfos();
+      envFeed('the sound playing, a point per 2 ms');
+    }
+  }
+  requestAnimationFrame(followTrace);
+}
+requestAnimationFrame(followTrace);
+
+function showTraceLine(line, end, rate) {
+  for (const kv of line.split(' ').slice(1)) {
+    const [id, v] = kv.split('=');
+    if (/^(lfo[A-H]|env\d)$/.test(id)) state.sources[id] = +v;
+    else if (/^stage\d$/.test(id)) envStages[+id.slice(5) - 1] = +v & 3;  // Plus 4 while its trigger is on
+    else if (id === 'trace') {
+      // "<points' step>:<levels>:<env1 values>:...:t<env1's trigger, a 0 or 1 per point>:..."
+      const [step, l, ...rest] = v.split(':');
+      const lvls = l.split(',').map(Number);
+      const envs = rest.filter((t) => !t.startsWith('t')).map((t) => t.split(',').map(Number));
+      const ons = rest.filter((t) => t.startsWith('t')).map((t) => [...t.slice(1)].map(Number));
+      scope.pushTrace(end, (lvls.length * step * 1000) / rate, lvls, envs, ons);
+      inputDb = Math.max(...lvls);
+    } else showModulated(id, +v);
   }
 }
 
@@ -3476,23 +3613,7 @@ function animate() {
 }
 requestAnimationFrame(animate);
 
-$('render-go').addEventListener('click', doRender);
-$('play').addEventListener('click', () => {
-  if (player.playing) { player.stop(); return; }
-  livePlayer.stop();
-  pitchPlayer.stop();
-  player.play();
-});
-player.addEventListener('state', () => { $('play').textContent = player.playing ? '■ Stop' : '▶ Play'; redrawPlots(); });
-const ab = (which) => {
-  player.select(which);
-  $('ab-dry').classList.toggle('on', which === 'dry');
-  $('ab-wet').classList.toggle('on', which === 'wet');
-};
-$('ab-dry').addEventListener('click', () => ab('dry'));
-$('ab-wet').addEventListener('click', () => ab('wet'));
 $('loop').addEventListener('change', (e) => { player.loop = e.target.checked; if (player.playing) player.play(player.position); });
-$('volume').addEventListener('input', (e) => player.setVolume(+e.target.value));
 
 const waveTime = (e) => {
   const r = $('wave').getBoundingClientRect(), v = viewOf();
@@ -3528,7 +3649,7 @@ $('wave').addEventListener('pointerdown', (e) => {
       chooseLabel(i);
     }
     player.seek(at);
-    if (!player.playing) player.play();
+    if (!player.playing) playInput();
   };
   $('wave').addEventListener('pointermove', move);
   $('wave').addEventListener('pointerup', up);
@@ -3549,28 +3670,38 @@ $('wave-out').addEventListener('click', () => zoom(2));
 $('wave-fit').addEventListener('click', () => setView(0, waveDur()));
 document.addEventListener('keydown', (e) => {
   if (!$('tab-render').classList.contains('active') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-  if (e.code === 'Space' && renderResult) { e.preventDefault(); $('play').click(); }
-  if ((e.key === 'a' || e.key === 'b') && !renderResult?.single) ab(player.which === 'dry' ? 'wet' : 'dry');
+  if (e.key === 'a' || e.key === 'b') listenAB(player.which === 'dry' ? 'wet' : 'dry');
 });
 
-// ---- A sample on its own: picked in the list, it shows (and plays) before any render ----
+// ---- A sample on its own: picked in the list, its waveform shows before any render ----
 
-async function previewSample(s) {
+// file: the sample itself, when it's in the user's folder: no need to get it back from the server
+function sampleChosen(s, file = null) {
+  if (player.playing || rendering.on) playInput();
+  else previewSample(s, file);
+}
+
+async function previewSample(s, file) {
+  const { signal, stale } = newRequest();
   try {
-    await livePlayer.stop();
-    pitchPlayer.stop();
-    const url = '/api/sample-file?path=' + encodeURIComponent(s);
-    const buffers = await player.load(url, url);
+    renderMsg('loading…');
+    const data = file ?? await fetch('/api/sample-file?path=' + encodeURIComponent(s), { signal });
+    if (data.ok === false) throw new Error((await data.json().catch(() => ({}))).error || 'no such sample');
+    const buf = await player.decodeData(await data.arrayBuffer());
+    if (stale()) return;
+    const buffers = { dry: buf, wet: buf };
+    player.use(buffers);
     waveView = null;
     waveSel = null;
-    renderResult = { buffers, specs: { dry: spectrum(buffers.dry) }, sample: s, single: true };
-    const a = levels(buffers.dry);
-    $('levels').textContent = `peak ${a.peak} dB, rms ${a.rms} dB · ${buffers.dry.duration.toFixed(2)} s`;
-    $('play').disabled = false;
+    renderResult = { buffers, specs: { dry: spectrum(buf) }, input: 'sample:' + s, sample: s, single: true };
+    const a = levels(buf);
+    $('levels').textContent = `peak ${a.peak} dB, rms ${a.rms} dB · ${buf.duration.toFixed(2)} s`;
+    renderMsg('');
     $('wave-view').textContent = '';
+    showPitchResult(null);
     await loadLabels(s);
     redrawPlots();
-  } catch (e) { log(`${s}: ${e.message}`, 'err'); }
+  } catch (e) { if (!stale()) { renderMsg(''); log(`${s}: ${e.message}`, 'err'); } }
 }
 
 // ---- Labels: what's played where, for scoring the pitch detector (tools/pitch/labels.json, eval.py) ----
@@ -3749,7 +3880,10 @@ window.addEventListener('resize', redrawPlots);
 
 // ---- Pitch: runs the pitch detector (pedal/lib/pitch) in the render tool, and shows what it found ----
 
-const pitchPlayer = new ABPlayer();
+// The detector runs with the sound ▶ plays when the chain has one, or once Detect was pressed (to try it on a chain
+// without), and the keyboard, tuner and roll follow the player
+let pitchTried = '';  // The chain Detect was pressed on
+const pitchWanted = () => Boolean(state.pitch) || pitchTried === state.chain;
 // Live: the virtual pedal runs the detector on its interface's input and sends a "@pitch" line a reading
 // (tools/vpedal/LivePitch). frames are the render tool's: [s, dB, held main, raw notes, held notes]
 const PITCH_LIVE_SECONDS = 10;
@@ -3805,6 +3939,7 @@ function pitchSettingsChanged() {
   }
   updatePitchButton();
   pitchDirty = true;
+  soundChanged();
 }
 for (const id of Object.values(PITCH_FIELDS)) $(id).addEventListener('input', pitchSettingsChanged);
 for (const id of ['pitch-mode', 'pitch-instrument', 'pitch-source']) {
@@ -3989,9 +4124,10 @@ function updatePitchButton() {
   if (live && !pitchLive.on) {
     $('pitch-msg').classList.remove('err');
     $('pitch-msg').textContent = link.virtual ? 'listens to your instrument through the virtual pedal' : 'turn the virtual pedal on first (Virtual Pedal: OFF, top right)';
-  } else if (!live && (!$('pitch-msg').textContent || /virtual pedal|listening/i.test($('pitch-msg').textContent))) {
+  } else if (!live && (!$('pitch-msg').textContent || /virtual pedal|listening|sound playing/i.test($('pitch-msg').textContent))) {
     $('pitch-msg').classList.remove('err');
-    $('pitch-msg').textContent = 'finds the notes in the sound playing (top right). To play your instrument live: Virtual Pedal Mode';
+    $('pitch-msg').textContent = pitchWanted()
+      ? 'on: follows the sound playing (▶, top right)' : 'off in this chain: Detect tries it on the sound playing (top right)';
   }
 }
 
@@ -4011,7 +4147,6 @@ function pitchLiveStart() {
     msg.classList.add('err');
     return;
   }
-  pitchPlayer.stop();
   pitchResult = null;
   pitchLive.cfg = pitchConfig();
   pitchLive.frames = [];
@@ -4123,42 +4258,23 @@ function showPitchTab() {
   let what;
   try { what = currentInput().replace(/^sample:/, ''); } catch { what = 'no sample picked yet (Sample Selector)'; }
   $('pitch-input').textContent = what;
-  if (pitchResult) pitchResult.roll = renderRoll($('pitch-roll'), pitchResult.data, pitchResult.low, pitchResult.high);
+  if (pitchResult) drawPitchRoll();
   updatePitchButton();
   pitchDirty = true;
 }
 
-async function detectPitch() {
-  const msg = $('pitch-msg');
-  msg.classList.remove('err');
-  try {
-    const input = currentInput();
-    const cfg = pitchConfig();
-    const of = $('pitch-of').value;
-    $('pitch-input').textContent = input.replace(/^sample:/, '');
-    msg.textContent = 'detecting…';
-    const r = await api('render', {
-      chain: state.chain, input, commands: state.dump(), at: [], len: +$('gen-len').value, tail: 0,
-      pitch: cfg.text, pitch_of: of,
-    });
-    if (!r.ok) throw new Error((r.err || r.error || 'detection failed').trim());
-    await livePlayer.stop();
-    player.stop();
-    const buffers = await pitchPlayer.load(r.dry, r.wet);
-    pitchPlayer.select(of === 'out' ? 'wet' : 'dry');
-    const data = r.pitch;
-    data.duration = buffers.wet.duration;
-    pitchResult = { data, mode: cfg.mode, low: cfg.low, high: cfg.high, roll: null };
-    pitchResult.roll = renderRoll($('pitch-roll'), data, cfg.low, cfg.high);
+// What the detector found in the sound playing (its --pitch-out; null: it didn't run), with the settings it had
+function showPitchResult(data, settings = '') {
+  const v = presetValues(settings);
+  pitchResult = data && { data, mode: v.mode, low: +v.low, high: +v.high, roll: null };
+  if (data) {
+    data.duration = player.duration;
     $('pitch-stats').textContent = pitchStatsText(data);
-    $('pitch-play').disabled = false;
-    msg.textContent = `${data.frames.length} readings, ${r.seconds} s`;
-    pitchDirty = true;
-    pitchPlayer.play(0);
-  } catch (e) {
-    msg.textContent = e.message;
-    msg.classList.add('err');
   }
+  if ($('tab-pitch').classList.contains('active')) showPitchTab();  // Else when it's opened: the roll needs its size
+}
+function drawPitchRoll() {
+  pitchResult.roll = renderRoll($('pitch-roll'), pitchResult.data, pitchResult.low, pitchResult.high);
 }
 
 function showPitchAt(t) {
@@ -4214,106 +4330,54 @@ function animatePitch() {
     // Not shown: nothing to draw
   } else if (pitchLive.on) {
     if (pitchDirty) { pitchDirty = false; showPitchLive(); }
-  } else if (pitchDirty || pitchPlayer.playing) {
+  } else if (pitchDirty || player.playing) {
     pitchDirty = false;
-    showPitchAt(pitchPlayer.position);
+    showPitchAt(player.heard);
   }
   requestAnimationFrame(animatePitch);
 }
 requestAnimationFrame(animatePitch);
 
 $('pitch-go').addEventListener('click', () => {
-  if (segValue('pitch-source') !== 'live') detectPitch();
+  if (segValue('pitch-source') !== 'live') { pitchTried = state.chain; updatePitchButton(); playInput(); }
   else if (pitchLive.on) pitchLiveStop();
   else pitchLiveStart();
 });
-$('pitch-play').addEventListener('click', () => {
-  if (pitchPlayer.playing) { pitchPlayer.stop(); return; }
-  livePlayer.stop();
-  player.stop();
-  pitchPlayer.play();
-});
-pitchPlayer.addEventListener('state', () => { $('pitch-play').textContent = pitchPlayer.playing ? '■ Stop' : '▶ Play'; pitchDirty = true; });
-$('pitch-loop').addEventListener('change', (e) => { pitchPlayer.loop = e.target.checked; if (pitchPlayer.playing) pitchPlayer.play(pitchPlayer.position); });
-$('pitch-volume').addEventListener('input', (e) => pitchPlayer.setVolume(+e.target.value));
 $('pitch-roll').addEventListener('click', (e) => {
   if (!pitchResult?.roll) return;
   const rect = e.target.getBoundingClientRect();
   const { left, dur } = pitchResult.roll;
-  pitchPlayer.seek(Math.max(0, (e.clientX - rect.left - left) / (rect.width - left)) * dur);
+  player.seek(Math.max(0, (e.clientX - rect.left - left) / (rect.width - left)) * dur);
   pitchDirty = true;
-});
-document.addEventListener('keydown', (e) => {
-  if (!$('tab-pitch').classList.contains('active') || ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement?.tagName)) return;
-  if (e.code === 'Space' && pitchResult) { e.preventDefault(); $('pitch-play').click(); }
 });
 window.addEventListener('resize', () => { if ($('tab-pitch').classList.contains('active')) showPitchTab(); });
 
-// ---- Live listening ----
-
 // The helper built the saved chain to play it: the chain on screen, if it's that one unchanged
 function savedChainBuilt() {
-  if (session.chain?.name === state.chain && !session.chainDirty) session.chainBuilt();
+  const c = session.chain;
+  if (c?.name !== state.chain || session.chainDirty || session.built.get(c.name) === c.key) return;  // Known already
+  session.chainBuilt();
 }
 
-async function startListening() {
-  player.stop();
-  $('listen').textContent = '…';
-  try {
-    await toServer(state.chain);
-    await livePlayer.start(state.chain, currentInput(), [...state.dump(), ...state.controlLines()]);
-    savedChainBuilt();
-  } catch (e) {
-    log('listen: ' + e.message, 'err');
-    $('listen').textContent = '▶';
-  }
-}
+// ---- Before / After and volume (the top bar): the sound playing's, or the virtual pedal's ----
 
-$('listen').addEventListener('click', () => (livePlayer.running ? livePlayer.stop() : startListening()));
-livePlayer.addEventListener('state', () => {
-  $('listen').textContent = livePlayer.running ? '⏸' : '▶';
-  $('listen').title = livePlayer.running ? 'Pause' : 'Play the sound through the chain, on this computer (the pedal\'s code runs on the server)';
-  $('listen').classList.toggle('on', livePlayer.running);
-});
-livePlayer.addEventListener('error', (e) => log('listen: ' + e.detail, 'err'));
-// "lfo lfoA=0.1 ... id=value ... env1=0.5 stage1=2 ... trace=...": move the LFO meters and the dots on swept
-// parameters (when no pedal reports them)
-livePlayer.addEventListener('status', (e) => {
-  if (link.connected) return;
-  const w = e.detail.split(' ');
-  if (w[0] !== 'lfo') return;
-  for (const kv of w.slice(1)) {
-    const [id, v] = kv.split('=');
-    if (/^(lfo[A-H]|env\d)$/.test(id)) state.sources[id] = +v;
-    else if (/^stage\d$/.test(id)) envStages[+id.slice(5) - 1] = +v & 3;  // Plus 4 while its trigger is on
-    else if (id === 'trace') {
-      // "<points' step>:<levels>:<env1 values>:...:t<env1's trigger, a 0 or 1 per point>:..."
-      const [step, l, ...rest] = v.split(':');
-      const lvls = l.split(',').map(Number);
-      const envs = rest.filter((t) => !t.startsWith('t')).map((t) => t.split(',').map(Number));
-      const ons = rest.filter((t) => t.startsWith('t')).map((t) => [...t.slice(1)].map(Number));
-      scope.pushTrace(performance.now(), (lvls.length * step * 1000) / livePlayer.rate, lvls, envs, ons);
-      inputDb = Math.max(...lvls);
-      envFeed('live listening, a point per ms');
-    } else showModulated(id, +v);
-  }
-  showLfos();
-});
 const listenAB = (which) => {
   if (link.virtual) link.hw('bypass', which === 'dry' ? 1 : 0);
-  livePlayer.select(which);
+  player.select(which);
   $('listen-dry').classList.toggle('on', which === 'dry');
   $('listen-wet').classList.toggle('on', which === 'wet');
 };
 $('listen-dry').addEventListener('click', () => listenAB('dry'));
 $('listen-wet').addEventListener('click', () => listenAB('wet'));
 $('listen-volume').addEventListener('input', (e) => {
-  livePlayer.setVolume(+e.target.value);
+  player.setVolume(+e.target.value);
   if (link.virtual) link.hw('volume', +e.target.value / 0.7);  // The slider's default (0.7) is the pedal's own level
 });
-// A new input: start again with it
-for (const id of ['gen-kind', 'gen-freq']) $(id).addEventListener('change', () => { showSampleName(); if (livePlayer.running) startListening(); });
-document.querySelectorAll('input[name=render-src]').forEach((r) => r.addEventListener('change', () => { showSampleName(); if (livePlayer.running) startListening(); }));
+// A new input, or how it's rendered
+for (const id of ['gen-kind', 'gen-freq', 'gen-len', 'render-tail', 'render-events']) {
+  $(id).addEventListener('change', () => { showSampleName(); soundChanged(); });
+}
+document.querySelectorAll('input[name=render-src]').forEach((r) => r.addEventListener('change', () => { showSampleName(); soundChanged(); }));
 
 // Samples Mode's top right: what's playing, scrolling when it doesn't fit
 function inputName() {
@@ -4398,7 +4462,7 @@ let restartingVirtual = false;  // Stopping it only to start it again on another
 
 async function startVirtual(opts) {
   // The page's own audio would hold the interface open, and exclusive mode needs it to itself
-  await livePlayer.release();
+  stopPlaying();
   await player.release();
   await toServer(opts.chain);
   const info = await link.connectVirtual(opts);

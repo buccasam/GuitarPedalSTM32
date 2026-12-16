@@ -16,8 +16,10 @@
 //   --tail <seconds>            silence added after the input, to hear tails (default 0)
 //   --list                      print the chain's parameters and exit
 //   --dry <out.wav>             also write the input (generated or read, tail added), for before/after
-//   --live                      instead of an output file: loop the input for as long as asked, for the web
-//                               app's live listening. Prints "live <sample rate> <input frames>", then reads
+//   --trace-out <file.json>     what the engine did, for the web app to show while the render plays: {"rate",
+//                               "chunk", "lines": [...]}, a line as --live's (below) per chunk of frames
+//   --live                      instead of an output file: loop the input for as long as asked, for
+//                               scripts (DEVELOPMENT.md). Prints "live <sample rate> <input frames>", then reads
 //                               lines from stdin: "run <n>" writes the next n frames as raw 32-bit floats,
 //                               n before then n after, then a line "lfo <a> <b> <c> <d> [<id>=<value> ...]"
 //                               (swept parameters' current values); anything else is a command (its output
@@ -79,6 +81,9 @@ void Usage()
             "                 [--bpm <v>] [--len <s>] [--tail <s>] [--list] [--pitch \"<settings>\" --pitch-out <f.json> [--pitch-of in|out]]\n"
             "                 <in.wav|mp3|flac | gen:pluck|sine|sweep|noise|impulse|chords> <out.wav>\n");
 }
+
+// A level to print: silence is -inf, which JSON doesn't have
+double Db(float db) { return db > -120.0f ? db : -120.0; }
 
 bool liveMode = false;  // stdout carries audio: all text goes to stderr
 
@@ -249,7 +254,7 @@ bool DetectPitch(const std::vector<float> &s, float rate, const std::string &set
         if (!det.Push(s[i])) continue;
         double t = (double) (i + 1) / rate - det.DelaySeconds();
         const PitchDetector::Frame &held = det.Held();
-        fprintf(f, "%s\n[%.4f, %.1f, %d, ", firstFrame ? "" : ",", t < 0 ? 0.0 : t, held.levelDb, held.main);
+        fprintf(f, "%s\n[%.4f, %.1f, %d, ", firstFrame ? "" : ",", t < 0 ? 0.0 : t, Db(held.levelDb), held.main);
         notes(det.Raw());
         fprintf(f, ", ");
         notes(held);
@@ -261,7 +266,67 @@ bool DetectPitch(const std::vector<float> &s, float rate, const std::string &set
     return true;
 }
 
-// The web app's live listening: commands and "run <n>" requests on stdin, audio on stdout
+// What the engine is doing while it plays, as one text line per stretch of audio: the chain's LFOs (lfoA=0.5 ...),
+// where each swept parameter is now (like the pedal's @eff), each envelope and its stage, and a trace of the
+// loudest RMS, the envelopes and their triggers, a point every `every` blocks. Call Block() after each block.
+class StatusLine {
+public:
+    explicit StatusLine(size_t every) : every_(every) {}
+
+    void Block(bool last)
+    {
+        if (++blocks_ % every_ != 0 && !last) return;
+        char num[24];
+        snprintf(num, sizeof(num), "%s%.1f", lvl_.empty() ? "" : ",", Db(Engine::LevelDb()));
+        lvl_ += num;
+        for (int e = 0; e < Engine::EnvelopeCount(); e++) {
+            snprintf(num, sizeof(num), "%s%.3f", env_[e].empty() ? "" : ",", (double) Engine::EnvValue(e));
+            env_[e] += num;
+            on_[e] += Engine::EnvTriggerOn(e) ? '1' : '0';
+        }
+    }
+
+    // The line, and a fresh start for the next one
+    std::string Line()
+    {
+        const int envs = Engine::EnvelopeCount();
+        ModMatrix &m = Engine::Matrix();
+        ParamRegistry &reg = Engine::Params();
+        std::string out = "lfo";
+        char buf[96];
+        for (int l = 0; l < Engine::LfoCount(); l++) {
+            ModSource s = (ModSource) ((int) ModSource::LfoA + l);
+            snprintf(buf, sizeof(buf), " %s=%.3f", ModMatrix::SourceName(s), (double) m.SourceValue(s));
+            out += buf;
+        }
+        for (size_t r = 0; r < m.RouteCount(); r++) {
+            const Route &route = m.GetRoute(r);
+            if (route.dest < 0 || route.part != RoutePart::Value || (route.mode != RouteMode::Offset && route.mode != RouteMode::Range)) continue;
+            char id[48];
+            reg.FullId(route.dest, id, sizeof(id));
+            snprintf(buf, sizeof(buf), " %s=%g", id, (double) reg.Effective(route.dest));
+            out += buf;
+        }
+        for (int e = 0; e < envs; e++) {
+            snprintf(buf, sizeof(buf), " env%d=%.3f stage%d=%d", e + 1, (double) Engine::EnvValue(e), e + 1,
+                     Engine::EnvStage(e) + (Engine::EnvTriggerOn(e) ? 4 : 0));  // Plus 4 while its trigger is on
+            out += buf;
+        }
+        out += " trace=" + std::to_string(every_ * kBlock) + ":" + lvl_;
+        for (int e = 0; e < envs; e++) out += ":" + env_[e];
+        for (int e = 0; e < envs; e++) out += ":t" + on_[e];  // Each trigger: 1 on, 0 off, per point
+        lvl_.clear();
+        for (int e = 0; e < envs; e++) { env_[e].clear(); on_[e].clear(); }
+        blocks_ = 0;
+        return out;
+    }
+
+private:
+    size_t      every_, blocks_ = 0;
+    std::string lvl_, env_[kMaxEnvelopes], on_[kMaxEnvelopes];
+};
+
+// Scripted live rendering (DEVELOPMENT.md): commands and "run <n>" requests on stdin, audio on stdout
 int Live(const Audio &audio, const std::vector<Event> &initial)
 {
     for (const Event &ev : initial) Apply(ev);  // A preset line that fails is reported, not fatal
@@ -274,6 +339,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
     fflush(stdout);
 
     std::vector<float> dry, wet;
+    StatusLine status(4);  // A point every 1 ms at 48 kHz
     size_t pos = 0;
     uint64_t played = 0;  // Frames run so far: the controls' clock (long presses, double taps)
     char line[256];
@@ -293,51 +359,16 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
             pos = (pos + 1) % in.size();
         }
         wet = dry;
-        // Every 4 blocks (1 ms at 48 kHz) the loudest RMS and each envelope, for the web app's trace
-        const int envs = Engine::EnvelopeCount();
-        std::string lvl, envTrace[kMaxEnvelopes], onTrace[kMaxEnvelopes];
-        char num[24];
-        for (size_t at = 0, block = 0; at < frames; at += kBlock, block++) {
+        for (size_t at = 0; at < frames; at += kBlock) {
             Engine::ControlUpdate((uint32_t) ((played + at) * 1000 / (uint64_t) audio.sampleRate), nullptr);
             Engine::Process(&wet[at], &wet[at], std::min(kBlock, frames - at));
             Engine::PitchUpdate();  // The chain's pitch detector, if any, in step with the audio
-            if (block % 4 == 3 || at + kBlock >= frames) {
-                snprintf(num, sizeof(num), "%s%.1f", lvl.empty() ? "" : ",", (double) Engine::LevelDb());
-                lvl += num;
-                for (int e = 0; e < envs; e++) {
-                    snprintf(num, sizeof(num), "%s%.3f", envTrace[e].empty() ? "" : ",", (double) Engine::EnvValue(e));
-                    envTrace[e] += num;
-                    onTrace[e] += Engine::EnvTriggerOn(e) ? '1' : '0';
-                }
-            }
+            status.Block(at + kBlock >= frames);
         }
         played += frames;
         fwrite(dry.data(), sizeof(float), frames, stdout);
         fwrite(wet.data(), sizeof(float), frames, stdout);
-        // Then one text line: the chain's LFOs (lfoA=0.5 ...), where each swept parameter is now (like the pedal's
-        // @eff), each envelope and its stage, and the level and envelope trace
-        ModMatrix &m = Engine::Matrix();
-        ParamRegistry &reg = Engine::Params();
-        printf("lfo");
-        for (int l = 0; l < Engine::LfoCount(); l++) {
-            ModSource s = (ModSource) ((int) ModSource::LfoA + l);
-            printf(" %s=%.3f", ModMatrix::SourceName(s), (double) m.SourceValue(s));
-        }
-        for (size_t r = 0; r < m.RouteCount(); r++) {
-            const Route &route = m.GetRoute(r);
-            if (route.dest < 0 || route.part != RoutePart::Value || (route.mode != RouteMode::Offset && route.mode != RouteMode::Range)) continue;
-            char id[48];
-            reg.FullId(route.dest, id, sizeof(id));
-            printf(" %s=%g", id, (double) reg.Effective(route.dest));
-        }
-        for (int e = 0; e < envs; e++) {
-            printf(" env%d=%.3f stage%d=%d", e + 1, (double) Engine::EnvValue(e), e + 1,
-                   Engine::EnvStage(e) + (Engine::EnvTriggerOn(e) ? 4 : 0));  // Plus 4 while its trigger is on
-        }
-        printf(" trace=%zu:%s", (size_t) (4 * kBlock), lvl.c_str());
-        for (int e = 0; e < envs; e++) printf(":%s", envTrace[e].c_str());
-        for (int e = 0; e < envs; e++) printf(":t%s", onTrace[e].c_str());  // Each trigger: 1 on, 0 off, per point
-        printf("\n");
+        printf("%s\n", status.Line().c_str());
         fflush(stdout);
     }
     return 0;
@@ -361,7 +392,7 @@ int main(int argc, char **argv)
     double len = 4.0, tail = 0.0;
     float bpm = 120.0f;
     bool list = false;
-    std::string dryPath, pitchSettings, pitchOut;
+    std::string dryPath, pitchSettings, pitchOut, traceOut;
     bool pitchOfOutput = false;
 
     for (int i = 1; i < argc; i++) {
@@ -383,6 +414,8 @@ int main(int argc, char **argv)
             pitchSettings = argv[++i];
         } else if (a == "--pitch-out" && i + 1 < argc) {
             pitchOut = argv[++i];
+        } else if (a == "--trace-out" && i + 1 < argc) {
+            traceOut = argv[++i];
         } else if (a == "--pitch-of" && i + 1 < argc) {
             pitchOfOutput = strcmp(argv[++i], "out") == 0;
         } else if (a == "--live") {
@@ -440,6 +473,9 @@ int main(int argc, char **argv)
     }
     std::stable_sort(timed.begin(), timed.end(), [](const Event &x, const Event &y) { return x.time < y.time; });
 
+    constexpr size_t kTraceChunk = 96 * kBlock;  // 24 ms at 48 kHz, with a point every 2 ms
+    StatusLine status(8);
+    std::string trace;
     size_t next = 0;
     std::vector<float> &s = audio.samples;
     for (size_t pos = 0; pos < s.size(); pos += kBlock) {
@@ -451,11 +487,25 @@ int main(int argc, char **argv)
         size_t n = std::min(kBlock, s.size() - pos);
         Engine::Process(&s[pos], &s[pos], n);
         Engine::PitchUpdate();
+        if (traceOut.empty()) continue;
+        const size_t end = pos + kBlock;
+        const bool last = end % kTraceChunk == 0 || end >= s.size();
+        status.Block(last);
+        if (last) trace += (trace.empty() ? "\n\"" : ",\n\"") + status.Line() + "\"";
     }
 
     if (!WriteWav(files[1], audio, error)) {
         fprintf(stderr, "%s\n", error.c_str());
         return 1;
+    }
+    if (!traceOut.empty()) {
+        FILE *f = fopen(traceOut.c_str(), "w");
+        if (!f) {
+            fprintf(stderr, "can't write %s\n", traceOut.c_str());
+            return 1;
+        }
+        fprintf(f, "{\"rate\": %.1f, \"chunk\": %zu, \"lines\": [%s\n]}\n", audio.sampleRate, kTraceChunk, trace.c_str());
+        fclose(f);
     }
     if (!pitchOut.empty() && pitchOfOutput && !DetectPitch(s, audio.sampleRate, pitchSettings, pitchOut)) return 1;
     printf("%s: %.2f s at %.0f Hz through chain '%s' -> %s\n", files[0].c_str(),

@@ -1,7 +1,7 @@
 // The Triggers screen's drawings: the input level over time with both envelopes and their trigger levels (drag one
 // to move it), and each envelope's attack/hold/release shape.
 //
-// Level data comes from live listening (a point per ms, from the render tool's trace) or from the pedal's
+// Level data comes from the sound playing in Samples Mode (a point per 2 ms, from the render tool's trace) or from the pedal's
 // `@env` watch line (the loudest level per 50 ms). Both use the firmware's own detector (lib/mod/Envelope).
 // Each point also says whether each envelope's trigger is on: drawn as a square wave over its envelope, so you
 // can see what fires it and, with the hold lasting while the trigger is on, how long it holds.
@@ -218,7 +218,7 @@ export class EnvScope {
     if (!visible.length) {
       g.fillStyle = '#8c96a1';
       g.textAlign = 'center';
-      g.fillText('No input yet: 🎧 Listen (Samples mode), or connect the pedal and play', (left + right) / 2, h / 4);  // Above the trigger lines' usual place
+      g.fillText('No input yet: press ▶ (top right, Samples Mode), or connect the pedal and play', (left + right) / 2, h / 4);  // Above the trigger lines' usual place
     }
   }
 }

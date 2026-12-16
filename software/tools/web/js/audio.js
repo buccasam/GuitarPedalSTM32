@@ -13,16 +13,34 @@ export class ABPlayer extends EventTarget {
     this.loop = true;
     this.volume = 0.7;
     this.offset = 0;      // Seconds into the buffers when stopped
+    this.decoded = new Map();  // URL -> AudioBuffer
   }
 
-  async load(dryUrl, wetUrl) {
-    this.stop();
+  // A file, decoded. The last few are kept: a render of the same input has the same dry, and going back to the
+  // settings before plays at once
+  async decode(url, signal) {
+    const kept = this.decoded.get(url);
+    if (kept) { this.decoded.delete(url); this.decoded.set(url, kept); return kept; }
+    const r = await fetch(url, { signal });
+    if (!r.ok) throw new Error(`no sound from the server (${r.status})`);
+    const buf = await this.decodeData(await r.arrayBuffer());
+    this.decoded.set(url, buf);
+    if (this.decoded.size > 6) this.decoded.delete(this.decoded.keys().next().value);
+    return buf;
+  }
+
+  decodeData(data) {
     this.ctx ??= new AudioContext();
-    const get = async (url) => this.ctx.decodeAudioData(await (await fetch(url)).arrayBuffer());
-    const [dry, wet] = await Promise.all([get(dryUrl), get(wetUrl)]);
-    this.buffers = { dry, wet };
-    this.offset = 0;
-    return this.buffers;
+    return this.ctx.decodeAudioData(data);
+  }
+
+  // Other sound to play. While playing it carries on with it, from `from` (seconds)
+  use(buffers, from = 0) {
+    const on = this.playing;
+    this.stop(false);
+    this.buffers = buffers;
+    this.offset = from < this.duration ? from : 0;
+    if (on) this.play();
   }
 
   get duration() { return this.buffers ? this.buffers.wet.duration : 0; }
@@ -31,6 +49,13 @@ export class ABPlayer extends EventTarget {
     if (!this.playing) return this.offset;
     const t = this.ctx.currentTime - this.startedAt;
     return this.loop ? t % this.duration : Math.min(t, this.duration);
+  }
+
+  // What's being heard now: behind `position` by the time the sound takes to get out
+  get heard() {
+    if (!this.playing) return this.offset;
+    const t = this.position - (this.ctx.outputLatency || this.ctx.baseLatency || 0);
+    return t >= 0 ? t : this.loop ? Math.max(0, t + this.duration) : 0;
   }
 
   play(from = this.offset) {
@@ -94,6 +119,14 @@ export class ABPlayer extends EventTarget {
     this.volume = v;
     if (this.master) this.master.gain.value = v;
   }
+}
+
+// A buffer with silence added (or cut) to a length in samples
+export function fitLength(buf, length) {
+  if (buf.length === length) return buf;
+  const out = new AudioBuffer({ length, numberOfChannels: 1, sampleRate: buf.sampleRate });
+  out.copyToChannel(buf.getChannelData(0).subarray(0, length), 0);
+  return out;
 }
 
 // ---- Measurements ----
@@ -294,136 +327,4 @@ function legend(g, w) {
   g.fillStyle = COLORS.text; g.fillText('before', w - 114, 17);
   g.fillStyle = COLORS.wet; g.fillRect(w - 66, 8, 10, 10);
   g.fillStyle = COLORS.text; g.fillText('after', w - 52, 17);
-}
-
-// ---- Live listening ----
-//
-// The helper keeps the render tool running with the chain; this asks it for the next block of audio (before
-// and after) every ~43 ms and queues it a little ahead of the playhead. Changes made meanwhile ride along with
-// the next request, so they're heard about LEAD seconds later.
-
-const CHUNK = 2048;
-const LEAD = 0.25;  // Seconds of audio kept queued: lower = quicker response, higher = fewer dropouts
-
-export class LivePlayer extends EventTarget {
-  constructor() {
-    super();
-    this.ctx = null;
-    this.running = false;
-    this.which = 'wet';
-    this.volume = 0.7;
-    this.pending = [];  // Commands for the next request
-  }
-
-  async start(chain, input, commands) {
-    await this.stop();
-    const r = await fetch('/api/live/start', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chain, input, commands }),
-    });
-    const info = await r.json();
-    if (!r.ok || !info.ok) throw new Error(info.error || 'live render did not start');
-    this.ctx ??= new AudioContext({ latencyHint: 'interactive' });
-    await this.ctx.resume();
-    this.rate = info.rate;
-    this.chain = chain;
-    this.master = this.ctx.createGain();
-    this.master.gain.value = this.volume;
-    this.master.connect(this.ctx.destination);
-    this.gains = { dry: this.ctx.createGain(), wet: this.ctx.createGain() };
-    for (const k of ['dry', 'wet']) {
-      this.gains[k].gain.value = k === this.which ? 1 : 0;
-      this.gains[k].connect(this.master);
-    }
-    this.sources = [];
-    this.pending = [];
-    this.next = this.ctx.currentTime + 0.08;
-    this.running = true;
-    this.busy = false;
-    this.timer = setInterval(() => this.pump(), 20);
-    this.statusTimers = new Set();
-    this.dispatchEvent(new Event('state'));
-  }
-
-  async stop() {
-    if (!this.running) return;
-    this.running = false;
-    clearInterval(this.timer);
-    for (const t of this.statusTimers ?? []) clearTimeout(t);
-    for (const s of this.sources) { try { s.stop(); } catch { /* done */ } }
-    this.master?.disconnect();
-    this.dispatchEvent(new Event('state'));
-    await fetch('/api/live/stop', { method: 'POST', body: '{}' }).catch(() => {});
-  }
-
-  // As ABPlayer.release: stops, and closes the audio context so the sound card is free
-  async release() {
-    await this.stop();
-    const ctx = this.ctx;
-    this.ctx = null;
-    await ctx?.close().catch(() => {});
-  }
-
-  // A command for the live engine. A newer `set` of the same parameter, or `range` of the same route, replaces
-  // one still waiting.
-  queue(cmd) {
-    if (!this.running) return;
-    const m = cmd.match(/^(set|range) (\S+) /);
-    if (m) this.pending = this.pending.filter((c) => !c.startsWith(`${m[1]} ${m[2]} `));
-    this.pending.push(cmd);
-  }
-
-  async pump() {
-    if (!this.running || this.busy) return;
-    this.busy = true;
-    try {
-      while (this.running && this.next - this.ctx.currentTime < LEAD) {
-        const commands = this.pending;
-        this.pending = [];
-        const r = await fetch('/api/live/chunk', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ commands, frames: CHUNK }),
-        });
-        if (!r.ok) throw new Error('live render stopped');
-        const errors = JSON.parse(r.headers.get('X-Live-Errors') || '[]');
-        for (const e of errors) this.dispatchEvent(new CustomEvent('error', { detail: e }));
-        const status = r.headers.get('X-Live-State') || '';
-        const data = new Float32Array(await r.arrayBuffer());
-        const n = data.length / 2;
-        if (!this.running) break;
-        if (this.next < this.ctx.currentTime) this.next = this.ctx.currentTime + 0.03;  // Fell behind: restart the queue
-        for (const [k, offset] of [['dry', 0], ['wet', n]]) {
-          const buf = this.ctx.createBuffer(1, n, this.rate);
-          buf.copyToChannel(data.subarray(offset, offset + n), 0);
-          const src = this.ctx.createBufferSource();
-          src.buffer = buf;
-          src.connect(this.gains[k]);
-          src.start(this.next);
-          src.onended = () => { this.sources = this.sources.filter((x) => x !== src); };
-          this.sources.push(src);
-        }
-        this.next += n / this.rate;
-        // The status is the engine at the end of this chunk: show it when that is heard, not ~LEAD early
-        const latency = this.ctx.outputLatency || this.ctx.baseLatency || 0;
-        const t = setTimeout(() => {
-          this.statusTimers.delete(t);
-          if (this.running) this.dispatchEvent(new CustomEvent('status', { detail: status }));
-        }, Math.max(0, (this.next + latency - this.ctx.currentTime) * 1000));
-        this.statusTimers.add(t);
-      }
-    } catch (e) {
-      this.dispatchEvent(new CustomEvent('error', { detail: e.message }));
-      this.stop();
-    }
-    this.busy = false;
-  }
-
-  select(which) {
-    this.which = which;
-    if (!this.running) return;
-    for (const k of ['dry', 'wet']) this.gains[k].gain.setTargetAtTime(k === which ? 1 : 0, this.ctx.currentTime, 0.005);
-  }
-
-  setVolume(v) {
-    this.volume = v;
-    if (this.master) this.master.gain.value = v;
-  }
 }

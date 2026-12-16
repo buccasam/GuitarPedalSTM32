@@ -20,7 +20,7 @@
       <!-- Samples Mode: the sound playing, play / pause -->
       <span class="now-playing mode-samples">
         <button id="sample-selector" class="marquee" title="What plays through the chain: click to choose a sample or a test sound"><span id="sample-name"></span></button>
-        <button id="listen" class="play" title="Play the sound through the chain, on this computer (the pedal's code runs on the server)">▶</button>
+        <button id="listen" class="play" title="Play the sound through the chain">▶</button>
       </span>
       <!-- Virtual Pedal Mode: on or off -->
       <button id="vconnect" class="local-only mode-virtual onoff-btn" title="Your instrument through the chain: the pedal's firmware runs on this computer, with your audio interface as its input and output">Virtual Pedal: OFF</button>
@@ -304,8 +304,7 @@
         <div class="panel-head"><h2>Pitch Detection</h2></div>
         <div class="banner pitch-note" id="pitch-chain-note" hidden><span id="pitch-chain-text"></span>
           <button id="pitch-apply" class="primary">Apply to chain</button></div>
-        <p class="hint file-only">Finds the notes in the input (the Sample Selector, Samples mode): <b id="pitch-input"></b>. Not wired to any
-          effect yet: this is for choosing the detector and its settings.</p>
+        <p class="hint file-only">Finds the notes in the sound ▶ (top right) plays, and shows them as it plays: <b id="pitch-input"></b>.</p>
         <p class="hint live-only">Finds the notes you play, live: the virtual pedal runs the detector on its audio
           interface's input (turn it on top right: Virtual Pedal: ON). Not wired to any effect yet.</p>
         <div class="row-controls pitch-go-row">
@@ -382,9 +381,6 @@
     <div class="col pitch-view-col">
       <div class="panel pitch-now">
         <div class="transport">
-          <button id="pitch-play" class="file-only" disabled>▶ Play</button>
-          <label class="file-only"><input id="pitch-loop" type="checkbox" checked> loop</label>
-          <label class="file-only">Volume <input id="pitch-volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
           <span class="seg" id="pitch-instrument"><button data-v="guitar" class="on">Guitar</button><button data-v="bass5">5-string bass</button></span>
         </div>
         <div class="pitch-readout"><span id="pitch-chord">–</span><span id="pitch-notes" class="hint"></span></div>
@@ -428,27 +424,20 @@
       </div>
 
       <div class="panel">
-        <h2>Render</h2>
+        <h2>While it plays</h2>
         <p class="hint" id="render-what"></p>
         <h3>Timed events</h3>
         <p class="hint">One per line: seconds, then a command. <code>1.5 set flinch.hold 1</code>,
           <code>2 source knob1 0.8</code>, <code>3 source fs1 1</code></p>
         <textarea id="render-events" rows="4" spellcheck="false"></textarea>
         <label>Tail s <input id="render-tail" type="number" value="0.5" min="0" max="10" step="0.5" size="4"></label>
-        <button id="render-go" class="primary">Render</button>
-        <span id="render-msg"></span>
-        <p class="hint">The input above is also what ▶ (top right) plays through the chain, on a loop.</p>
       </div>
     </div>
 
     <div class="panel results">
       <div class="transport">
-        <button id="play" disabled>▶ Play</button>
-        <span class="ab">
-          <button id="ab-dry" class="toggle">Before</button><button id="ab-wet" class="toggle on">After</button>
-        </span>
         <label><input id="loop" type="checkbox" checked> loop</label>
-        <label>Volume <input id="volume" type="range" min="0" max="1" step="0.01" value="0.7"></label>
+        <span id="render-msg" class="hint"></span>
         <span id="levels" class="hint"></span>
       </div>
       <div class="row-controls small wave-tools">

@@ -11,8 +11,6 @@ The page talks to the pedal itself, over Web Serial. This helper only:
     (tools/bench/cpu.json: measured with bench fx on the pedal, or estimated from this PC)
   - builds and flashes the firmware (make / make flash CHAIN=<name>)
   - renders audio through a chain with the PC render tool, and lists sample files (WAV, MP3, FLAC) to render
-  - runs a live render for listening while you play with the settings: the render tool keeps running, the
-    page asks for the next ~40 ms of audio at a time and sends its changes along with each request
   - runs the virtual pedal (tools/vpedal): the firmware app on this PC with the audio interface as its codec,
     so a guitar can be played through it. The page talks to its console as it would to the pedal's UART:
     lines in with /api/vpedal/send, lines out as server-sent events from /api/vpedal/events
@@ -22,7 +20,7 @@ It listens on 127.0.0.1 only, and uses nothing outside the Python standard libra
 Hosted (--hosted): the same app as a website, for many people at once, behind a reverse proxy that does HTTPS
 and logins (Web Serial only works on https:// pages, and this helper builds and runs code: never put it on the
 internet without one). Each browser gets its own workspace (a cookie names it): its own chains, envelope files,
-pitch presets, labels, imported samples, builds and live render, so people don't change each other's work.
+pitch presets, labels, imported samples and builds, so people don't change each other's work.
 What a workspace hasn't changed comes from the repository, so updating the server's checkout reaches everyone.
 Things that need this computer's own hardware are off: the virtual pedal (the server's sound card), flashing
 with the server's ST-LINK (the page flashes over the pedal's own serial port instead, through ST's bootloader:
@@ -31,8 +29,8 @@ whoever runs the server: python tools/bench/bench.py).
 
 Saving a chain, hosted, writes the file from the editor's graph on the server (js/chaingen.js, with Node.js):
 the page's own C++ isn't taken. A server needs what a local build does (make, g++, the ARM toolchain the
-firmware Makefile names) plus Node.js, and a reverse proxy in front (e.g. Caddy: HTTPS, logins, no buffering of
-/api/live/chunk). Run it as a user of its own that can write only its build folders, cache/ and --workspaces.
+firmware Makefile names) plus Node.js, opusenc (opus-tools: renders sent compressed, or they take long to
+arrive), and a reverse proxy in front (e.g. Caddy: HTTPS, logins). Run it as a user of its own that can write only its build folders, cache/ and --workspaces.
 
     python3 software/tools/web/serve.py --hosted [--port 8000] [--workspaces DIR] [--samples DIR ...]
 """
@@ -49,6 +47,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import urllib.parse
@@ -75,7 +74,7 @@ LABELS = os.path.join(SOFTWARE, 'tools', 'pitch', 'labels.json')  # What's playe
 SAMPLES_HOME = os.path.join(REPO, 'samples')        # The repository's own sample folder: git-ignored
 IMPORTED = os.path.join(SAMPLES_HOME, 'imported')  # Files added with the Samples tab's Import  # Pitch detector settings, built in and saved
 BENCH_DIR = os.path.join(SOFTWARE, 'tools', 'bench')  # What each module costs on the pedal's CPU (bench.py, cpu.json)
-CACHE = os.path.join(HERE, 'cache')  # Rendered WAVs, served as /cache/...; safe to delete
+CACHE = os.path.join(HERE, 'cache')  # Renders, served as /cache/...; safe to delete
 
 GRAPH_MARK = '// graph: '  # First line of a chain made by the chain editor
 NAME_RE = re.compile(r'^[a-z][a-z0-9_]{0,23}$')
@@ -88,8 +87,6 @@ render_lock = threading.Lock()  # The same for the render tool's
 
 HOSTED = False  # --hosted: a website for many people, a workspace each
 MAX_UPLOAD = 500 * 1024 * 1024  # Sample import, per file (--hosted: --max-upload-mb)
-MAX_LIVE = 6  # Live renders running at once, all workspaces together (--hosted: --max-live)
-LIVE_IDLE = 60  # A live render nobody has asked audio from for this long (s) is stopped (--hosted)
 
 
 def check_name(name, what='chain'):
@@ -109,8 +106,7 @@ class Workspace:
     def __init__(self, root=None):
         self.root = root
         self.lock = threading.RLock()  # Its files
-        self.live = None  # Its live render (LiveSession)
-        self.live_lock = threading.Lock()
+        self.built = {}  # Chain -> render_stamp() of its render tool's last build
         self.seen = time.time()
         self.samples_cache = None
         if root is None:
@@ -198,15 +194,37 @@ class Workspace:
         """Builds the render tool for a chain (quick once built), returns its path"""
         if not os.path.exists(self.chain_file(chain)):
             raise ValueError('no chain %s' % chain)
+        out = os.path.join(self.root, 'build', 'render') if self.own else os.path.join(RENDER_DIR, 'build')
+        exe = os.path.join(out, 'render-' + chain + EXE)
+        stamp = render_stamp(self, chain)
+        if self.built.get(chain) == stamp and os.path.exists(exe):
+            return exe  # Nothing changed since: make would only find that out, in a second on Windows
         with render_lock:
             r = run(['make', '-s', '-C', RENDER_DIR, 'CHAIN=' + chain] + self.make_args('render', chain), timeout=900)
         if not r['ok']:
             raise ValueError('render tool build failed:\n' + (r['out'] + r['err'])[-2000:])
-        out = os.path.join(self.root, 'build', 'render') if self.own else os.path.join(RENDER_DIR, 'build')
-        return os.path.join(out, 'render-' + chain + EXE)
+        self.built[chain] = stamp
+        return exe
 
     def json_file(self, name):
         return os.path.join(self.root, name)
+
+
+def render_stamp(ws, chain):
+    """The files a chain's render tool is built from, with their times: the same stamp, nothing to build.
+    Not deps/: other people's code, which changes with a git pull (and then pedal/ does too, or restart)"""
+    files = [ws.chain_file(chain)] + [ws.envelope_file(n) for n in ws.envelope_names()]
+    stamp = {(f, os.stat(f).st_mtime_ns) for f in files}
+    folders = [PEDAL, RENDER_DIR]
+    while folders:
+        with os.scandir(folders.pop()) as entries:
+            for e in entries:
+                if e.is_dir():
+                    if e.name not in ('build', 'chains', 'envelopes'):
+                        folders.append(e.path)
+                elif e.name == 'Makefile' or e.name.endswith(('.h', '.hpp', '.c', '.cpp', '.inc')):
+                    stamp.add((e.path, e.stat().st_mtime_ns))
+    return frozenset(stamp)
 
 
 LOCAL = Workspace()  # The repository: the only workspace when not hosted
@@ -965,11 +983,27 @@ def resolve_input(ws, source):
 PITCH_WORD = re.compile(r'^[a-z]+=[A-Za-z0-9.+-]+$')
 
 
+# Hosted, what's slow is the way to the browser, not the render: audio goes out as Opus, about a tenth of the WAV
+OPUSENC = shutil.which('opusenc')  # apt install opus-tools; without it, WAV
+OPUS_KBPS = 128
+
+
+def cache_name(what, suffix):
+    return hashlib.sha1(json.dumps(what).encode()).hexdigest()[:16] + suffix
+
+
 def render(ws, req):
-    """Renders an input through a chain. With 'pitch' (PitchConfig settings, name=value words), also runs the
-    pitch detector on the input ('pitch_of': 'in') or the chain's output ('out'), and returns what it found."""
+    """Renders an input through a chain: 'dry' and 'wet', the input and the output, as /cache/ URLs. What was
+    rendered before with the same settings isn't again: the same URLs come back.
+    With 'pitch' (PitchConfig settings, name=value words), also runs the pitch detector on the input ('pitch_of':
+    'in') or the chain's output ('out'), and returns what it found ('pitch').
+    With 'follow' (the page playing it), 'trace' is the URL of what the engine did over time (render.cpp,
+    --trace-out), and 'pitch' a URL too: the page gets them after the audio, so they don't hold it up.
+    With 'opus', the audio may come as Opus (hosted)."""
     chain = req.get('chain', '')
     inp = resolve_input(ws, req.get('input', 'gen:pluck'))
+    follow = bool(req.get('follow'))
+    ext = '.opus' if HOSTED and OPUSENC and req.get('opus') else '.wav'
 
     exe = ws.render_exe(chain)
     args = [exe]
@@ -979,117 +1013,52 @@ def render(ws, req):
             args += ['--cmd', c]
     for t, c in req.get('at', []):
         args += ['--at', str(float(t)), c]
-    args += ['--len', str(float(req.get('len', 4))), '--tail', str(float(req.get('tail', 0)))]
-    pitch = req.get('pitch')
+    length = ['--len', str(float(req.get('len', 4))), '--tail', str(float(req.get('tail', 0)))]
+    args += length
+    pitch, pitch_args = req.get('pitch'), []
     if pitch is not None:
         words = pitch.split()
         if not all(PITCH_WORD.match(w) for w in words):
             raise ValueError('pitch settings are name=value words')
-        args += ['--pitch', ' '.join(words), '--pitch-of', 'out' if req.get('pitch_of') == 'out' else 'in']
+        pitch_args = ['--pitch', ' '.join(words), '--pitch-of', 'out' if req.get('pitch_of') == 'out' else 'in']
 
-    # The render tool's own time too: a chain saved again renders again
-    key = hashlib.sha1(json.dumps([args, inp, os.path.getmtime(inp) if os.path.isfile(inp) else 0,
-                                   os.path.getmtime(exe)]).encode()).hexdigest()[:16]
-    os.makedirs(CACHE, exist_ok=True)
-    dry, wet = os.path.join(CACHE, key + '-dry.wav'), os.path.join(CACHE, key + '-wet.wav')
-    out = []
+    # Named for what they depend on: the render tool's own time too, so a chain saved again renders again. The
+    # input is the same file whatever the chain does to it, and the audio whatever the detector's settings are.
+    source = [inp, os.path.getmtime(inp) if os.path.isfile(inp) else 0]
+    sound = [args, source, os.path.getmtime(exe)]
+    names = {'dry': cache_name([source, length], '-dry' + ext), 'wet': cache_name(sound, '-wet' + ext)}
+    if follow:
+        names['trace'] = cache_name(sound, '-trace.json')
     if pitch is not None:
-        found = os.path.join(CACHE, key + '-pitch.json')
-        out = ['--pitch-out', found]
-    r = run(args + out + ['--dry', dry, inp, wet])
-    if r['ok']:
-        r['dry'] = '/cache/' + os.path.basename(dry)
-        r['wet'] = '/cache/' + os.path.basename(wet)
-        if pitch is not None:
-            with open(found) as f:
-                r['pitch'] = json.load(f)
+        names['pitch'] = cache_name([sound, pitch_args], '-pitch.json')
+    paths = {k: os.path.join(CACHE, n) for k, n in names.items()}
+    r = {'ok': True, 'code': 0, 'out': '', 'err': '', 'seconds': 0, 'cached': True}
+    if not all(os.path.exists(p) for p in paths.values()):
+        os.makedirs(CACHE, exist_ok=True)
+        # Made in a folder of its own, then moved in: nobody is given a file that's half written
+        with tempfile.TemporaryDirectory(dir=CACHE) as tmp:
+            made = {k: os.path.join(tmp, k + ('.json' if k in ('trace', 'pitch') else '.wav')) for k in names}
+            extra = pitch_args + (['--pitch-out', made['pitch']] if 'pitch' in made else [])
+            extra += ['--trace-out', made['trace']] if follow else []
+            r = run(args + extra + ['--dry', made['dry'], inp, made['wet']])
+            if not r['ok']:
+                return r
+            for k, path in paths.items():
+                if os.path.exists(path):
+                    continue
+                if path.endswith('.opus'):
+                    wav, made[k] = made[k], os.path.join(tmp, k + '.opus')
+                    p = run([OPUSENC, '--quiet', '--bitrate', str(OPUS_KBPS), wav, made[k]])
+                    if not p['ok']:
+                        raise ValueError('opusenc failed: ' + p['err'][-400:])
+                os.replace(made[k], path)
+    for path in paths.values():
+        os.utime(path)  # In use: housekeeping deletes the old ones
+    r.update({k: '/cache/' + n for k, n in names.items()})
+    if pitch is not None and not follow:
+        with open(paths['pitch']) as f:
+            r['pitch'] = json.load(f)
     return r
-
-
-# ---- Live listening ----
-
-class LiveSession:
-    """One render tool process in --live mode: commands in, audio out, a block at a time."""
-
-    def __init__(self, ws, chain, source, commands):
-        args = [ws.render_exe(chain), '--live']
-        for c in commands:
-            c = c.strip()
-            if c and not c.startswith('#') and not c.startswith('chain '):
-                args += ['--cmd', c]
-        args.append(resolve_input(ws, source))
-        self.lock = threading.Lock()
-        self.used = time.time()  # When the page last asked for audio: stopped when it stops asking (hosted)
-        self.errors = collections.deque(maxlen=50)
-        self.proc = subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-        threading.Thread(target=self._drain, daemon=True).start()
-        header = self.proc.stdout.readline().decode().split()
-        if len(header) != 3 or header[0] != 'live':
-            self.proc.wait(timeout=5)
-            time.sleep(0.1)
-            raise ValueError('live render did not start: ' + ' '.join(self.errors)[-800:])
-        self.rate = float(header[1])
-        self.frames = int(header[2])
-
-    def _drain(self):
-        for raw in self.proc.stderr:
-            line = raw.decode(errors='replace').rstrip()
-            if line.startswith('err') or 'error' in line.lower():  # Command echoes aren't interesting
-                self.errors.append(line)
-
-    def chunk(self, commands, frames):
-        frames = max(64, min(int(frames), 48000))
-        self.used = time.time()
-        with self.lock:
-            for c in commands:
-                c = c.replace('\n', ' ').replace('\r', ' ').strip()
-                if c and not c.startswith('chain '):
-                    self.proc.stdin.write((c + '\n').encode())
-            self.proc.stdin.write(('run %d\n' % frames).encode())
-            self.proc.stdin.flush()
-            data = self.proc.stdout.read(frames * 8)
-            status = self.proc.stdout.readline().decode().strip()
-        if len(data) != frames * 8:
-            raise ValueError('live render stopped: ' + ' '.join(self.errors)[-800:])
-        errors = list(self.errors)
-        self.errors.clear()
-        return data, status, errors
-
-    def close(self):
-        try:
-            self.proc.stdin.write(b'quit\n')
-            self.proc.stdin.flush()
-        except OSError:
-            pass
-        try:
-            self.proc.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            self.proc.kill()
-
-
-def live_count():
-    with workspaces_lock:
-        return sum(1 for w in workspaces.values() if w.live)
-
-
-def live_start(ws, req):
-    """A workspace's live render: one each, starting one stops its last. Hosted, at most MAX_LIVE at once."""
-    with ws.live_lock:
-        if ws.live:
-            ws.live.close()
-            ws.live = None
-        if ws.own and live_count() >= MAX_LIVE:
-            raise ValueError('the server is busy: %d people are listening already. Try again in a minute' % MAX_LIVE)
-        ws.live = LiveSession(ws, req.get('chain', ''), req.get('input', 'gen:pluck'), req.get('commands', []))
-        return {'ok': True, 'rate': ws.live.rate, 'frames': ws.live.frames}
-
-
-def live_stop(ws):
-    with ws.live_lock:
-        if ws.live:
-            ws.live.close()
-            ws.live = None
-    return {'ok': True}
 
 
 # ---- Virtual pedal: the firmware app on this PC, with the audio interface as its codec (tools/vpedal) ----
@@ -1287,8 +1256,14 @@ class Handler(SimpleHTTPRequestHandler):
         if '/api/' in str(args[0] if args else ''):
             sys.stderr.write('%s\n' % (fmt % args))
 
+    def send_response(self, code, message=None):
+        self.status = code
+        super().send_response(code, message)
+
     def end_headers(self):
-        self.send_header('Cache-Control', 'no-store')
+        # A render's name says what's in it, so the browser can keep it; everything else is asked for each time
+        keep = self.path.startswith('/cache/') and self.status == HTTPStatus.OK
+        self.send_header('Cache-Control', 'private, max-age=86400, immutable' if keep else 'no-store')
         if self.new_token:  # A browser's first visit: the cookie naming its workspace, kept for a year
             secure = '; Secure' if self.headers.get('X-Forwarded-Proto', '') == 'https' else ''
             self.send_header('Set-Cookie', '%s=%s; Path=/; Max-Age=31536000; HttpOnly; SameSite=Lax%s'
@@ -1445,23 +1420,6 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_json({'total': len(hits), 'samples': hits[:300], 'dirs': dirs})
             if route == ('POST', '/api/render'):
                 return self.send_json(render(ws, body))
-            if route == ('POST', '/api/live/start'):
-                return self.send_json(live_start(ws, body))
-            if route == ('POST', '/api/live/stop'):
-                return self.send_json(live_stop(ws))
-            if route == ('POST', '/api/live/chunk'):
-                session = ws.live
-                if not session:
-                    return self.send_json({'error': 'not running'}, HTTPStatus.CONFLICT)
-                data, status, errors = session.chunk(body.get('commands', []), body.get('frames', 2048))
-                self.send_response(HTTPStatus.OK)
-                self.send_header('Content-Type', 'application/octet-stream')
-                self.send_header('Content-Length', str(len(data)))
-                self.send_header('X-Live-State', status)
-                self.send_header('X-Live-Errors', json.dumps(errors))
-                self.end_headers()
-                self.wfile.write(data)
-                return None
             return self.send_json({'error': 'no such endpoint'}, HTTPStatus.NOT_FOUND)
         except (ValueError, OSError, subprocess.TimeoutExpired) as e:
             return self.send_json({'ok': False, 'error': str(e)}, HTTPStatus.BAD_REQUEST)
@@ -1512,7 +1470,7 @@ class Handler(SimpleHTTPRequestHandler):
 # ---- Hosted: tidying up ----
 
 def housekeeping(expire_days):
-    """Every half minute: stops live renders nobody is listening to, forgets workspaces not used for an hour (their
+    """Every half minute: forgets workspaces not used for an hour (their
     folders stay), and every hour or so deletes renders older than a day and, with --expire-days, workspaces
     nobody has opened for that long."""
     last_sweep = 0
@@ -1522,13 +1480,7 @@ def housekeeping(expire_days):
         with workspaces_lock:
             items = list(workspaces.items())
         for key, ws in items:
-            session = ws.live
-            if session and now - session.used > LIVE_IDLE:
-                with ws.live_lock:
-                    if ws.live is session:
-                        session.close()
-                        ws.live = None
-            if now - ws.seen > 3600 and not ws.live:
+            if now - ws.seen > 3600:
                 with workspaces_lock:
                     workspaces.pop(key, None)
         if now - last_sweep < 3600:
@@ -1552,7 +1504,7 @@ def housekeeping(expire_days):
 
 
 def main():
-    global HOSTED, WORKSPACES, MAX_UPLOAD, MAX_LIVE
+    global HOSTED, WORKSPACES, MAX_UPLOAD
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--port', type=int, default=8000)
     ap.add_argument('--bind', default='127.0.0.1',
@@ -1567,7 +1519,6 @@ def main():
                     help='hosted: the folder of workspaces (default: workspaces/ in the repository, git-ignored)')
     ap.add_argument('--expire-days', type=float, default=0,
                     help='hosted: delete workspaces nobody has opened for this many days (default: keep them)')
-    ap.add_argument('--max-live', type=int, default=MAX_LIVE, help='hosted: live renders at once, everyone together')
     ap.add_argument('--max-upload-mb', type=int, default=50, help='hosted: largest sample file to import')
     args = ap.parse_args()
     if not args.samples and not args.hosted:
@@ -1583,7 +1534,9 @@ def main():
         os.makedirs(WORKSPACES, exist_ok=True)
         if not shutil.which('node'):
             print('Warning: no Node.js (node): saving chains will fail. Install it (apt install nodejs)')
-        MAX_LIVE, MAX_UPLOAD = args.max_live, args.max_upload_mb * 2**20
+        MAX_UPLOAD = args.max_upload_mb * 2**20
+        if not OPUSENC:
+            print('Warning: no opusenc: renders are sent as WAV, slow to arrive. Install it (apt install opus-tools)')
         threading.Thread(target=housekeeping, args=(args.expire_days,), daemon=True).start()
 
     server = ThreadingHTTPServer((args.bind, args.port), Handler)

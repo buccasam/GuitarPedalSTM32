@@ -39,7 +39,7 @@ Everything is switchable at any time. A switch that would lose unsaved work asks
 | Hosted site | yes | yes | no: it needs the computer's own audio interface |
 | Needs | Chrome or Edge, the pedal on its ST-LINK | any browser | serve.py on this PC |
 | Choosing it | looks for the pedal, and connects if the browser was allowed its port before | opens the Sample Selector | opens the audio interface box |
-| Top right | **Pedal Detected** / **Pedal Not Detected** (or **Pedal Connected**), Connect | the sound playing (its name scrolls if long; click for the Sample Selector), ▶ / ⏸, Before / After, volume | **Virtual Pedal: ON** / **OFF** (click to start or stop), Before / After, volume |
+| Top right | **Pedal Detected** / **Pedal Not Detected** (or **Pedal Connected**), Connect | the sound playing (its name scrolls if long; click for the Sample Selector), ▶ / ⏸ (renders first if something changed: a spinner meanwhile), Before / After, volume | **Virtual Pedal: ON** / **OFF** (click to start or stop), Before / After, volume |
 | Pitch Detection tests on | nothing yet: the pedal doesn't report the notes it hears (its settings still go into the chain) | the sound playing (Detect) | your instrument (● Listen), and Record |
 
 Every screen follows the mode: there's no picking File or Live, or a sound to play, anywhere else. Pedal
@@ -288,7 +288,7 @@ search. The toolbar has Save, Undo changes, Show code, Build and Build + flash. 
 graph says so rather than showing the old one, and if it doesn't load the old one comes back. Folders only sort
 the list: a chain's folder is in its `.chain` file (`folder`), empty folders are kept in `chains/folders.json`,
 and chain names stay unique across folders, since presets, builds and the firmware go by them. Click a block for its parameters and
-their ranges in a panel below; Undo changes), **2 Pitch Detection** (File / Live and Detect / ● Listen at the top; part of the chain: changed settings show
+their ranges in a panel below; Undo changes), **2 Pitch Detection** (follows the sound ▶ plays when the chain has it on; Detect tries it on one without; ● Listen with the virtual pedal; part of the chain: changed settings show
 "not applied" until Apply to chain, then a save and build), **3 Triggers & Envelopes** (the level graph, with each envelope's trigger drawn as a dashed square wave over
 the envelope it fires; the side panel's sub-tabs stay in view as it scrolls: **Trigger** is the trigger file, with Load / Save / Save as, and the
 **Envelope Shape** sub-tab is each envelope's attack, hold and release, with Load / Save to the shape library. Each
@@ -317,6 +317,6 @@ Not yet:
 - The pedal doesn't report its hardware, so the header can't check it.
 - The Triggers screen's graph shows one input level (the loudest of the envelopes' detectors), not each
   envelope's own when their windows differ, and doesn't draw the delta lines. The trigger's on/off comes with each point: a
-  point a millisecond when listening, every 50 ms from the pedal (`@env`: the stage plus 4 while it's on).
+  point every 2 ms from a sample, every 50 ms from the pedal (`@env`: the stage plus 4 while it's on).
 - Routing a pedal control to a trigger level: trigger settings aren't on the Preset screen any more, so such a
   route is kept in presets that have one but can't be made from the page.

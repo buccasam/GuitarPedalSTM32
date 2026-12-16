@@ -453,6 +453,66 @@ class ChainCache(Hosted):
 
 
 @unittest.skipUnless(shutil.which('g++'), 'needs g++')
+class Render(Hosted):
+    """Renders: kept and reused, and what the page follows while one plays. The render tool itself is a stand-in"""
+
+    def setUp(self):
+        super().setUp()
+        self.ws = serve.workspace_for('r' * 43)
+        self.runs = []
+        self.real = serve.CACHE, serve.run, serve.OPUSENC, serve.Workspace.render_exe
+        self.cache = tempfile.TemporaryDirectory()
+        serve.CACHE, serve.OPUSENC = self.cache.name, None
+        serve.Workspace.render_exe = lambda ws, chain: __file__
+
+        def run(cmd, **kw):
+            self.runs.append(cmd)
+            for flag in ('--dry', '--trace-out', '--pitch-out'):
+                if flag in cmd:
+                    with open(cmd[cmd.index(flag) + 1], 'w') as f:
+                        f.write('{"flag": "%s"}' % flag)
+            with open(cmd[-1], 'w') as f:
+                f.write('sound')
+            return {'ok': True, 'code': 0, 'out': '', 'err': '', 'seconds': 0.1}
+        serve.run = run
+
+    def tearDown(self):
+        serve.CACHE, serve.run, serve.OPUSENC, serve.Workspace.render_exe = self.real
+        self.cache.cleanup()
+        super().tearDown()
+
+    def render(self, **req):
+        return serve.render(self.ws, {'chain': 'flinch', 'input': 'gen:pluck', **req})
+
+    def test_the_same_again_is_not_rendered_again(self):
+        a, b = self.render(), self.render()
+        self.assertEqual(len(self.runs), 1)
+        self.assertEqual((a['dry'], a['wet']), (b['dry'], b['wet']))
+        self.assertTrue(b['cached'])
+
+    def test_a_changed_setting_keeps_the_input(self):
+        a, b = self.render(), self.render(commands=['set flinch.mix 0.2'])
+        self.assertEqual(len(self.runs), 2)
+        self.assertEqual(a['dry'], b['dry'])
+        self.assertNotEqual(a['wet'], b['wet'])
+        self.assertNotEqual(b['dry'], self.render(tail=1)['dry'])
+
+    def test_follow_gives_urls_and_detector_settings_keep_the_audio(self):
+        a = self.render(follow=True, pitch='mode=mono')
+        self.assertTrue(a['trace'].endswith('-trace.json') and a['pitch'].endswith('-pitch.json'))
+        b = self.render(follow=True, pitch='mode=poly')
+        self.assertEqual((a['wet'], a['trace']), (b['wet'], b['trace']))
+        self.assertNotEqual(a['pitch'], b['pitch'])
+        self.assertEqual(self.render(pitch='mode=mono')['pitch'], {'flag': '--pitch-out'})
+
+    def test_opus_when_hosted_with_an_encoder(self):
+        self.assertTrue(self.render(opus=True)['wet'].endswith('.wav'))
+        serve.OPUSENC = 'opusenc'
+        self.assertTrue(self.render(opus=True)['wet'].endswith('.opus'))
+        self.assertTrue(self.render()['wet'].endswith('.wav'))
+        self.assertEqual(sorted(os.path.splitext(f)[1] for f in os.listdir(self.cache.name)), ['.opus'] * 2 + ['.wav'] * 2)
+
+
 class Firmware(unittest.TestCase):
     """The envelopes' triggers on made-up input (tests/cpp/envelope_test.cpp)"""
 
