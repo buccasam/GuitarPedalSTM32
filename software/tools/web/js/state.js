@@ -47,6 +47,16 @@ export function display(p, v) {
 // parameter between them (abs) or flipping it between them (trigger). lo and hi are in the parameter's units.
 export const hasEnds = (r) => r.lo !== undefined && r.dest !== 'tempo.tap' && r.mode !== 'offset';
 
+// A range's two ends can be driven by routes of their own, to a part of the sweep on a parameter: "lpf.freq.lo" and
+// ".hi" (its ends), or ".centre" and ".width" (the same ends, as a middle and how far apart they are: 0..1 of the
+// parameter's travel). {id: 'lpf.freq', part: 'lo'}; part is '' for a parameter itself
+export const PARTS = ['lo', 'hi', 'centre', 'width'];
+export function splitDest(dest) {
+  const at = dest.lastIndexOf('.');
+  const part = dest.slice(at + 1).replace(/^center$/, 'centre');
+  return dest.indexOf('.') !== at && PARTS.includes(part) ? { id: dest.slice(0, at), part } : { id: dest, part: '' };
+}
+
 // The command that adds a route. A control across the whole range keeps the short form ("route knob1 x 1 abs").
 export function routeCommand(r, p = null) {
   const full = p && r.mode !== 'range' && fmt(r.lo) === fmt(p.min) && fmt(r.hi) === fmt(p.max);
@@ -97,6 +107,14 @@ export class PedalState extends EventTarget {
   lfos() { return LFO_NAMES.slice(0, this.lfoCount ?? 4); }
   envs() { return ENV_NAMES.slice(0, this.envCount ?? 2); }
   hasSource(s) { return SOURCES.includes(s) && (!LFO_NAMES.includes(s) || this.lfos().includes(s)) && (!ENV_NAMES.includes(s) || this.envs().includes(s)); }
+
+  // What a route's ends are measured in: its parameter, or for a part of a sweep something like one
+  target(dest) {
+    const { id, part } = splitDest(dest);
+    const p = this.byId.get(id);
+    if (!p || !part) return p;
+    return part === 'width' ? { id: dest, name: p.name, min: 0, max: 1, def: 0.3, unit: '', curve: 'linear', labels: null } : p;
+  }
 
   // ---- Loading ----
 
@@ -164,11 +182,13 @@ export class PedalState extends EventTarget {
       case 'route': {
         let a = w.slice(1);
         if (/^\d+$/.test(a[0]) && a.length >= 3) a = a.slice(1);  // "route <n> ..." from routes/dump
-        const [src, dest] = a;
+        const src = a[0];
+        const { id: destId, part } = splitDest(a[1] ?? '');
+        const dest = part ? `${destId}.${part}` : destId;
         if (!SOURCES.includes(src)) return `unknown source '${src}'`;
         if (!this.hasSource(src)) return `this chain has ${this.lfoCount} LFOs and ${this.envCount} envelopes: no ${src}`;
         if (a[2] === 'range') {
-          const p = this.byId.get(dest);
+          const p = this.target(dest);
           if (!p) return `unknown destination '${dest}'`;
           const lo = this.parseValue(p, a[3]), hi = this.parseValue(p, a[4]);
           if (lo === null || hi === null) return 'use: route <src> <dest> range <lo> <hi>';
@@ -178,6 +198,7 @@ export class PedalState extends EventTarget {
           what = 'routes';
           break;
         }
+        if (part && this.byId.has(destId)) return `${part}: an end of a sweep takes: range <lo> <hi>`;
         let amount = 1;
         let mode = dest === 'tempo.tap' ? 'trigger' : src.startsWith('lfo') ? 'offset' : 'abs';
         let i = 2;
@@ -214,7 +235,7 @@ export class PedalState extends EventTarget {
       case 'range': {
         const r = this.routes[+w[1]];
         if (!r || !hasEnds(r) || w.length !== 4) return `route ${w[1]} has no ends`;
-        const p = this.byId.get(r.dest);
+        const p = this.target(r.dest);
         const lo = this.parseValue(p, w[2]), hi = this.parseValue(p, w[3]);
         if (lo === null || hi === null) return 'use: range <n> <lo> <hi>';
         r.lo = lo;
@@ -270,6 +291,61 @@ export class PedalState extends EventTarget {
   // The abs route a source drives a parameter with, or null
   absRoute(src) {
     return this.routes.find((r) => r.src === src && r.mode === 'abs' && r.dest !== 'tempo.tap') ?? null;
+  }
+
+  // Every abs route from a source: one knob can set several parameters, each between its own ends
+  absRoutes(src) {
+    return this.routes.filter((r) => r.src === src && r.mode === 'abs' && this.byId.has(r.dest));
+  }
+
+  // ---- Sweeps (lib/mod/ModMatrix.cpp: ComputeOffsets, DriveEnds) ----
+
+  // A source now, as 0..1 (LFOs swing -1..1)
+  unit(src) {
+    const v = this.sources[src] ?? 0;
+    return Math.min(1, Math.max(0, LFO_NAMES.includes(src) ? (v + 1) / 2 : v));
+  }
+
+  // The routes on parts of the sweep on a parameter: {lo: route, width: route}
+  partsOf(id) {
+    const out = {};
+    for (const r of this.routes) {
+      const d = splitDest(r.dest);
+      if (d.part && d.id === id) out[d.part] = r;
+    }
+    return out;
+  }
+
+  // Where a range's ends are now, as positions, with what drives them
+  endsNow(r) {
+    const p = this.byId.get(r.dest);
+    let lo = toPos(p, r.lo), hi = toPos(p, r.hi);
+    const parts = this.partsOf(r.dest);
+    const at = (x) => { const t = this.target(x.dest); return toPos(t, x.lo) + (toPos(t, x.hi) - toPos(t, x.lo)) * this.unit(x.src); };
+    if (parts.lo) lo = at(parts.lo);
+    if (parts.hi) hi = at(parts.hi);
+    if (parts.centre || parts.width) {
+      const centre = parts.centre ? at(parts.centre) : (lo + hi) / 2;
+      const half = parts.width ? (hi < lo ? -0.5 : 0.5) * at(parts.width) : (hi - lo) / 2;
+      [lo, hi] = [centre - half, centre + half];
+    }
+    const c = (x) => Math.min(1, Math.max(0, x));
+    return [c(lo), c(hi)];
+  }
+
+  // A parameter's value now: where its sweep has it, or its own
+  valueNow(id) {
+    const p = this.byId.get(id);
+    const r = this.routes[this.sweepOf(id)];
+    if (!p || r?.mode !== 'range') return p?.value;
+    const [lo, hi] = this.endsNow(r);
+    return fromPos(p, lo + (hi - lo) * this.unit(r.src));
+  }
+
+  // The pedal's controls that sweep something, as commands: what a render needs to know to sound the same
+  controlLines() {
+    const used = new Set(this.routes.filter((r) => r.mode === 'range').map((r) => r.src));
+    return [...used].filter((s) => /^(knob|exp|tog)/.test(s)).map((s) => `source ${s} ${fmt(this.sources[s] ?? 0)}`);
   }
 
   // Whether LED n (1, 2) is lit, with no pedal to say so: its own value, or what it shows. now: ms, for the beat

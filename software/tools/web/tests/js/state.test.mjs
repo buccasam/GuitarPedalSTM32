@@ -140,3 +140,41 @@ test('fmt and display: as the firmware prints values', () => {
   assert.equal(display({ labels: ['off', 'on'], min: 0 }, 1), 'on');
   assert.equal(display({ unit: 'ms' }, 3), '3 ms');
 });
+
+test('sweeps with driven ends: routes to them, where they are now, and back out again', () => {
+  const { s } = load('flinch');
+  s.apply('unroute all');
+  const near = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} is not ${b}`);
+  const p = s.byId.get('flinch.duty');  // 10..200, linear
+  assert.equal(s.apply('route env1 flinch.duty range 50 100'), null);
+  assert.equal(s.apply('route knob5 flinch.duty.lo range 10 48'), null);
+  assert.match(s.apply('route knob6 flinch.duty.lo range 10 48'), /already swept/);
+  assert.match(s.apply('route knob6 flinch.duty.hi abs 10 48'), /range/);
+  assert.equal(s.routesTo('flinch.duty').length, 1);
+  s.sources.knob5 = 0.5;
+  near(s.valueNow('flinch.duty'), 29);
+  s.sources.env1 = 1;
+  near(s.valueNow('flinch.duty'), 100);
+  assert.ok(s.dump().includes('route knob5 flinch.duty.lo range 10 48'));
+  assert.deepEqual(s.controlLines(), ['source knob5 0.5']);
+
+  s.apply('unroute 1');
+  assert.equal(s.apply('route 1 lfoA flinch.duty.center range 48 162'), null);  // Either spelling
+  assert.equal(s.apply('route knob6 flinch.duty.width range 0 0.2'), null);
+  s.sources.lfoA = 0;  // Halfway
+  s.sources.knob6 = 1;
+  const [lo, hi] = s.endsNow(s.routes[0]);
+  near(fromPos(p, (lo + hi) / 2), 105);
+  near(hi - lo, 0.2);
+  assert.equal(s.apply('range 2 0.1 0.4'), null);
+  assert.ok(s.dump().includes('route knob6 flinch.duty.width range 0.1 0.4'));
+  assert.ok(s.dump().includes('route lfoA flinch.duty.centre range 48 162'));
+});
+
+test('one knob on two parameters', () => {
+  const { s } = load('flinch');
+  s.apply('unroute all');
+  s.apply('route knob4 flinch.duty abs 10 100');
+  s.apply('route knob4 flinch.edge abs 6 1');
+  assert.deepEqual(s.absRoutes('knob4').map((r) => r.dest), ['flinch.duty', 'flinch.edge']);
+});

@@ -57,7 +57,7 @@ void SendWatch()
     bool shown[ParamRegistry::kMaxParams] = {};
     for (size_t r = 0; r < m.RouteCount(); r++) {
         const Route &route = m.GetRoute(r);
-        if (route.dest < 0 || shown[route.dest]) continue;
+        if (route.dest < 0 || route.part != RoutePart::Value || shown[route.dest]) continue;
         if (route.mode != RouteMode::Offset && route.mode != RouteMode::Range) continue;
         shown[route.dest] = true;
         char id[48];

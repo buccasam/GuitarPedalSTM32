@@ -51,21 +51,43 @@ void PrintValue(int index)
     }
 }
 
+// A route's end as typed: in the parameter's units, or for a sweep's width 0..1 of the parameter's travel
+float EndValue(const Route &r, float end)
+{
+    return r.part == RoutePart::Width ? end : ParamRegistry::FromPos(Engine::Params().Desc(r.dest), end);
+}
+
+bool ParseEnd(const ParamDesc &d, RoutePart part, const char *text, float *pos)
+{
+    float v;
+    if (part == RoutePart::Width) {
+        if (!ParseNumber(text, &v)) return false;
+        *pos = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+        return true;
+    }
+    if (!ParseParamValue(d, text, &v)) return false;
+    *pos = ParamRegistry::ToPos(d, v);
+    return true;
+}
+
 void PrintRoute(size_t index)
 {
     const Route &r = Engine::Matrix().GetRoute(index);
-    char dest[48], amount[16];
+    char dest[56], amount[16];
     if (r.dest == kDestTempoTap) {
         strcpy(dest, "tempo.tap");
     } else {
-        Engine::Params().FullId(r.dest, dest, sizeof(dest));
+        Engine::Params().FullId(r.dest, dest, 48);
+        if (r.part != RoutePart::Value) {
+            strcat(dest, ".");
+            strcat(dest, ModMatrix::PartName(r.part));
+        }
     }
     if (r.mode == RouteMode::Range) {
         // The ends in the parameter's own units, as typed: "route 3 lfoA lpf.freq range 300 3000"
-        const ParamDesc &d = Engine::Params().Desc(r.dest);
         char lo[16], hi[16];
-        FormatValue(ParamRegistry::FromPos(d, r.lo), lo, sizeof(lo));
-        FormatValue(ParamRegistry::FromPos(d, r.hi), hi, sizeof(hi));
+        FormatValue(EndValue(r, r.lo), lo, sizeof(lo));
+        FormatValue(EndValue(r, r.hi), hi, sizeof(hi));
         Print("route %u %s %s range %s %s\n", (unsigned) index, ModMatrix::SourceName(r.src), dest, lo, hi);
         return;
     }
@@ -178,11 +200,11 @@ bool Set(const char *id, const char *text)
     return true;
 }
 
-bool AlreadySwept(int dest)
+bool AlreadySwept(int dest, RoutePart part = RoutePart::Value)
 {
     char id[48];
     Engine::Params().FullId(dest, id, sizeof(id));
-    Print("err %s is already swept by route %d: one LFO/range per parameter\n", id, Engine::Matrix().SweepOf(dest));
+    Print("err %s is already swept by route %d: one LFO/range per parameter\n", id, Engine::Matrix().SweepOf(dest, part));
     return false;
 }
 
@@ -195,11 +217,12 @@ bool SetRange(char **w)
         m.GetRoute((size_t) index).mode == RouteMode::Offset || m.GetRoute((size_t) index).dest < 0) {
         return Fail("route %s has no ends", w[1]);
     }
-    const ParamDesc &d = Engine::Params().Desc(m.GetRoute((size_t) index).dest);
+    const Route &r = m.GetRoute((size_t) index);
+    const ParamDesc &d = Engine::Params().Desc(r.dest);
     float lo, hi;
-    if (!ParseParamValue(d, w[2], &lo)) return Fail("bad value '%s'", w[2]);
-    if (!ParseParamValue(d, w[3], &hi)) return Fail("bad value '%s'", w[3]);
-    m.SetRange((size_t) index, ParamRegistry::ToPos(d, lo), ParamRegistry::ToPos(d, hi));
+    if (!ParseEnd(d, r.part, w[2], &lo)) return Fail("bad value '%s'", w[2]);
+    if (!ParseEnd(d, r.part, w[3], &hi)) return Fail("bad value '%s'", w[3]);
+    m.SetRange((size_t) index, lo, hi);
     PrintRoute((size_t) index);
     return true;
 }
@@ -226,10 +249,17 @@ bool AddRoute(char **w, int n)
         return Fail("%s", why);
     }
     int dest;
+    RoutePart part = RoutePart::Value;
     if (strcasecmp(w[2], "tempo.tap") == 0) {
         dest = kDestTempoTap;
     } else {
         dest = Engine::Params().Find(w[2]);
+        char *dot = strrchr(w[2], '.');
+        if (dest < 0 && dot && ModMatrix::ParsePart(dot + 1, &part)) {  // "lpf.freq.lo": an end of the range on lpf.freq
+            *dot = '\0';
+            dest = Engine::Params().Find(w[2]);
+            if (dest < 0) *dot = '.';
+        }
         if (dest < 0) return Fail("unknown destination '%s'", w[2]);
     }
     // "route <src> <dest> range <lo> <hi>": sweep between two values, in the parameter's units
@@ -238,15 +268,16 @@ bool AddRoute(char **w, int n)
         if (n != 6) return Fail("%s", "use: route <src> <dest> range <lo> <hi>");
         const ParamDesc &d = Engine::Params().Desc(dest);
         float lo, hi;
-        if (!ParseParamValue(d, w[4], &lo)) return Fail("bad value '%s'", w[4]);
-        if (!ParseParamValue(d, w[5], &hi)) return Fail("bad value '%s'", w[5]);
-        int index = Engine::Matrix().AddRoute(src, dest, 1.0f, RouteMode::Range, ParamRegistry::ToPos(d, lo),
-                                              ParamRegistry::ToPos(d, hi));
-        if (index == -2) return AlreadySwept(dest);
+        if (!ParseEnd(d, part, w[4], &lo)) return Fail("bad value '%s'", w[4]);
+        if (!ParseEnd(d, part, w[5], &hi)) return Fail("bad value '%s'", w[5]);
+        int index = Engine::Matrix().AddRoute(src, dest, 1.0f, RouteMode::Range, lo, hi, part);
+        if (index == -2) return AlreadySwept(dest, part);
         if (index < 0) return Fail("%s", "route table full");
         PrintRoute((size_t) index);
         return true;
     }
+
+    if (part != RoutePart::Value) return Fail("%s: an end of a sweep takes: range <lo> <hi>", ModMatrix::PartName(part));
 
     // "route <src> <dest> abs|trigger <lo> <hi>": a control between two values, in the parameter's units
     RouteMode mode;
@@ -397,6 +428,7 @@ bool Commands_Run(const char *line, CommandOutput out)
     } else if (strcasecmp(cmd, "help") == 0) {
         Print("list | get <id> | set <id> <value> | bpm <v> | route <src> <dest> [amount] [abs|offset|trigger]\n"
               "route <src> <dest> abs|trigger|long|double|range <lo> <hi> | range <n> <lo> <hi>\n"
+              "route <src> <dest>.lo|.hi|.centre|.width range <lo> <hi>: drives the ends of dest's range\n"
               "unroute <n>|all | routes | longpress <s> | doubletap <s> | exprange <heel> <toe>\n"
               "source <src> <v> | sources | dump | status | cpu | watch on|off | startup [triggers|preset]\n");
     } else {

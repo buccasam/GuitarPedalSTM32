@@ -22,6 +22,16 @@
 //            knob's 0 and 1) land exactly on them. Like offset it's applied on the audio side and smoothed,
 //            and while it's routed it replaces the parameter's own value.
 //
+// A range's two ends can be driven too, by any source: a knob that moves where an envelope's sweep starts, an LFO that
+// slowly shifts all of it. Such a route goes to a part of the sweep on a parameter (RoutePart), and is itself a range:
+//   lo, hi          the sweep's ends
+//   centre, width   the same two ends as a middle, and how far apart they are (0..1 of the parameter's travel, half of
+//                   it either side; which end is the higher one stays as it is)
+// What isn't driven stays as the range has it. A route to a part does nothing while the parameter has no range.
+//
+// One knob on several parameters (abs) moves them together: once it has taken over one of them, turning it on takes
+// over the others, each between its own ends (so one can go up as the other goes down).
+//
 // Source values are 0..1 (toggles: 0 left, 0.5 middle, 1 right), LFOs -1..1. Footswitches are 1 while held
 // (SetLatch makes one latch instead, flipping 0 <-> 1 on each press: older presets' `mode fs1 latch`; the
 // routes' own modes are the way now). Expression is mapped through its heel/toe range.
@@ -59,6 +69,9 @@ enum class RouteMode : uint8_t { Abs, Offset, Trigger, Range, Long, Double };
 
 constexpr int kDestTempoTap = -2;  // Destination "tempo.tap"
 
+// What of the destination a route drives: the parameter itself, or a part of the range that sweeps it
+enum class RoutePart : uint8_t { Value, Lo, Hi, Centre, Width };
+
 struct Route {
     ModSource    src;
     int16_t   dest;    // Parameter index, or kDestTempoTap
@@ -68,11 +81,12 @@ struct Route {
     // Main loop state for abs routes
     bool  picked;      // Soft takeover done: the source now controls the parameter
     float lastPos;     // Position last applied (or seen, before takeover); -1 = none yet
+    RoutePart part;
 };
 
 class ModMatrix {
 public:
-    static constexpr size_t kMaxRoutes = 16;
+    static constexpr size_t kMaxRoutes = 32;
 
     void Init(ParamRegistry *registry);
 
@@ -92,9 +106,11 @@ public:
 
     // ---- Routes (main loop) ----
     // Index; -1 if the table is full; -2 if mode is offset or range and dest already has such a route (one
-    // sweep per parameter: two would add up to nonsense). lo and hi are positions; offset routes ignore them.
-    int          AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo = 0.0f, float hi = 1.0f);
-    int          SweepOf(int dest) const;  // Index of the offset/range route on dest, or -1
+    // sweep per parameter: two would add up to nonsense), the same for a part. lo and hi are positions (a width:
+    // 0..1); offset routes ignore them. A part other than Value needs mode range.
+    int          AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo = 0.0f, float hi = 1.0f,
+                          RoutePart part = RoutePart::Value);
+    int          SweepOf(int dest, RoutePart part = RoutePart::Value) const;  // Index of the offset/range route on it, or -1
     bool         SetRange(size_t index, float lo, float hi);  // A range, abs or trigger route's ends, as positions
     bool         RemoveRoute(size_t index);
     void         ClearRoutes();
@@ -121,6 +137,8 @@ public:
     static bool        ParseSource(const char *name, ModSource *s);
     static const char *ModeName(RouteMode m);
     static bool        ParseMode(const char *name, RouteMode *m);
+    static const char *PartName(RoutePart p);  // "lo"; "" for Value
+    static bool        ParsePart(const char *name, RoutePart *p);
 
 private:
     static bool IsContinuous(ModSource s) { return s <= ModSource::Exp || s >= ModSource::LfoA; }
@@ -133,6 +151,14 @@ private:
         float u = r.amount >= 0.0f ? r.amount * v : 1.0f + r.amount * v;
         return r.lo + (r.hi - r.lo) * u;
     }
+    // A source as 0..1: LFOs swing -1..1, the others already are
+    float Unit(ModSource s) const
+    {
+        float v = out_[(int) s];
+        return s >= ModSource::LfoA && s <= ModSource::LfoH ? 0.5f * (v + 1.0f) : v;
+    }
+    void DriveEnds(const Route *const *parts, size_t n, int dest, float *lo, float *hi) const;
+    bool SourcePicked(ModSource s) const;  // An abs route from s has taken over
     void Pick(Route &r);
     void Flip(const Route &r);  // A trigger, long or double route fired
 
@@ -148,6 +174,7 @@ private:
     static constexpr int kSources = (int) ModSource::Count;
     float         raw_[kSources] = {};
     volatile float out_[kSources] = {};
+    float         heldAt_[kSources] = {};  // Knobs: where it was when a value it drives was last set some other way
     bool          latch_[kSources] = {};
     bool          rising_[kSources] = {};  // Press not yet handled by ControlUpdate
     // Footswitch press timing, in ControlUpdate's clock

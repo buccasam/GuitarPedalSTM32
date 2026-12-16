@@ -184,8 +184,14 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
     long press (the press still flips the first).
   - `range <n> <lo> <hi>` moves the ends of any route that has them (`range`, `abs`, `trigger`, `long`, `double`). `dump` prints a
     route with ends in that form, and one across the whole range in the short form (`route 2 knob1 lpf.freq 1 abs`).
-- **Destinations** are any parameter, or `tempo.tap`. Later: another route's amount (`route.3.amount`), so a knob
-  can set an LFO's depth.
+- **Destinations** are any parameter, `tempo.tap`, or a part of the range that sweeps a parameter: `lpf.freq.lo` and
+  `lpf.freq.hi` (its ends), or `lpf.freq.centre` and `lpf.freq.width` (the same ends as a middle and how far apart they are,
+  0..1 of the parameter's travel). So with `route env1 lpf.freq range 300 3000`, `route knob5 lpf.freq.centre range 200 4000`
+  moves the whole sweep with a knob, and an LFO on `.width` sets its depth. These routes are ranges themselves (no soft
+  takeover: the knob's position counts at once), one per part, and what isn't driven stays as the range has it.
+- **One control can drive several parameters**, each between its own ends, so one can go down as another goes up:
+  `route knob4 od.drive abs 0 1` with `route knob4 od.level abs -5 -24`. Once the knob has taken over one of them,
+  turning it 2 % takes over the others.
 - **Footswitch behaviour** is a property of each route (its mode: flip, while held, long press, double tap), not
   of the switch. `mode fs1 latch` (a switch that latches for every route) is still read from older presets.
 - **Footswitches never change presets.** Presets are loaded over UART only, so the footswitches are always free

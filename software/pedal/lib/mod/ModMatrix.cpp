@@ -13,8 +13,10 @@ const char *const kSourceNames[] = {
 };
 static_assert(sizeof(kSourceNames) / sizeof(kSourceNames[0]) == (size_t) ModSource::Count, "a name per source");
 const char *const kModeNames[] = {"abs", "offset", "trigger", "range", "long", "double"};
+const char *const kPartNames[] = {"", "lo", "hi", "centre", "width"};
 
 constexpr float kTakeoverWindow = 0.02f;  // A knob within 2% of the value takes over
+constexpr float kJoinMove = 0.02f;  // A knob turned this far brings along the other parameters it drives
 constexpr float kHysteresis = 0.005f;  // Ignore knob changes smaller than this (ADC noise is about +-0.004 after smoothing)
 
 }  // namespace
@@ -43,6 +45,9 @@ void ModMatrix::SetSource(ModSource s, float value)
             return;
         }
     }
+    // Knobs and the pedal hold still until they're really turned: a range from one reaches the audio side, where its
+    // ADC noise would have a filter work out its coefficients again every block
+    if (s <= ModSource::Exp && fabsf(value - out_[i]) <= kHysteresis && value > 0.0f && value < 1.0f) return;
     out_[i] = value;
 }
 
@@ -74,26 +79,27 @@ void ModMatrix::EndEdit()
     active_ = (uint8_t) (1 - active_);
 }
 
-int ModMatrix::AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo, float hi)
+int ModMatrix::AddRoute(ModSource src, int dest, float amount, RouteMode mode, float lo, float hi, RoutePart part)
 {
     if (RouteCount() >= kMaxRoutes) return -1;
     bool sweep = mode == RouteMode::Offset || mode == RouteMode::Range;
-    if (sweep && dest >= 0 && SweepOf(dest) >= 0) return -2;
+    if (sweep && dest >= 0 && SweepOf(dest, part) >= 0) return -2;
     Route *t = BeginEdit();
     int next = 1 - active_;
     size_t index = counts_[next]++;
-    t[index] = {src, (int16_t) dest, amount, mode, lo, hi, false, -1.0f};
+    t[index] = {src, (int16_t) dest, amount, mode, lo, hi, false, -1.0f, part};
+    heldAt_[(int) src] = out_[(int) src];
     // Switches act when they next move (or on PickAll/PickSource); knobs wait for takeover
     if (!IsContinuous(src)) t[index].lastPos = AbsPos(t[index]);
     EndEdit();
     return (int) index;
 }
 
-int ModMatrix::SweepOf(int dest) const
+int ModMatrix::SweepOf(int dest, RoutePart part) const
 {
     for (size_t i = 0; i < RouteCount(); i++) {
         const Route &r = GetRoute(i);
-        if (r.dest == dest && (r.mode == RouteMode::Offset || r.mode == RouteMode::Range)) return (int) i;
+        if (r.dest == dest && r.part == part && (r.mode == RouteMode::Offset || r.mode == RouteMode::Range)) return (int) i;
     }
     return -1;
 }
@@ -150,8 +156,20 @@ void ModMatrix::OnParamSet(int dest)
 {
     for (size_t i = 0; i < RouteCount(); i++) {
         Route &r = tables_[active_][i];
-        if (r.dest == dest && r.mode == RouteMode::Abs && IsContinuous(r.src)) r.picked = false;
+        if (r.dest == dest && r.mode == RouteMode::Abs && IsContinuous(r.src)) {
+            r.picked = false;
+            heldAt_[(int) r.src] = out_[(int) r.src];
+        }
     }
+}
+
+bool ModMatrix::SourcePicked(ModSource s) const
+{
+    for (size_t i = 0; i < RouteCount(); i++) {
+        const Route &r = GetRoute(i);
+        if (r.src == s && r.mode == RouteMode::Abs && r.dest >= 0 && r.picked) return true;
+    }
+    return false;
 }
 
 void ModMatrix::Flip(const Route &r)
@@ -229,7 +247,9 @@ void ModMatrix::ControlUpdate(uint32_t nowMs, TriggerHandler onTapTempo)
             bool crossed = r.lastPos >= 0.0f && (r.lastPos - base) * (pos - base) <= 0.0f;
             bool close = fabsf(pos - base) < kTakeoverWindow;
             r.lastPos = pos;
-            if (!crossed && !close) continue;
+            // Or along with another parameter this knob already has, as soon as it's turned
+            bool joins = fabsf(out_[s] - heldAt_[s]) > kJoinMove && SourcePicked(r.src);
+            if (!crossed && !close && !joins) continue;
             r.picked = true;
             registry_->SetPos(r.dest, pos);
             continue;
@@ -243,6 +263,28 @@ void ModMatrix::ControlUpdate(uint32_t nowMs, TriggerHandler onTapTempo)
     for (int s = 0; s < kSources; s++) rising_[s] = false;
 }
 
+// Moves a range's ends (positions) to where the routes on its parts put them
+void ModMatrix::DriveEnds(const Route *const *parts, size_t n, int dest, float *lo, float *hi) const
+{
+    float centre = -1.0f, width = -1.0f;
+    for (size_t i = 0; i < n; i++) {
+        const Route &r = *parts[i];
+        if (r.dest != dest) continue;
+        float v = r.lo + (r.hi - r.lo) * Unit(r.src);
+        switch (r.part) {
+        case RoutePart::Lo:     *lo = v; break;
+        case RoutePart::Hi:     *hi = v; break;
+        case RoutePart::Centre: centre = v; break;
+        default:                width = v; break;
+        }
+    }
+    if (centre < 0.0f && width < 0.0f) return;
+    if (centre < 0.0f) centre = 0.5f * (*lo + *hi);
+    float half = width < 0.0f ? 0.5f * (*hi - *lo) : *hi < *lo ? -0.5f * width : 0.5f * width;
+    *lo = centre - half;
+    *hi = centre + half;
+}
+
 void ModMatrix::ComputeOffsets(float *offsets, size_t count)
 {
     for (size_t i = 0; i < count; i++) offsets[i] = 0.0f;
@@ -250,17 +292,22 @@ void ModMatrix::ComputeOffsets(float *offsets, size_t count)
     int table = active_;
     const Route *t = tables_[table];
     size_t n = counts_[table];
+    const Route *parts[kMaxRoutes];  // The routes that drive the others' ends: usually none, or a few
+    size_t nParts = 0;
+    for (size_t i = 0; i < n; i++) {
+        if (t[i].part != RoutePart::Value) parts[nParts++] = &t[i];
+    }
     for (size_t i = 0; i < n; i++) {
         const Route &r = t[i];
-        if (r.dest < 0 || (size_t) r.dest >= count) continue;
-        float v = out_[(int) r.src];
+        if (r.dest < 0 || (size_t) r.dest >= count || r.part != RoutePart::Value) continue;
         if (r.mode == RouteMode::Offset) {
-            offsets[r.dest] += r.amount * v;
+            offsets[r.dest] += r.amount * out_[(int) r.src];
         } else if (r.mode == RouteMode::Range) {
-            // LFOs swing -1..1, other sources 0..1: either way, the ends land on lo and hi
-            bool lfo = r.src >= ModSource::LfoA && r.src <= ModSource::LfoH;
-            float u = lfo ? 0.5f * (v + 1.0f) : v;
-            offsets[r.dest] += r.lo + (r.hi - r.lo) * u - registry_->BasePos(r.dest);
+            float lo = r.lo, hi = r.hi;
+            if (nParts) DriveEnds(parts, nParts, r.dest, &lo, &hi);
+            float pos = lo + (hi - lo) * Unit(r.src);
+            pos = pos < 0.0f ? 0.0f : (pos > 1.0f ? 1.0f : pos);
+            offsets[r.dest] += pos - registry_->BasePos(r.dest);
         }
     }
 }
@@ -286,6 +333,23 @@ bool ModMatrix::ParseSource(const char *name, ModSource *s)
 const char *ModMatrix::ModeName(RouteMode m)
 {
     return kModeNames[(int) m];
+}
+
+const char *ModMatrix::PartName(RoutePart p)
+{
+    return kPartNames[(int) p];
+}
+
+bool ModMatrix::ParsePart(const char *name, RoutePart *p)
+{
+    if (strcasecmp(name, "center") == 0) name = "centre";
+    for (int i = 1; i < (int) (sizeof(kPartNames) / sizeof(kPartNames[0])); i++) {
+        if (strcasecmp(name, kPartNames[i]) == 0) {
+            *p = (RoutePart) i;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool ModMatrix::ParseMode(const char *name, RouteMode *m)

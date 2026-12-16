@@ -168,6 +168,9 @@ Where each setting lives:
 | Preset (what fires it) | `on`, `source`, `explevel` | the Preset screen: the picker on each envelope's row |
 | Envelope shape (copied into presets) | `holdby`, `retrig`, `attack`, `acurve`, `peak`, `hold`, `holdend`, `hcurve`, `release`, `rcurve` | the Preset screen |
 
+The trigger `level` is on the Preset screen too, with each envelope's settings. Changed there it's still the trigger
+file's; a route on it (a knob as a gate's threshold: `route knob6 env2.level range -70 -20`) is the preset's, and wins.
+
 Files from before (`set detect.window 5`, one detector shared by every envelope; `set env1.mode shot`/`gate`) are
 read as each envelope's own `window`/`floor`/`reset` and `holdby time`/`trigger` (`js/files.js` `migrateLines`,
 `serve.py` `migrate_env_lines`).

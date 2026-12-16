@@ -325,7 +325,7 @@ int Live(const Audio &audio, const std::vector<Event> &initial)
         }
         for (size_t r = 0; r < m.RouteCount(); r++) {
             const Route &route = m.GetRoute(r);
-            if (route.dest < 0 || (route.mode != RouteMode::Offset && route.mode != RouteMode::Range)) continue;
+            if (route.dest < 0 || route.part != RoutePart::Value || (route.mode != RouteMode::Offset && route.mode != RouteMode::Range)) continue;
             char id[48];
             reg.FullId(route.dest, id, sizeof(id));
             printf(" %s=%g", id, (double) reg.Effective(route.dest));

@@ -6,7 +6,7 @@
 
 import { PedalLink } from './serial.js';
 import { flashStm32 } from './stm32boot.js';
-import { PedalState, SOURCES, PRESS_MODES, toPos, fromPos, fmt, display, routeCommand, hasEnds, controlPos, controlFor } from './state.js';
+import { PedalState, SOURCES, splitDest, PRESS_MODES, toPos, fromPos, fmt, display, routeCommand, hasEnds, controlPos, controlFor } from './state.js';
 import { PedalView } from './pedalview.js';
 import { GraphEditor } from './grapheditor.js';
 import { check, generate, parseSetup, parseEnvelope, chainExtras, missingSources, pitchVoices, FOLLOWS_PITCH, TEMPLATES } from './chaingen.js';
@@ -866,13 +866,17 @@ function shortName(dest) {
   if (dest === 'tempo.tap') return 'Tap tempo';
   if (dest === 'chain.on') return 'Effects on/off';
   if (dest.startsWith('led.')) return 'LED ' + dest.slice(4);
-  return state.byId.get(dest)?.name ?? dest;
+  const { id, part } = splitDest(dest);
+  const name = state.byId.get(id)?.name ?? id;
+  return part ? `${name} ${PART_NAMES[part]}` : name;
 }
+const PART_NAMES = { lo: 'min', hi: 'max', centre: 'centre', width: 'width' };
 
 // A parameter with its module: "lpf.Q"
 function fullName(dest) {
-  const p = state.byId.get(dest);
-  return p ? `${p.module}.${p.name}` : dest;
+  const { id, part } = splitDest(dest);
+  const p = state.byId.get(id);
+  return p ? `${p.module}.${p.name}${part ? ' ' + PART_NAMES[part] : ''}` : dest;
 }
 
 // The envelopes' own settings: shown in their own boxes (Preset screen) and the Triggers screen
@@ -892,18 +896,45 @@ function moveControl(src, value, hwValue = value) {
   refreshPedal();
 }
 
+// What a knob's route has its parameter (or the part of a sweep) at, as text
+function knobValue(r) {
+  const p = state.target(r.dest);
+  if (r.mode === 'abs') return display(p, p.value);
+  const v = fromPos(p, controlPos(p, r, state.unit(r.src)));
+  return splitDest(r.dest).part === 'width' ? `${Math.round(v * 100)}%` : display(p, v);
+}
+
+// No pedal to turn it: a knob turned in the picture sets every parameter it drives, each between its own ends, and
+// moves what it sweeps
+function turnKnob(src, pos) {
+  state.sources[src] = pos;
+  for (const r of state.absRoutes(src)) {
+    const p = state.byId.get(r.dest);
+    setParam(p.id, fromPos(p, controlPos(p, r, pos)));
+  }
+  if (!link.connected && state.routesFrom(src).some((r) => r.mode === 'range')) {
+    mirror(`source ${src} ${fmt(pos)}`);
+  }
+  refreshPedal();
+  showLfos();
+}
+
 function refreshPedal() {
   if (!view) return;
   for (let i = 0; i < 6; i++) {
     const src = 'knob' + (i + 1);
     const r = state.absRoute(src);
-    if (link.virtual) {
+    const sweeps = state.routesFrom(src).filter((x) => x.mode === 'range');
+    // What it drives: one value, or the names when there are several
+    const all = [...state.absRoutes(src), ...sweeps];
+    const label = all.length > 1 ? all.map((x) => shortName(x.dest)).join(' · ') : !all.length ? ''
+      : `${shortName(all[0].dest)} ${knobValue(all[0])}`;
+    if (link.virtual || (!r && sweeps.length)) {
       // A real knob: it stays where it was turned, and the parameter follows once it's picked up
-      const p = r && state.byId.get(r.dest);
-      view.setKnob(i, state.sources[src], p ? `${p.name} ${display(p, p.value)}` : '', !!p);
+      view.setKnob(i, state.sources[src], label, all.length > 0);
     } else if (r) {
       const p = state.byId.get(r.dest);
-      view.setKnob(i, knobFor(r, toPos(p, p.value)), `${p.name} ${display(p, p.value)}`, true);
+      view.setKnob(i, knobFor(r, toPos(p, p.value)), label, true);
     } else {
       view.setKnob(i, state.sources[src], state.live ? '' : '', false);
     }
@@ -957,11 +988,7 @@ async function makePedal() {
   view = new PedalView($('pedal'), geometry, {
     knob(i, pos, final) {
       if (link.virtual) { moveControl('knob' + (i + 1), pos); return; }
-      const r = state.absRoute('knob' + (i + 1));
-      if (!r) return;
-      const p = state.byId.get(r.dest);
-      state.sources['knob' + (i + 1)] = pos;
-      setParam(p.id, fromPos(p, controlPos(p, r, pos)));
+      turnKnob('knob' + (i + 1), pos);
       void final;
     },
     knobReset(i) {
@@ -971,7 +998,7 @@ async function makePedal() {
         if (r) { const p = state.byId.get(r.dest); moveControl('knob' + (i + 1), knobFor(r, toPos(p, p.def))); }
         return;
       }
-      if (r) setParam(r.dest, state.byId.get(r.dest).def);
+      if (r) { const p = state.byId.get(r.dest); turnKnob('knob' + (i + 1), knobFor(r, toPos(p, p.def))); }
     },
     async toggle(i, position) {
       const src = 'tog' + (i + 1);
@@ -1033,6 +1060,7 @@ function buildParams() {
   root.innerHTML = '';
   rows.clear();
   modDots.clear();
+  liveEnds.clear();
   const groups = [...state.modules()];
   const lfos = groups.filter(([m]) => isLfo(m));
   const leds = groups.filter(([m]) => m === 'led');
@@ -1135,7 +1163,8 @@ function envBox() {
       const src = envSource(e), x = envParam(e, 'explevel');
       if (src === 'exp') return x ? `envelope ${i + 1} at ${Math.round(x.value * 100)}% of the pedal` : '';
       const m = envMeasure(e), d = envParam(e, 'dlevel');
-      const lv = `at ${display(l, l.value)}`, dv = d ? `on a rise of ${display(d, d.value)}` : 'on a rise';
+      const by = state.routesTo(l.id)[0];
+      const lv = by ? `by ${SHORT[by.src]}` : `at ${display(l, l.value)}`, dv = d ? `on a rise of ${display(d, d.value)}` : 'on a rise';
       return `envelope ${i + 1} ${m === 'delta' ? dv : m === 'level-or-delta' ? `${lv} or ${dv}`
         : m === 'level-and-delta' ? `${dv} ${lv}` : lv}`;
     }).filter(Boolean).join(', ');
@@ -1152,7 +1181,7 @@ function envBox() {
 // sweep a setting (a knob on the trigger level, an LFO on the release). The values themselves are the envelope
 // file's and are set in the Envelope tab; a route sweeps between its two ends and is kept in presets.
 function envSettingsBox(module, title) {
-  const params = state.params.filter((p) => p.module === module && !isTriggerId(p.id));
+  const params = state.params.filter((p) => p.module === module && (!isTriggerId(p.id) || p.key === 'level'));
   const routed = params.filter((p) => state.routesTo(p.id).length).length;
   const box = h('details', { className: 'module env-settings' });
   const key = `${state.chain}/${module}:settings`;
@@ -1165,9 +1194,14 @@ function envSettingsBox(module, title) {
     h('span', { className: 'hint', textContent: routed ? `${routed} routed` : 'route LFOs and pedal controls to them' })));
   box.append(shapeRow(module));
   // What fires it first (on, source, the pedal's level), then its shape
-  const order = ['on', 'source', 'explevel'];
+  const order = ['on', 'source', 'explevel', 'level'];
   params.sort((a, b) => (order.indexOf(a.key) + 1 || 99) - (order.indexOf(b.key) + 1 || 99));
   box.append(h('div', { className: 'module-rows' }, ...params.map((p) => paramRow(p))));
+  const level = rows.get(`${module}.level`) && state.routesTo(`${module}.level`).length === 0;
+  if (level) {
+    box.append(h('p', { className: 'hint', textContent: 'Trigger level: set here it\'s the instrument\'s, kept in the trigger file. '
+      + 'Put a knob on it (⇢) to play it like a gate\'s threshold: that\'s kept in the preset.' }));
+  }
   return box;
 }
 
@@ -1270,10 +1304,14 @@ function showLfos() {
   };
   for (const m of document.querySelectorAll('.env-bar[data-env]')) bar(m, Math.min(1, Math.max(0, state.sources[m.dataset.env] ?? 0)));
   for (const m of document.querySelectorAll('.env-bar[data-input]')) bar(m, dbPos(inputDb));
-  for (const m of document.querySelectorAll('.env-bar .mark')) m.style.left = `${dbPos(envParam(m.dataset.trigger, 'level')?.value ?? -40) * 100}%`;
+  for (const m of document.querySelectorAll('.env-bar .mark')) m.style.left = `${dbPos(state.valueNow(`${m.dataset.trigger}.level`) ?? -40) * 100}%`;
+  for (const show of liveEnds) show();
   for (const s of document.querySelectorAll('[data-input-db]')) s.textContent = inputDb > -120 ? `${inputDb.toFixed(0)} dB` : '';
   for (const s of document.querySelectorAll('[data-env-stage]')) s.textContent = STAGES[envStages[+s.dataset.envStage]] ?? '';
 }
+
+// The sliders whose sweep has an end that something drives: redrawn as it moves
+const liveEnds = new Set();
 
 // A swept parameter's current value: a dot on its slider, hidden when updates stop
 const modDots = new Map();  // id -> [{dot, timer}]: a parameter can have a slider in Play and in Envelope
@@ -1349,7 +1387,9 @@ function routeChip(p, after) {
 
 // Replaces every route to p with route (or with none)
 function setRouteOf(p, route) {
-  const others = state.routes.filter((r) => r.dest !== p.id);
+  // What drives its sweep's ends goes with the sweep
+  const keeps = route?.mode === 'range' && p.curve !== 'step' && !CONTROLS.some(([s]) => s === route.src);
+  const others = state.routes.filter((r) => r.dest !== p.id && (keeps || !(splitDest(r.dest).part && splitDest(r.dest).id === p.id)));
   setRoutes(route ? [...others, route] : others);
 }
 
@@ -1358,7 +1398,9 @@ function controlRoute(p, src, mode) {
   if (isEnvSetting(p)) {
     // A sweep between two ends, so the envelope file's value isn't overwritten by the control
     const old = state.routesTo(p.id).find((r) => r.lo !== undefined && routeKind(r.src) === 'ctl');
-    return { src, dest: p.id, amount: 1, mode: 'range', lo: old?.lo ?? p.min, hi: old?.hi ?? p.max };
+    // A trigger level across all its range would spend most of a knob's turn where nothing plays
+    const [lo, hi] = isTriggerId(p.id) && p.key === 'level' ? [-70, -20] : [p.min, p.max];
+    return { src, dest: p.id, amount: 1, mode: 'range', lo: old?.lo ?? lo, hi: old?.hi ?? hi };
   }
   const old = state.routesTo(p.id).find((r) => r.lo !== undefined && r.mode !== 'range');
   return { src, dest: p.id, amount: 1, mode, lo: old?.lo ?? p.min, hi: old?.hi ?? p.max };
@@ -1395,6 +1437,94 @@ function routeEditor(p) {
       + 'Picking above replaces them all.' }));
   }
   return box;
+}
+
+// ---- A sweep's two ends, each fixed or driven: as a minimum and maximum, or as a centre and a width ----
+
+const endsView = new Map();  // parameter -> 'mm' or 'cw': how its ends are shown (what drives them decides, if any)
+const octaves = (p) => (p.curve === 'log' && p.min > 0 ? Math.log2(p.max / p.min) : 0);
+const widthText = (p, w) => (octaves(p) ? `${(w * octaves(p)).toFixed(1)} octaves` : `${fmt(w * (p.max - p.min))} ${p.unit}`);
+
+// Replaces what drives one part of the sweep on p (or removes it)
+function setPart(p, part, route) {
+  const dest = `${p.id}.${part}`;
+  const others = state.routes.filter((r) => r.dest !== dest);
+  setRoutes(route ? [...others, { ...route, dest, amount: 1, mode: 'range' }] : others);
+}
+
+function sweepEnds(p, r, i, restName, peakName) {
+  const parts = state.partsOf(p.id);
+  const view = parts.centre || parts.width ? 'cw' : parts.lo || parts.hi ? 'mm' : endsView.get(p.id) ?? 'mm';
+  const set = () => { setRange(i); state.changed('routes'); };
+  const a = toPos(p, r.lo), b = toPos(p, r.hi);
+  const around = (centre, width) => {
+    const half = (b < a ? -0.5 : 0.5) * width;
+    [r.lo, r.hi] = [fromPos(p, centre - half), fromPos(p, centre + half)];
+    set();
+  };
+  const seg = h('div', { className: 'seg' });
+  for (const [k, text] of [['mm', 'Min and max'], ['cw', 'Centre and width']]) {
+    const btn = h('button', { textContent: text, className: k === view ? 'on' : '' });
+    btn.addEventListener('click', () => {
+      if (k === view) return;
+      endsView.set(p.id, k);
+      if (Object.keys(parts).length) setRoutes(state.routes.filter((x) => !(splitDest(x.dest).part && splitDest(x.dest).id === p.id)));
+      else state.changed('all-routes-view');
+    });
+    seg.append(btn);
+  }
+  const swap = h('button', { textContent: '⇄', title: 'Sweep the other way' });
+  swap.addEventListener('click', () => {
+    [r.lo, r.hi] = [r.hi, r.lo];
+    const { lo, hi } = parts;
+    if (lo || hi) {  // What drives each end goes with it
+      setRoutes(state.routes.map((x) => (x === lo ? { ...x, dest: `${p.id}.hi` } : x === hi ? { ...x, dest: `${p.id}.lo` } : x)));
+    } else set();
+  });
+  const out = [h('div', { className: 'line' }, 'Range as', seg, swap)];
+  const percent = (w, onChange) => {
+    const el = h('input', { value: fmt(w * 100), spellcheck: false, title: '0..100 % of the parameter\'s travel' });
+    el.addEventListener('change', () => {
+      const v = parseFloat(el.value);
+      if (isNaN(v)) el.value = fmt(w * 100);
+      else onChange(Math.min(1, Math.max(0, v / 100)));
+    });
+    return el;
+  };
+  const rowsOf = view === 'mm'
+    ? [['lo', restName, a, (v) => { r.lo = v; set(); }], ['hi', peakName, b, (v) => { r.hi = v; set(); }]]
+    : [['centre', 'Centre', (a + b) / 2, (v) => around(toPos(p, v), Math.abs(b - a))], ['width', 'Width', Math.abs(b - a), (w) => around((a + b) / 2, w)]];
+  for (const [part, name, pos, change] of rowsOf) {
+    const by = parts[part];
+    const wide = part === 'width';
+    const sel = h('select', { title: `What sets ${shortName(`${p.id}.${part}`)}` });
+    const sources = [['', 'fixed'], ...CONTROLS.filter(([s]) => !s.startsWith('fs')),
+      ...LFOS.filter((l) => l !== p.module && l !== r.src).map((l) => [l, SHORT[l]]),
+      ...ENVS.filter((e) => e !== r.src && e !== p.module).map((e) => [e, SHORT[e]])];
+    for (const [v, t] of sources) {
+      const used = v && state.routesFrom(v).some((x) => x !== by);
+      sel.append(h('option', { value: v, textContent: t + (used ? ' (in use)' : '') }));
+    }
+    sel.value = by?.src ?? '';
+    sel.addEventListener('change', () => {
+      if (!sel.value) { setPart(p, part, null); return; }
+      const near = (d) => fromPos(p, Math.min(1, Math.max(0, pos + d)));
+      setPart(p, part, { src: sel.value, lo: by?.lo ?? (wide ? 0 : near(-0.2)), hi: by?.hi ?? (wide ? Math.min(1, Math.max(0.2, 2 * pos)) : near(0.2)) });
+    });
+    const line = h('div', { className: 'line sweep-end' }, h('span', { className: 'end-name', textContent: name }), sel);
+    if (by) {
+      const bi = state.routes.indexOf(by);
+      const end = (k) => (v) => { by[k] = v; setRange(bi); state.changed('routes'); };
+      line.append('from', wide ? percent(by.lo, end('lo')) : endInput(p, by.lo, end('lo')),
+        'to', wide ? percent(by.hi, end('hi')) : endInput(p, by.hi, end('hi')));
+    } else {
+      line.append(wide ? percent(pos, change) : endInput(p, fromPos(p, pos), change));
+    }
+    line.append(h('span', { className: 'hint', textContent: !wide ? p.unit
+      : by ? `% (${widthText(p, by.lo)} to ${widthText(p, by.hi)})` : `% (${widthText(p, pos)})` }));
+    out.push(line);
+  }
+  return out;
 }
 
 // An end of a route, in the parameter's units: a list for a parameter with labels
@@ -1440,14 +1570,14 @@ function routeDetails(p, r, i) {
     out.push(h('div', { className: 'line' }, 'Swept by',
       pick(lfos.map((l) => [l, SHORT[l] + (state.routesFrom(l).some((x) => x.dest !== p.id) ? ' (in use)' : '')]), r.src,
         (src) => setRouteOf(p, { ...r, src })), also(r.src)));
-    out.push(ends('From', 'to'));
+    out.push(...(p.curve === 'step' ? [ends('From', 'to')] : sweepEnds(p, r, i, 'From', 'To')));
     out.push(h('p', { className: 'hint', textContent: `The LFO swings between the two ends (the handles on the slider). Its speed and shape: ${r.src} under LFOs.` }));
   } else if (kind === 'env') {
     out.push(h('div', { className: 'line' }, 'Swept by',
       pick(ENVS.map((e, k) => [e, `Envelope ${k + 1}`]), r.src, (src) => setRouteOf(p, { ...r, src })), also(r.src)));
-    out.push(ends('At rest', 'at peak'));
+    out.push(...(p.curve === 'step' ? [ends('At rest', 'at peak')] : sweepEnds(p, r, i, 'At rest', 'At peak')));
     out.push(h('p', { className: 'hint', textContent: p.curve === 'step'
-      ? 'A switch flips when the envelope passes halfway.' : 'Drag the handles on the slider, or type the ends.' }));
+      ? 'A switch flips when the envelope passes halfway.' : 'Drag the handles on the slider, or type the ends. Either can follow a knob or an LFO instead of staying fixed.' }));
   } else if (['abs', 'trigger', 'long', 'double'].includes(r.mode) || kind === 'ctl') {
     const fs = r.src.startsWith('fs') && r.mode !== 'range';  // A range from a footswitch: held = the second end
     const line = h('div', { className: 'line' }, 'Control',
@@ -1459,7 +1589,7 @@ function routeDetails(p, r, i) {
     out.push(line);
     const [a, b, hint] = r.src === 'engaged' ? ['Off', 'on', 'Lit while the effects are on (All effects).']
       : r.src === 'beat' ? ['Between', 'on the beat', 'Flashes to the tempo.']
-      : r.src.startsWith('knob') ? ['Turned down', 'up', 'Soft takeover: after a preset or a change here, the knob takes over once it passes the value.']
+      : r.src.startsWith('knob') ? ['Turned down', 'up', 'Soft takeover: after a preset or a change here, the knob takes over once it passes the value. One knob can drive several parameters: ⇄ makes this one go the other way.']
       : r.src === 'exp' ? ['Heel', 'toe', 'Calibrate heel and toe under the pedal.']
         : r.src.startsWith('tog') ? ['Left', 'right', 'The middle position gives halfway.']
           : r.mode === 'trigger' ? ['Between', 'and', 'Each press flips between the two.']
@@ -1617,8 +1747,16 @@ function rangeRow(p, i, value) {
   if (sweep) addModDot(p.id, dot);
   const el = h('div', { className: 'range2', title: `${p.id}, ${SHORT[r.src] ?? r.src}: drag the ends` },
     h('div', { className: 'track' }), fill, lo, hi, dot);
+  // Ends that a knob or an LFO has: shown where they are now, and not dragged here
+  const parts = sweep ? state.partsOf(p.id) : {};
+  const driven = { lo: !!(parts.lo || parts.centre || parts.width), hi: !!(parts.hi || parts.centre || parts.width) };
+  for (const [k, el2] of [['lo', lo], ['hi', hi]]) {
+    if (!driven[k]) continue;
+    el2.classList.add('driven');
+    el2.title = `Set by ${[parts[k], parts.centre, parts.width].filter(Boolean).map((x) => SHORT[x.src]).join(' and ')}`;
+  }
   const update = () => {
-    const a = toPos(p, r.lo), b = toPos(p, r.hi);
+    const [a, b] = sweep ? state.endsNow(r) : [toPos(p, r.lo), toPos(p, r.hi)];
     lo.style.left = `${a * 100}%`;
     hi.style.left = `${b * 100}%`;
     fill.style.left = `${Math.min(a, b) * 100}%`;
@@ -1630,8 +1768,9 @@ function rangeRow(p, i, value) {
       dot.style.display = 'block';
       dot.style.left = `${toPos(p, v) * 100}%`;
       if (document.activeElement !== value) value.value = display(p, v);
-    } else if (document.activeElement !== value) value.value = `${fmt(r.lo)} – ${fmt(r.hi)}`;
+    } else if (document.activeElement !== value) value.value = `${fmt(fromPos(p, a))} – ${fmt(fromPos(p, b))}`;
   };
+  if (driven.lo || driven.hi) { liveEnds.add(update); value.readOnly = true; }
   if (sweep) {
     value.title = `From – to (${p.unit || 'value'})`;
     value.addEventListener('change', (e) => {
@@ -1656,6 +1795,7 @@ function rangeRow(p, i, value) {
     const x = posAt(e);
     which = e.target === lo ? 'lo' : e.target === hi ? 'hi'
       : Math.abs(x - toPos(p, r.lo)) <= Math.abs(x - toPos(p, r.hi)) ? 'lo' : 'hi';
+    if (driven[which]) { which = null; return; }
     (which === 'lo' ? lo : hi).classList.add('drag');
     try { el.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ }
     move(e);
@@ -1713,7 +1853,7 @@ const scope = new EnvScope($('env-scope'), {
   // An envelope the expression pedal fires has no line on the input level. One switched off keeps its lines,
   // faded, saying what turns it on (it doesn't fire, so its output stays at 0)
   layers: () => (hasEnvelopes()
-    ? ENVS.map((e) => ({ level: envParam(e, 'level').value, rearm: envParam(e, 'rearm').value,
+    ? ENVS.map((e) => ({ level: state.valueNow(`${e}.level`), rearm: envParam(e, 'rearm').value,
       active: envSource(e) !== 'exp' && usesLevel(e), off: envOffText(e) }))
     : []),
   onLevel: (i, db) => setParam(`${ENVS[i]}.level`, db),
@@ -2064,10 +2204,10 @@ async function setRoutes(routes) {
     }
     swept.set(r.dest, r);
   }
-  if (routes.length > 16) { log('the route table is full (16)', 'err'); state.changed('routes'); return; }
+  if (routes.length > 32) { log('the route table is full (32)', 'err'); state.changed('routes'); return; }
   await send('unroute all');
   for (const r of routes) {
-    const res = await send(routeCommand(r, state.byId.get(r.dest)));
+    const res = await send(routeCommand(r, state.target(r.dest)));
     if (!res.ok && !link.connected) log(`${routeCommand(r, state.byId.get(r.dest))}: ${res.error}`, 'err');  // send() said it for the pedal
   }
   state.changed('routes');
@@ -2320,11 +2460,11 @@ state.addEventListener('change', (e) => {
     if (def) session.openPreset({ name: def, madeFor: state.chain });
     else session.closePreset();
     presetBaseline = presetLines(state.dump());
-  } else if (what !== 'all' && !applying) {
+  } else if (what !== 'all' && what !== 'all-routes-view' && !applying) {
     if (what.startsWith('param:') && isTriggerId(what.slice(6))) session.editTrigger();
     else session.editPreset();
   }
-  if (what === 'all' || what === 'routes' || what.startsWith('range:')) {
+  if (what === 'all' || what === 'routes' || what === 'all-routes-view' || what.startsWith('range:')) {
     // Several route commands in a row: rebuild once, after the last
     if (!rebuildQueued) {
       rebuildQueued = true;
@@ -3264,7 +3404,7 @@ async function doRender() {
     });
     msg.textContent = 'rendering…';
     const r = await api('render', {
-      chain, input, commands: state.dump(), at, len: +$('gen-len').value, tail: +$('render-tail').value,
+      chain, input, commands: [...state.dump(), ...state.controlLines()], at, len: +$('gen-len').value, tail: +$('render-tail').value,
     });
     if (!r.ok) throw new Error((r.err || r.error || 'render failed').trim());
     await livePlayer.stop();
@@ -4115,7 +4255,7 @@ async function startListening() {
   $('listen').textContent = '…';
   try {
     await toServer(state.chain);
-    await livePlayer.start(state.chain, currentInput(), state.dump());
+    await livePlayer.start(state.chain, currentInput(), [...state.dump(), ...state.controlLines()]);
     savedChainBuilt();
   } catch (e) {
     log('listen: ' + e.message, 'err');

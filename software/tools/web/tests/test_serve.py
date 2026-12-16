@@ -469,6 +469,19 @@ class Firmware(unittest.TestCase):
             self.assertEqual(ran.returncode, 0, ran.stdout)
             self.assertGreaterEqual(ran.stdout.count('ok '), 20)
 
+    def test_mod_matrix(self):
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = os.path.join(tmp, 'matrix_test')
+            src = [os.path.join(HERE, 'tests', 'cpp', 'matrix_test.cpp'),
+                   os.path.join(serve.PEDAL, 'lib', 'mod', 'ModMatrix.cpp'),
+                   os.path.join(serve.PEDAL, 'lib', 'params', 'ParamRegistry.cpp')]
+            built = subprocess.run(['g++', '-std=gnu++20', '-O2', '-Wall', '-Wextra', '-I' + serve.PEDAL,
+                                    *src, '-o', exe], capture_output=True, text=True)
+            self.assertEqual(built.returncode, 0, built.stderr)
+            ran = subprocess.run([exe], capture_output=True, text=True, timeout=60)
+            self.assertEqual(ran.returncode, 0, ran.stdout)
+
 
 @unittest.skipUnless(BUILD, 'set PEDAL_TEST_BUILD=1 (and have arm-none-eabi-gcc) to build firmware')
 class Build(Hosted):
