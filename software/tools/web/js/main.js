@@ -781,6 +781,8 @@ async function loadOffline(chain) {
   try {
     const info = await api('info?chain=' + encodeURIComponent(chain));
     if (!info.ok) { log(info.err || 'could not load the chain', 'err'); return false; }
+    // The pedal connected while this loaded (it connects by itself as the page opens): what's on the pedal counts
+    if (link.connected && !link.virtual) return false;
     const lines = info.out.split('\n');
     state.reset();
     state.loadList(lines);
@@ -825,6 +827,7 @@ async function switchChain(name, { force = false } = {}) {
   } finally {
     chainLoading(null);
   }
+  if (!ok && link.connected && !link.virtual) return false;
   if (!ok) {
     chainMsg(`'${name}' didn't load (see the log): still on '${prev}'`, true);
     showChain();
