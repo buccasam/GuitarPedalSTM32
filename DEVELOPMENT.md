@@ -197,6 +197,7 @@ can be changed live over UART (`route`, `unroute`, `routes`, `sources`).
   `software/tools/bench/cpu.json`, which the chain editor reads. These are estimates (±10-20%); the chain editor's
   **Measure on pedal** button runs `bench fx` on the connected pedal and stores the real numbers next to them
   (`bench.py --show` lists both). The budget is 80% by default (the rest is headroom for the main loop and spikes).
+  A block goes to the DAC when the next one starts (`AudioIO.cpp`), so it has all of its 250 us: past 100 % it's late.
 - **Flash and RAM.** `bench.py --sizes` links a firmware of every module to size each one; the chain editor adds them
   up, as percentages of the v3.x pedal's 128 kB and 1 MB, and the double-precision maths they share (`pow()` and `sin()`:
   10 kB) once. Within 3 kB of the real builds, on the safe side. Over 100% the chain can't be flashed.

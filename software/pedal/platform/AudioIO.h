@@ -2,7 +2,8 @@
 //
 // Each time DMA finishes half of its buffer, the samples are converted to floats in -1..1 and the app's
 // callback runs, from the SAI DMA interrupt. The pedal is mono: the guitar is the codec's left channel,
-// and the right output is always silent. Output is clamped to -1..1.
+// and the right output is always silent. Output is clamped to -1..1, and goes out one block (0.25 ms) later, so the
+// callback has a whole block's time.
 //
 // Doesn't: process audio, read controls, or switch the relay.
 #pragma once

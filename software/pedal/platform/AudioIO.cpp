@@ -16,6 +16,11 @@ constexpr size_t kDmaWords = 2 * kChannels * kBlockFrames;  // Two halves (doubl
 int32_t adcBuf[kDmaWords] __attribute__((section(".audiobuffer")));
 int32_t dacBuf[kDmaWords] __attribute__((section(".audiobuffer")));
 
+// The block just processed, handed to the DAC when the next one starts. The DAC's DMA reads about two frames ahead of
+// the ADC's, so written straight into dacBuf a block had to be ready by ~83 % of its time: a chain between that and
+// 100 % played a few old samples at every block's start, heard as a ringing at 4, 8, 12... kHz.
+int32_t ready[kBlockFrames] = {};
+
 AudioCallback audioCallback = nullptr;
 uint32_t      savedPrimask = 0;
 
@@ -26,6 +31,11 @@ void ProcessHalf(size_t offset)
     volatile int32_t *tx = dacBuf + offset;
     float in[kBlockFrames];
     float out[kBlockFrames];
+
+    for (size_t i = 0; i < kBlockFrames; i++) {
+        tx[kChannels * i]     = ready[i];
+        tx[kChannels * i + 1] = 0;  // Right channel: unused on this hardware
+    }
 
     for (size_t i = 0; i < kBlockFrames; i++) {
         int32_t s = rx[kChannels * i] & 0xFFFFFF;  // Left channel, 24 bits
@@ -48,8 +58,7 @@ void ProcessHalf(size_t offset)
         } else if (s > 1.0f) {
             s = 1.0f;
         }
-        tx[kChannels * i]     = (int32_t) (s * 0x7FFFFF);
-        tx[kChannels * i + 1] = 0;  // Right channel: unused on this hardware
+        ready[i] = (int32_t) (s * 0x7FFFFF);
     }
 }
 
