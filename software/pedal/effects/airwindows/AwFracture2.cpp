@@ -16,10 +16,10 @@ namespace {
 using Plugin = airwindows::Fracture2_::Fracture2;
 
 const ParamDesc kParams[] = {
-    {"drive", "Drive", 0.0f, 1.0f, 0.1f, "", Curve::Linear},
-    {"fractre", "Fractre", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"drive", "Drive", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
+    {"fractre", "Fractre", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
     {"thresh", "Thresh", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.2f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0, 0};

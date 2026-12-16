@@ -16,10 +16,10 @@ namespace {
 using Plugin = airwindows::Edge_::Edge;
 
 const ParamDesc kParams[] = {
-    {"gain", "Gain", 0.0f, 1.0f, 0.1f, "", Curve::Linear},
+    {"gain", "Gain", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
     {"lowpass", "Lowpass", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
     {"highpass", "Highpass", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.1f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0, 0};

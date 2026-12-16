@@ -16,7 +16,7 @@ namespace {
 using Plugin = airwindows::GalacticVibe_::GalacticVibe;
 
 const ParamDesc kParams[] = {
-    {"drift", "Drift", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"drift", "Drift", 0.0f, 1.0f, 0.15f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};

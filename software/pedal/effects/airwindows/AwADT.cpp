@@ -18,10 +18,10 @@ using Plugin = airwindows::ADT_::ADT;
 const ParamDesc kParams[] = {
     {"headrm", "Headrm", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"adelay", "A Delay", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"alevel", "A Level", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"alevel", "A Level", 0.0f, 1.0f, 0.8f, "", Curve::Linear},
     {"bdelay", "B Delay", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"blevel", "B Level", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0, 0, 0};
 constexpr size_t kCount = sizeof(kParams) / sizeof(kParams[0]);

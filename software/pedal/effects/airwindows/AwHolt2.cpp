@@ -16,7 +16,7 @@ namespace {
 using Plugin = airwindows::Holt2_::Holt2;
 
 const ParamDesc kParams[] = {
-    {"freq", "Freq", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"freq", "Freq", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"reso", "Reso", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"poles", "Poles", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
     {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},

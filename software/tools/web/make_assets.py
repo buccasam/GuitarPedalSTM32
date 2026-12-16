@@ -87,7 +87,8 @@ alpha = np.clip((31 - np.hypot(xx, yy)) / 3.0, 0, 1)[..., None]
 region = im[right['y'] - 32:right['y'] + 33, right['x'] - 32:right['x'] + 33]
 region[:] = region * (1 - alpha) + patch * alpha
 
-footswitches = [{'x': 134.5, 'y': 658, 'r': 56}, {'x': 422, 'y': 657.5, 'r': 56}]
+# On the pedal FS1 and LED1 are the right ones, FS2 and LED2 the left (leds: reversed below)
+footswitches = [{'x': 422, 'y': 657.5, 'r': 56}, {'x': 134.5, 'y': 658, 'r': 56}]
 
 # ---- Background: the white around the enclosure becomes transparent (flood fill from the edges) ----
 light = np.asarray(Image.open(SRC).convert('RGB')).min(axis=2) > 232
@@ -110,6 +111,6 @@ os.makedirs(out, exist_ok=True)
 rgba = np.dstack([np.clip(im, 0, 255).astype(np.uint8), alpha_channel])
 Image.fromarray(rgba, 'RGBA').save(os.path.join(out, 'pedal.png'), optimize=True)
 with open(os.path.join(out, 'geometry.json'), 'w') as f:
-    json.dump({'width': W, 'height': H, 'knobs': knobs, 'toggles': toggles, 'leds': leds,
+    json.dump({'width': W, 'height': H, 'knobs': knobs, 'toggles': toggles, 'leds': leds[::-1],
                'footswitches': footswitches}, f, indent=1)
 print('wrote img/pedal.png and img/geometry.json')

@@ -13,8 +13,8 @@
 
 namespace Engine {
 
-// Registers the chain's modules plus the global ones (led.1, led.2, the LFOs lfoA..lfoD, the envelopes env1, env2...), initialises them, then
-// runs the common setup (FS2 taps the tempo, LED1 follows FS1) and the chain's own setup commands.
+// Registers the chain's modules plus the global ones (chain.on, led.1, led.2, the LFOs lfoA..lfoD, the envelopes env1, env2...), initialises them, then
+// runs the common setup (FS1 turns the effects on and off, LED1 shows it; FS2 taps the tempo, LED2 flashes to it) and the chain's own setup commands.
 void Init(float sampleRate, float bpm);
 
 // Modules Init couldn't register (the registry was full): 0 when the chain fits

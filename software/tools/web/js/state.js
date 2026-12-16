@@ -9,7 +9,7 @@
 export const LFO_NAMES = ['lfoA', 'lfoB', 'lfoC', 'lfoD', 'lfoE', 'lfoF', 'lfoG', 'lfoH'];
 export const ENV_NAMES = ['env1', 'env2', 'env3', 'env4'];
 export const SOURCES = ['knob1', 'knob2', 'knob3', 'knob4', 'knob5', 'knob6', 'exp', 'fs1', 'fs2', 'tog1', 'tog2',
-  ...LFO_NAMES, ...ENV_NAMES];
+  ...LFO_NAMES, ...ENV_NAMES, 'beat', 'engaged'];
 export const MODES = ['abs', 'offset', 'trigger', 'range', 'long', 'double'];
 // Footswitch routes on a parameter: what a press does (lib/mod/ModMatrix.h)
 export const PRESS_MODES = [['trigger', 'flips on each press'], ['abs', 'while held'], ['long', 'long press'], ['double', 'double tap']];
@@ -270,6 +270,17 @@ export class PedalState extends EventTarget {
   // The abs route a source drives a parameter with, or null
   absRoute(src) {
     return this.routes.find((r) => r.src === src && r.mode === 'abs' && r.dest !== 'tempo.tap') ?? null;
+  }
+
+  // Whether LED n (1, 2) is lit, with no pedal to say so: its own value, or what it shows. now: ms, for the beat
+  ledOn(n, now = performance.now()) {
+    const p = this.byId.get('led.' + n);
+    if (!p) return false;
+    const r = this.routes[this.sweepOf(p.id)];
+    if (r?.mode !== 'range' || !['beat', 'engaged'].includes(r.src)) return p.value > 0.5;
+    const on = r.src === 'engaged' ? (this.byId.get('chain.on')?.value ?? 1) >= 0.5
+      : (((now - (this.taps?.at(-1) ?? 0)) * this.bpm) / 60000) % 1 < 0.2;  // As the engine's `beat`: each tap is on it
+    return (on ? r.hi : r.lo) > 0.5;
   }
 
   // The index of the offset/range route on a parameter (one per parameter, as on the pedal), or -1

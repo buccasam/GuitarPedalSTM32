@@ -106,8 +106,9 @@ export function splitDump(lines) {
   return { preset, trigger };
 }
 
-// What a preset file holds: everything but the triggers, and nothing that names the chain
-export const presetLines = (lines) => lines.filter((l) => !isTriggerLine(l) && !/^chain /.test(l));
+// What a preset file holds: everything but the triggers, and nothing that names the chain. Nor whether the effects were
+// switched off (FS1) when it was saved: a preset always loads with them on
+export const presetLines = (lines) => lines.filter((l) => !isTriggerLine(l) && !/^(chain|set chain\.on) /.test(l));
 
 // ---- Envelope shapes ----
 

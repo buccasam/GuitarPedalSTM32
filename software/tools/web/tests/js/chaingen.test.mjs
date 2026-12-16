@@ -62,6 +62,7 @@ test('check: names, reserved words, duplicates and unknown classes', () => {
   const bad = (node) => check(series(node), MODULES);
   assert.ok(bad(fx('Flinch')).some((p) => p.includes('names are lowercase')));
   assert.ok(bad(fx('buf')).some((p) => p.includes('reserved')));
+  assert.ok(bad(fx('chain')).some((p) => p.includes('reserved')));  // The engine's: chain.on
   assert.ok(bad(fx('class')).some((p) => p.includes('reserved')));
   assert.ok(bad({ ...fx('x1'), cls: 'Nope' }).some((p) => p.includes("unknown module class 'Nope'")));
   const twice = series(fx('a'), { ...fx('b'), name: 'a' });

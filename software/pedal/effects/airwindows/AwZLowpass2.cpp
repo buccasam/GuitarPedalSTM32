@@ -17,8 +17,8 @@ using Plugin = airwindows::ZLowpass2_::ZLowpass2;
 
 const ParamDesc kParams[] = {
     {"input", "Input", 0.0f, 1.0f, 0.1f, "", Curve::Linear},
-    {"freq", "Freq", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"freq", "Freq", 0.0f, 1.0f, 0.35f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"poles", "Poles", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0};

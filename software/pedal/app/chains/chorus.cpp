@@ -6,8 +6,6 @@
 const char *const kChainName = "chorus";
 CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
-    "set chorus.on 0",
-    "route fs1 chorus.on",  // Held = on
     "route knob1 chorus.rate",
     "route knob2 chorus.depth",
     "route knob3 chorus.delay",

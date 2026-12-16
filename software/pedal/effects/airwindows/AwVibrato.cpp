@@ -17,7 +17,7 @@ using Plugin = airwindows::Vibrato_::Vibrato;
 
 const ParamDesc kParams[] = {
     {"speed", "Speed", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
-    {"depth", "Depth", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"depth", "Depth", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"fmspeed", "FMSpeed", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
     {"fmdepth", "FMDepth", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
     {"invwet", "Inv/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},

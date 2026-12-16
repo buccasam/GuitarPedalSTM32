@@ -50,7 +50,8 @@ void SendWatch()
         }
         Console_Printf("%s\n", env);
     }
-    Console_Printf("%s\n@led %d %d\n", line, reg.Effective(reg.Find("led.1")) > 0.5f ? 1 : 0,
+    Console_Write(line);  // Longer than Console_Printf takes
+    Console_Printf("\n@led %d %d\n", reg.Effective(reg.Find("led.1")) > 0.5f ? 1 : 0,
                    reg.Effective(reg.Find("led.2")) > 0.5f ? 1 : 0);
     // Parameters an LFO or a range sweeps: where they are now
     bool shown[ParamRegistry::kMaxParams] = {};

@@ -19,7 +19,7 @@ const ParamDesc kParams[] = {
     {"freq", "Freq", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"pb", "Freq", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"soar", "Soar", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"drywet", "Dry/Wet", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"drywet", "Dry/Wet", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0};
 constexpr size_t kCount = sizeof(kParams) / sizeof(kParams[0]);

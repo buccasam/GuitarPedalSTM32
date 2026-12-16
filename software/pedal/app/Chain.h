@@ -58,7 +58,8 @@ ChainPitch      &Chain_Pitch();       // Its pitch detector, if it declares pitc
 
 // Setup commands run at start-up (app/Commands.h), ending with nullptr: starting values that differ from
 // the modules' defaults ("set bpf.on 0") and the default routes ("route knob1 lpf.freq"). Every chain
-// already has "route fs2 tempo.tap" and "route fs1 led.1".
+// already has FS1 turning the effects on and off (chain.on, shown by LED 1) and FS2 tapping the tempo (LED 2 flashes
+// to it); "unroute all" first drops those.
 extern const char *const kChainSetup[];
 
 // The chain's modules, in the order their parameters are listed.

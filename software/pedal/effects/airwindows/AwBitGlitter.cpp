@@ -17,7 +17,7 @@ using Plugin = airwindows::BitGlitter_::BitGlitter;
 
 const ParamDesc kParams[] = {
     {"input", "Input", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"glitter", "Glitter", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"glitter", "Glitter", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
     {"output", "Output", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };

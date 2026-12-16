@@ -26,10 +26,27 @@ test('list: the chain, its counts and its parameters', () => {
   assert.ok(s.hasSource('lfoD') && !s.hasSource('lfoE') && s.hasSource('env2') && !s.hasSource('env3'));
 });
 
+test('LEDs with no pedal: effects on, the beat, or their own value', () => {
+  const { s } = load('flinch');
+  s.apply('unroute all');
+  s.apply('route engaged led.1 range 0 1');
+  s.apply('route beat led.2 range 0 1');
+  s.apply('bpm 120');
+  s.taps = [1000];
+  assert.equal(s.ledOn(1), true);
+  s.apply('set chain.on 0');
+  assert.equal(s.ledOn(1), false);
+  assert.deepEqual([1010, 1090, 1110, 1490, 1510].map((t) => s.ledOn(2, t)), [true, true, false, false, true]);
+  s.apply('unroute all');
+  assert.equal(s.ledOn(2, 1010), false);
+  s.apply('set led.2 1');
+  assert.equal(s.ledOn(2), true);
+});
+
 test('dump: values and routes, and the model dumps them back', () => {
   const { s, dump } = load('flinch');
   assert.equal(s.byId.get('flinch.duty').value, 100);
-  assert.equal(s.routes.length, 7);
+  assert.equal(s.routes.length, 8);
   const knob1 = s.routes.find((r) => r.src === 'knob1');
   assert.deepEqual([knob1.dest, knob1.mode, knob1.lo, knob1.hi], ['flinch.duty', 'abs', 10, 200]);
   const back = s.dump();

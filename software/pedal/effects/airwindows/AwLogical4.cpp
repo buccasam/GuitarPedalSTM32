@@ -16,10 +16,10 @@ namespace {
 using Plugin = airwindows::Logical4_::Logical4;
 
 const ParamDesc kParams[] = {
-    {"threshold", "Threshold", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"ratio", "Ratio", 0.0f, 1.0f, 0.2f, "", Curve::Linear},
+    {"threshold", "Threshold", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
+    {"ratio", "Ratio", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"speed", "Speed", 0.0f, 1.0f, 0.192020202020202f, "", Curve::Linear},
-    {"makeupgn", "MakeupGn", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"makeupgn", "MakeupGn", 0.0f, 1.0f, 0.6f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0, 0};

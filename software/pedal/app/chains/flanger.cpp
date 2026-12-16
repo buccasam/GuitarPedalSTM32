@@ -6,8 +6,6 @@
 const char *const kChainName = "flanger";
 CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
-    "set flanger.on 0",
-    "route fs1 flanger.on",  // Held = on
     "route knob1 flanger.rate",
     "route knob2 flanger.depth",
     "route knob3 flanger.delay",

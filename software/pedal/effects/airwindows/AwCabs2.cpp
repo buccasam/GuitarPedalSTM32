@@ -16,8 +16,8 @@ namespace {
 using Plugin = airwindows::Cabs2_::Cabs2;
 
 const ParamDesc kParams[] = {
-    {"lowpass", "Lowpass", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
-    {"hipass", "Hipass", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"lowpass", "Lowpass", 0.0f, 1.0f, 0.6f, "", Curve::Linear},
+    {"hipass", "Hipass", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};
 constexpr size_t kCount = sizeof(kParams) / sizeof(kParams[0]);

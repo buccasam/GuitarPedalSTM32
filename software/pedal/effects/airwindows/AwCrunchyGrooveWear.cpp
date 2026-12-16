@@ -16,7 +16,7 @@ namespace {
 using Plugin = airwindows::CrunchyGrooveWear_::CrunchyGrooveWear;
 
 const ParamDesc kParams[] = {
-    {"freq", "Freq", 0.0f, 1.0f, 0.064f, "", Curve::Linear},
+    {"freq", "Freq", 0.0f, 1.0f, 0.6f, "", Curve::Linear},
     {"apply", "Apply", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};

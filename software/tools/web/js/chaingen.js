@@ -13,7 +13,7 @@
 
 export const INPUTS = { input: 0, output: 1, effect: 1, source: 0, mixer: 8, multiply: 2 };
 export const HAS_OUTPUT = (type) => type !== 'output';
-const RESERVED = new Set(['led', 'tempo', 'buf', 'frames', 'in', 'out', 'route', 'set']);
+const RESERVED = new Set(['chain', 'led', 'tempo', 'buf', 'frames', 'in', 'out', 'route', 'set']);
 const CPP_WORDS = new Set(['and', 'auto', 'bool', 'break', 'case', 'char', 'class', 'const', 'default', 'delete', 'do',
   'double', 'else', 'enum', 'float', 'for', 'if', 'int', 'long', 'new', 'not', 'or', 'return', 'short', 'static',
   'struct', 'switch', 'this', 'union', 'void', 'while', 'xor']);

@@ -16,8 +16,8 @@ namespace {
 using Plugin = airwindows::ButterComp2_::ButterComp2;
 
 const ParamDesc kParams[] = {
-    {"compress", "Compress", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"compress", "Compress", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0};

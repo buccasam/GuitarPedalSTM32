@@ -863,6 +863,7 @@ function showChainSettings() {
 
 function shortName(dest) {
   if (dest === 'tempo.tap') return 'Tap tempo';
+  if (dest === 'chain.on') return 'Effects on/off';
   if (dest.startsWith('led.')) return 'LED ' + dest.slice(4);
   return state.byId.get(dest)?.name ?? dest;
 }
@@ -912,8 +913,7 @@ function refreshPedal() {
     const fs = 'fs' + (i + 1);
     const down = view.switches[i].down || (state.live && state.sources[fs] >= 0.5 && state.modes[fs] !== 'latch');
     view.setFootswitch(i, down, state.routesFrom(fs).map((r) => shortName(r.dest)).join(' · '));
-    const led = state.live ? state.leds[i] : (state.byId.get('led.' + (i + 1))?.value ?? 0) > 0.5;
-    view.setLed(i, led);
+    view.setLed(i, state.live ? state.leds[i] : state.ledOn(i + 1));
   }
   // The expression pedal: where it is, and what it drives
   if (document.activeElement !== $('exp')) $('exp').value = state.sources.exp;
@@ -921,6 +921,12 @@ function refreshPedal() {
   const exp = state.routesFrom('exp').map((r) => shortName(r.dest));
   $('exp').title = exp.length ? `Expression pedal → ${exp.join(', ')}` : 'Expression pedal: not routed (⇢ on a parameter to route it)';
 }
+
+// With no pedal to report its LEDs: the one that flashes to the tempo
+setInterval(() => {
+  if (!view || state.live || !state.routes.some((r) => r.src === 'beat')) return;
+  for (let i = 0; i < 2; i++) view.setLed(i, state.ledOn(i + 1));
+}, 40);
 
 // The expression slider beside the pedal: the virtual pedal's input, the pedal's "source exp", or the model
 $('exp').addEventListener('input', async (e) => {
@@ -1032,7 +1038,7 @@ function buildParams() {
   // The effects: a card each, side by side, in the order they were dragged into (per chain), else the chain's
   const effects = groups.filter(([m]) => !isLfo(m) && m !== 'led' && !isEnvModule(m));
   const order = effectOrder()[state.chain] ?? [];
-  const at = (m) => (order.includes(m) ? order.indexOf(m) : order.length + effects.findIndex(([x]) => x === m));
+  const at = (m) => (m === 'chain' && !order.includes(m) ? -1 : order.includes(m) ? order.indexOf(m) : order.length + effects.findIndex(([x]) => x === m));
   effects.sort(([a], [b]) => at(a) - at(b));
   const grid = h('div', { className: 'effect-grid' }, ...effects.map(([module, params]) => effectCard(moduleBox(module, params), module)));
   root.append(grid);
@@ -1234,7 +1240,8 @@ function moduleBox(module, params) {
     head.append(cb);
     addRow(on.id, () => { cb.checked = on.value >= 0.5; });
   }
-  head.append(h('h3', { textContent: module }));
+  head.append(h('h3', { textContent: module === 'chain' ? 'All effects' : module,
+    title: module === 'chain' ? 'The whole chain on or off: off, the guitar passes through as it came' : '' }));
   const cls = moduleClasses.map.get(module);
   if (cls && cls.toLowerCase() !== module.toLowerCase()) head.append(h('span', { className: 'hint module-cls', textContent: cls }));
   if (on) head.append(routeChip(on, head));
@@ -1309,8 +1316,11 @@ function sweepRoute(p, src) {
 
 const CONTROLS = [['knob1', 'Knob 1'], ['knob2', 'Knob 2'], ['knob3', 'Knob 3'], ['knob4', 'Knob 4'], ['knob5', 'Knob 5'],
   ['knob6', 'Knob 6'], ['exp', 'Expression'], ['fs1', 'Footswitch 1'], ['fs2', 'Footswitch 2'], ['tog1', 'Toggle 1'], ['tog2', 'Toggle 2']];
+// What an LED can show by itself
+const LED_SHOWS = [['engaged', 'Effects on'], ['beat', 'Tempo']];
+const isLed = (p) => p.id.startsWith('led.');
 const SHORT = { knob1: 'Knob 1', knob2: 'Knob 2', knob3: 'Knob 3', knob4: 'Knob 4', knob5: 'Knob 5', knob6: 'Knob 6', exp: 'EXP',
-  fs1: 'FS 1', fs2: 'FS 2', tog1: 'Toggle 1', tog2: 'Toggle 2',
+  fs1: 'FS 1', fs2: 'FS 2', tog1: 'Toggle 1', tog2: 'Toggle 2', engaged: 'Effects on', beat: 'Tempo',
   ...Object.fromEntries('ABCDEFGH'.split('').map((c) => [`lfo${c}`, `LFO ${c}`])),
   ...Object.fromEntries([1, 2, 3, 4].map((n) => [`env${n}`, `Env ${n}`])) };
 const routeKind = (src) => (isLfo(src) ? 'lfo' : ENVS.includes(src) ? 'env' : 'ctl');
@@ -1342,6 +1352,7 @@ function setRouteOf(p, route) {
 }
 
 function controlRoute(p, src, mode) {
+  if (LED_SHOWS.some(([s]) => s === src)) return { src, dest: p.id, amount: 1, mode: 'range', lo: p.min, hi: p.max };
   if (isEnvSetting(p)) {
     // A sweep between two ends, so the envelope file's value isn't overwritten by the control
     const old = state.routesTo(p.id).find((r) => r.lo !== undefined && routeKind(r.src) === 'ctl');
@@ -1369,7 +1380,7 @@ function routeEditor(p) {
   for (const [k, label] of [['none', 'None'], ['lfo', 'LFO'], ['env', 'Envelope'], ['ctl', 'Pedal control']]) {
     const b = h('button', { textContent: label, className: k === kind ? 'on' : '' });
     b.disabled = (k === 'env' && (!hasEnvelopes() || isEnvSetting(p)))  // An envelope doesn't drive its own settings
-      || (k === 'lfo' && (!hasLfos() || p.id.startsWith('led.')));
+      || (k === 'lfo' && (!hasLfos() || isLed(p)));
     b.addEventListener('click', () => { if (k !== kind) setRouteOf(p, k === 'none' ? null : defaultRoute(p, k)); });
     seg.append(b);
   }
@@ -1438,13 +1449,15 @@ function routeDetails(p, r, i) {
   } else if (['abs', 'trigger', 'long', 'double'].includes(r.mode) || kind === 'ctl') {
     const fs = r.src.startsWith('fs') && r.mode !== 'range';  // A range from a footswitch: held = the second end
     const line = h('div', { className: 'line' }, 'Control',
-      pick(CONTROLS, r.src, (src) => setRouteOf(p, controlRoute(p, src, src.startsWith('fs') ? (fs ? r.mode : 'trigger') : 'abs'))));
+      pick(isLed(p) ? [...LED_SHOWS, ...CONTROLS] : CONTROLS, r.src, (src) => setRouteOf(p, controlRoute(p, src, src.startsWith('fs') ? (fs ? r.mode : 'trigger') : 'abs'))));
     if (fs) {
       line.append(pick(PRESS_MODES, r.mode, (mode) => setRouteOf(p, controlRoute(p, r.src, mode))));
     }
     line.append(also(r.src));
     out.push(line);
-    const [a, b, hint] = r.src.startsWith('knob') ? ['Turned down', 'up', 'Soft takeover: after a preset or a change here, the knob takes over once it passes the value.']
+    const [a, b, hint] = r.src === 'engaged' ? ['Off', 'on', 'Lit while the effects are on (All effects).']
+      : r.src === 'beat' ? ['Between', 'on the beat', 'Flashes to the tempo.']
+      : r.src.startsWith('knob') ? ['Turned down', 'up', 'Soft takeover: after a preset or a change here, the knob takes over once it passes the value.']
       : r.src === 'exp' ? ['Heel', 'toe', 'Calibrate heel and toe under the pedal.']
         : r.src.startsWith('tog') ? ['Left', 'right', 'The middle position gives halfway.']
           : r.mode === 'trigger' ? ['Between', 'and', 'Each press flips between the two.']
@@ -1452,7 +1465,7 @@ function routeDetails(p, r, i) {
               : r.mode === 'double' ? ['Between', 'and', `Two presses within ${fmt(state.doubletap)} s flip between the two (the time is under the pedal).`]
                 : ['Up', 'down', 'The first while the switch is up, the second while it\'s held down.'];
     out.push(ends(a, b));
-    out.push(h('p', { className: 'hint', textContent: r.mode === 'range'
+    out.push(h('p', { className: 'hint', textContent: r.mode === 'range' && !isLed(p)
       ? 'An envelope setting: the control sweeps it between the two ends at once, and the envelope file keeps its own value (used again when this route goes).'
       : hint }));
   } else {

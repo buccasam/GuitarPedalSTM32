@@ -482,17 +482,20 @@ Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one b
 | Chain | What | FS1 | Knobs 1-6 | Left toggle |
 |-------|------|-----|-----------|-------------|
 | `flinch` | Flinch stutter | Hold = stutter | duty, div, edge, mix | - |
-| `softclip` | SoftClip | Hold = on | drive, hardness, level | - |
-| `tremolo` | Tremolo (`trem.sync` locks it to the tap tempo: 1/4, 1/8T, ...) | Hold = on | rate, depth | shape |
-| `detune` | Detune: copies a few cents up and down (micro-pitch doubling) | Hold = on | cents, delay, mix, window | - |
-| `chorus` | Chorus: 1-3 swaying delayed voices (`chorus.sync` locks the sway to the tap tempo) | Hold = on | rate, depth, delay, mix | voices (1, 2, 3) |
-| `flanger` | Flanger: swept short delay with feedback (`flanger.sync` locks the sweep to the tap tempo) | Hold = on | rate, depth, delay, feedback, mix | - |
-| `rectifier` | Rectifier: full-wave octave-up fuzz (`rect.octave down` for octave down), with rounding, invert and low-passes. Always on, nothing routed | - | - | - |
-| `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | - | carrier freq, shape, dry, wet | - |
-| `filters` | HPF -> BPF -> LPF | - | lpf freq, q, hpf freq, q | lpf slope |
-| `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | - | clip drive, trem rate, depth, hpf freq, lpf freq, q | - |
+| `softclip` | SoftClip | Effects on/off | drive, hardness, level | - |
+| `tremolo` | Tremolo (`trem.sync` locks it to the tap tempo: 1/4, 1/8T, ...) | Effects on/off | rate, depth | shape |
+| `detune` | Detune: copies a few cents up and down (micro-pitch doubling) | Effects on/off | cents, delay, mix, window | - |
+| `chorus` | Chorus: 1-3 swaying delayed voices (`chorus.sync` locks the sway to the tap tempo) | Effects on/off | rate, depth, delay, mix | voices (1, 2, 3) |
+| `flanger` | Flanger: swept short delay with feedback (`flanger.sync` locks the sweep to the tap tempo) | Effects on/off | rate, depth, delay, feedback, mix | - |
+| `rectifier` | Rectifier: full-wave octave-up fuzz (`rect.octave down` for octave down), with rounding, invert and low-passes. No knobs routed | Effects on/off | - | - |
+| `ringmod` | Guitar x oscillator, mixed with dry (Split, Multiply, Mixer) | Effects on/off | carrier freq, shape, dry, wet | - |
+| `filters` | HPF -> BPF -> LPF | Effects on/off | lpf freq, q, hpf freq, q | lpf slope |
+| `playground` | SoftClip -> Tremolo -> HPF -> BPF -> LPF, all off at start: turn them on with `set clip.on 1` etc. | Effects on/off | clip drive, trem rate, depth, hpf freq, lpf freq, q | - |
 
-FS2 always taps the tempo and LED1 shows FS1. These are only the chains' default routes (their `kChainSetup` lines):
+The sound always goes through the pedal's chip: the bypass relay is switched on at start-up and stays on. Unless a chain
+or preset says otherwise, FS1 turns all the effects on and off (`chain.on`; LED1 is lit while they're on) and FS2 taps the
+tempo (LED2 flashes to it). A preset always loads with the effects on. These are only default routes
+(`kCommonSetup` in `Engine.cpp`, then the chain's `kChainSetup`, where `unroute all` drops the common ones):
 `routes` lists them and `route`/`unroute` change them live. Over the UART console: `list` shows the chain's parameters, `set <id> <value>` changes one, and
 `cpu` shows the audio load. With everything in `playground` on at 48 dB/oct, the load is about 19 % of the budget.
 

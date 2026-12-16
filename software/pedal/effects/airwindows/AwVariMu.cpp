@@ -16,7 +16,7 @@ namespace {
 using Plugin = airwindows::VariMu_::VariMu;
 
 const ParamDesc kParams[] = {
-    {"intensty", "Intensty", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"intensty", "Intensty", 0.0f, 1.0f, 0.7f, "", Curve::Linear},
     {"speed", "Speed", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},

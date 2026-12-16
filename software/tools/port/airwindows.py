@@ -125,8 +125,43 @@ NAMES = {'kPlateA': 'Plate A', 'kPlate140': 'Plate 140', 'kGuitarHall2': 'Guitar
 
 # Defaults that suit a guitar where the plugin's own don't: {plugin: {parameter id: value}}
 DEFAULTS = {
+    'ADT': {'alevel': 0.8, 'output': 0.4},
+    'BitGlitter': {'glitter': 0.4},
+    'ButterComp2': {'compress': 1, 'output': 0.4},
+    'Cabs2': {'lowpass': 0.6, 'hipass': 0.3},
+    'Capacitor2': {'lowpass': 0.7, 'highpass': 0.1, 'nonlin': 0.5},
+    'ChromeOxide': {'intense': 1, 'bias': 0.3},
+    'Compresaturator': {'drive': 1, 'output': 0.5},
+    'CrunchyGrooveWear': {'freq': 0.6},
+    'DeRez3': {'rate': 0.5, 'rez': 0.3},
+    'Density2': {'density': 0.65, 'output': 0.2},
+    'Distortion': {'input': 1, 'mode': 4, 'output': 0.2},
+    'Drive': {'drive': 0.9, 'outlevel': 0.15},
+    'DustBunny': {'bunny': 0.7},
+    'Edge': {'gain': 0.4, 'output': 0.1},
+    'Fracture2': {'drive': 0.3, 'fractre': 0.3, 'output': 0.2},
+    'GalacticVibe': {'drift': 0.15},
+    'GrooveWear': {'wear': 0.7},
+    'HardVacuum': {'drive': 1, 'warmth': 0.5, 'aura': 0.5, 'output': 0.3},
+    'Holt2': {'freq': 0.5},
+    'Logical4': {'threshold': 0.3, 'ratio': 0.5, 'makeupgn': 0.6},
+    'Mojo': {'input': 0.8},
+    'PowerSag2': {'range': 0.4, 'invwet': 1},
+    'Pressure5': {'pressre': 0.65, 'output': 0.4},
+    'PurestDrive': {'drive': 1},
+    'ResEQ2': {'mboost': 0.6},
+    'RingModulator': {'drywet': 0.5},
     'SoftGate': {'thresh': 0.3},  # Its own dulls a guitar's quieter notes
+    'Spiral2': {'input': 1, 'output': 0.3},
+    'Surge': {'surge': 1},
     'Swell': {'thresh': 0.05},  # Its own only opens for notes over -8 dBFS, and stays shut for most of each cycle
+    'TapeHack': {'input': 0.8, 'output': 0.2},
+    'ToneSlant': {'voicing': 0.4},
+    'Tube2': {'input': 0.8, 'tube': 1},
+    'VariMu': {'intensty': 0.7},
+    'Vibrato': {'depth': 0.5},
+    'Weight': {'weight': 0.5},
+    'ZLowpass2': {'freq': 0.35, 'output': 0.5},
 }
 
 

@@ -42,7 +42,8 @@ test('a dump splits into preset and triggers, nothing lost or doubled', () => {
   assert.ok(preset.includes('set env1.source 0'));
   assert.ok(preset.includes('set env2.explevel 0.5'));
   assert.ok(!preset.some(isTriggerLine));
-  assert.deepEqual(presetLines(['chain flinch', ...dump]), preset);
+  assert.deepEqual(presetLines(['chain flinch', ...dump]), preset.filter((l) => !l.startsWith('set chain.on ')));
+  assert.deepEqual(presetLines(['set chain.on 0', 'set clip.on 0']), ['set clip.on 0']);
 });
 
 test('envelope shapes: taken from one envelope, applied to another', () => {

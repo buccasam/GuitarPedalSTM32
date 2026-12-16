@@ -10,6 +10,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <vector>
 
@@ -112,7 +113,7 @@ bool CheckModule(Module &m)
 
 }  // namespace
 
-int Play_Module(const char *name, const char *inPath, const char *outPath)
+int Play_Module(const char *name, const char *inPath, const char *outPath, int nSet, char **set)
 {
     size_t count;
     Module *const *modules = Chain_Modules(count);
@@ -124,6 +125,16 @@ int Play_Module(const char *name, const char *inPath, const char *outPath)
         const ParamDesc *desc = m.Params(n);
         std::vector<float> params(n + 1);
         for (size_t p = 0; p < n; p++) params[p] = desc[p].def;
+        for (int s = 0; s < nSet; s++) {  // key=value
+            const char *eq = strchr(set[s], '=');
+            bool found = false;
+            for (size_t p = 0; eq && p < n; p++) {
+                if (strncmp(desc[p].id, set[s], (size_t) (eq - set[s])) != 0 || desc[p].id[eq - set[s]]) continue;
+                params[p] = (float) atof(eq + 1);
+                found = true;
+            }
+            if (!found) { fprintf(stderr, "%s has no setting %s\n", name, set[s]); return 1; }
+        }
         m.CommonParams(nc);
         const float common[2] = {1.0f, 1.0f};
         m.Init(kSampleRate);

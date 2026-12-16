@@ -16,7 +16,7 @@ namespace {
 using Plugin = airwindows::Surge_::Surge;
 
 const ParamDesc kParams[] = {
-    {"surge", "Surge", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"surge", "Surge", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};

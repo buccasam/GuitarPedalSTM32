@@ -16,7 +16,7 @@ namespace {
 using Plugin = airwindows::ToneSlant_::ToneSlant;
 
 const ParamDesc kParams[] = {
-    {"voicing", "Voicing", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"voicing", "Voicing", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
     {"highs", "Highs", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};

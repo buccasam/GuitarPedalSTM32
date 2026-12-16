@@ -17,9 +17,9 @@ using Plugin = airwindows::Distortion_::Distortion;
 
 const char *const kModeLabels[] = {"Density", "Drive", "Spiral", "Mojo", "Dyno"};
 const ParamDesc kParams[] = {
-    {"input", "Input", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"mode", "Mode", 0.0f, 4.0f, 2.0f, "", Curve::Stepped, kModeLabels},
-    {"output", "Output", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"input", "Input", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"mode", "Mode", 0.0f, 4.0f, 4.0f, "", Curve::Stepped, kModeLabels},
+    {"output", "Output", 0.0f, 1.0f, 0.2f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 5, 0, 0};

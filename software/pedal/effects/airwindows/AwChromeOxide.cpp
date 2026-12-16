@@ -16,8 +16,8 @@ namespace {
 using Plugin = airwindows::ChromeOxide_::ChromeOxide;
 
 const ParamDesc kParams[] = {
-    {"intense", "Intense", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"bias", "Bias", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"intense", "Intense", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"bias", "Bias", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};
 constexpr size_t kCount = sizeof(kParams) / sizeof(kParams[0]);

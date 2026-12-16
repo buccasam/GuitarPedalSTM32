@@ -16,8 +16,8 @@ namespace {
 using Plugin = airwindows::PowerSag2_::PowerSag2;
 
 const ParamDesc kParams[] = {
-    {"range", "Range", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
-    {"invwet", "Inv/Wet", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"range", "Range", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
+    {"invwet", "Inv/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};
 constexpr size_t kCount = sizeof(kParams) / sizeof(kParams[0]);

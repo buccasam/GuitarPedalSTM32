@@ -16,8 +16,8 @@ namespace {
 using Plugin = airwindows::DeRez3_::DeRez3;
 
 const ParamDesc kParams[] = {
-    {"rate", "Rate", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
-    {"rez", "Rez", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"rate", "Rate", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"rez", "Rez", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0};

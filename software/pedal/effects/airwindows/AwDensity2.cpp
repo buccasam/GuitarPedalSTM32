@@ -16,9 +16,9 @@ namespace {
 using Plugin = airwindows::Density2_::Density2;
 
 const ParamDesc kParams[] = {
-    {"density", "Density", 0.0f, 1.0f, 0.2f, "", Curve::Linear},
+    {"density", "Density", 0.0f, 1.0f, 0.65f, "", Curve::Linear},
     {"highpass", "Highpass", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.2f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0};

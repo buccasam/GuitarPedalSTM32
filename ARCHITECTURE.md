@@ -148,11 +148,12 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
 | `lfoA` | `flinch.edge` | 0.4 | `offset` |
 | `fs1` | `flinch.hold` | 1.0 | `abs` |
 | `fs2` | `tempo.tap` | | `trigger` |
-| `fs1` | `led.2` | 1.0 | `abs` |
-| `beat` | `led.1` | 1.0 | `abs` |
+| `fs1` | `led.1` | 1.0 | `abs` |
+| `beat` | `led.2` | 0 to 1 | `range` |
 
 - **Sources:** `knob1`..`knob6`, `exp`, `fs1`, `fs2`, `tog1`, `tog2`, `lfoA`..`lfoH` (as many as the chain
-  has: 4 unless it says, up to 8), `env1`..`env4` (the input envelopes, below: 2 unless it says, up to 4), later `beat` (a short pulse on each beat of `TempoClock`). Each produces 0..1 (toggles: 0
+  has: 4 unless it says, up to 8), `env1`..`env4` (the input envelopes, below: 2 unless it says, up to 4), `beat` (a short pulse on each beat of
+  `TempoClock`), `engaged` (1 while `chain.on` is: the effects are on). Each produces 0..1 (toggles: 0
   left, 0.5 middle, 1 right; LFOs -1..1).
 - **`exp` is calibrated per preset.** The raw ADC reading is mapped through the preset's heel/toe range
   (`exprange 0.05 0.92`) to 0..1 before it reaches the matrix, so a preset made for one expression pedal can
@@ -187,7 +188,8 @@ Each parameter has a **base value** (set by the web app, a preset, or `set`). Id
 - **Footswitches never change presets.** Presets are loaded over UART only, so the footswitches are always free
   for the effect.
 - **The LEDs are destinations, not fixed indicators.** `led.1` and `led.2` are global parameters (0..1) like any
-  other, so a preset decides what they show: a footswitch's state (bypass), `beat` (tempo blink), an LFO, etc.
+  other, so a preset decides what they show: `engaged` (the effects are on), `beat` (tempo blink), a footswitch's state, an
+  LFO, etc. Every chain starts with `engaged` on LED 1 and `beat` on LED 2.
   They're GPIO on/off today (lit above 0.5); with TIM3 PWM, which `main.cpp` already has placeholders for, the
   value becomes brightness and an LFO can fade them.
 

@@ -16,9 +16,9 @@ namespace {
 using Plugin = airwindows::Capacitor2_::Capacitor2;
 
 const ParamDesc kParams[] = {
-    {"lowpass", "Lowpass", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
-    {"highpass", "Highpass", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"nonlin", "NonLin", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"lowpass", "Lowpass", 0.0f, 1.0f, 0.7f, "", Curve::Linear},
+    {"highpass", "Highpass", 0.0f, 1.0f, 0.1f, "", Curve::Linear},
+    {"nonlin", "NonLin", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0};

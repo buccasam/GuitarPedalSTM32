@@ -93,6 +93,10 @@ Left Footswitch is Hold/Freeze (Holds reverb/delay feedback, no new signal to ef
 <br>
 Expression is an alternate control for Delay Time<br>
 
+The chains built with the web app (see [DEVELOPMENT.md](DEVELOPMENT.md)) never use the bypass relay: the sound always goes through the
+processor. By default the right footswitch (FS1) turns the effects on and off, with the right LED lit while they're on, and the left one
+(FS2) taps the tempo, with the left LED flashing to it.
+
 ### Importing the Project
 
 I use STM32CubeIDE version 2.2 for Windows. If you use a different version, migrating the code or updating your IDE may be required.

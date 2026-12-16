@@ -16,8 +16,8 @@ namespace {
 using Plugin = airwindows::Tube2_::Tube2;
 
 const ParamDesc kParams[] = {
-    {"input", "Input", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"tube", "Tube", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"input", "Input", 0.0f, 1.0f, 0.8f, "", Curve::Linear},
+    {"tube", "Tube", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};
 constexpr size_t kCount = sizeof(kParams) / sizeof(kParams[0]);

@@ -16,9 +16,9 @@ namespace {
 using Plugin = airwindows::Drive_::Drive;
 
 const ParamDesc kParams[] = {
-    {"drive", "Drive", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"drive", "Drive", 0.0f, 1.0f, 0.9f, "", Curve::Linear},
     {"highpass", "Highpass", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"outlevel", "Out Level", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"outlevel", "Out Level", 0.0f, 1.0f, 0.15f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0};

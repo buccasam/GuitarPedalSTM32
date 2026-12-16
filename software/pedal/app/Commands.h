@@ -32,7 +32,7 @@
 //   help
 //
 // Each command prints its result, then "ok" or "err <reason>". Sources: knob1..6, exp, fs1, fs2, tog1,
-// tog2, lfoA..D. Destinations: any parameter id, or tempo.tap.
+// tog2, lfoA..D, env1..4, beat (the tempo's pulse), engaged (the effects are on). Destinations: any parameter id, or tempo.tap.
 #pragma once
 
 // Receives the output, one or more whole lines at a time. nullptr = discard.

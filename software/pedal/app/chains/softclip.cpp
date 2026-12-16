@@ -6,8 +6,6 @@
 const char *const kChainName = "softclip";
 CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
-    "set clip.on 0",
-    "route fs1 clip.on",  // Held = on
     "route knob1 clip.drive",
     "route knob2 clip.hardness",
     "route knob3 clip.level",

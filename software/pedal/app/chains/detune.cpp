@@ -6,8 +6,6 @@
 const char *const kChainName = "detune";
 CHAIN_ENVELOPE(default);
 const char *const kChainSetup[] = {
-    "set det.on 0",
-    "route fs1 det.on",  // Held = on
     "route knob1 det.cents",
     "route knob2 det.delay",
     "route knob3 det.mix",

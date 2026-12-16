@@ -16,10 +16,10 @@ namespace {
 using Plugin = airwindows::HardVacuum_::HardVacuum;
 
 const ParamDesc kParams[] = {
-    {"drive", "Drive", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"warmth", "Warmth", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"aura", "Aura", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"drive", "Drive", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"warmth", "Warmth", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"aura", "Aura", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0, 0};

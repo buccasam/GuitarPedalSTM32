@@ -16,11 +16,11 @@ namespace {
 using Plugin = airwindows::Pressure5_::Pressure5;
 
 const ParamDesc kParams[] = {
-    {"pressre", "Pressre", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"pressre", "Pressre", 0.0f, 1.0f, 0.65f, "", Curve::Linear},
     {"speed", "Speed", 0.0f, 1.0f, 0.25f, "", Curve::Linear},
     {"mewines", "Mewines", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
     {"pawclaw", "PawClaw", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.4f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0, 0, 0};

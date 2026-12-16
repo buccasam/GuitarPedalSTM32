@@ -17,7 +17,7 @@ using Plugin = airwindows::ResEQ2_::ResEQ2;
 
 const ParamDesc kParams[] = {
     {"msweep", "MSweep", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"mboost", "MBoost", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
+    {"mboost", "MBoost", 0.0f, 1.0f, 0.6f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};
 constexpr size_t kCount = sizeof(kParams) / sizeof(kParams[0]);

@@ -16,10 +16,10 @@ namespace {
 using Plugin = airwindows::Spiral2_::Spiral2;
 
 const ParamDesc kParams[] = {
-    {"input", "Input", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
+    {"input", "Input", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
     {"highpass", "Highpass", 0.0f, 1.0f, 0.0f, "", Curve::Linear},
     {"presence", "Presence", 0.0f, 1.0f, 0.5f, "", Curve::Linear},
-    {"output", "Output", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
+    {"output", "Output", 0.0f, 1.0f, 0.3f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0, 0, 0, 0};

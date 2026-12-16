@@ -46,6 +46,8 @@ enum class ModSource : uint8_t {
     Tog1, Tog2,
     LfoA, LfoB, LfoC, LfoD, LfoE, LfoF, LfoG, LfoH,  // Set by the engine's Lfo modules
     Env1, Env2, Env3, Env4,                          // Set by the engine's input envelopes, 0..1
+    Beat,     // 1 at the start of each beat, for a moment: a tempo LED
+    Engaged,  // 1 while the chain's effects are on (chain.on)
     Count
 };
 
@@ -85,6 +87,7 @@ public:
     void  PressTimes(uint32_t *longMs, uint32_t *doubleMs) const { *longMs = longMs_; *doubleMs = doubleMs_; }
     void  SetLfo(int index, float value) { out_[(int) ModSource::LfoA + index] = value; }  // Audio side, -1..1
     void  SetEnv(int index, float value) { out_[(int) ModSource::Env1 + index] = value; }   // Audio side, 0..1
+    void  SetLevel(ModSource s, float value) { out_[(int) s] = value; }  // Audio side, 0..1: Beat, Engaged
     void  ExpRange(float *heel, float *toe) const { *heel = expHeel_; *toe = expToe_; }
 
     // ---- Routes (main loop) ----

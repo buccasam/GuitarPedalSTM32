@@ -9,6 +9,7 @@ namespace {
 const char *const kSourceNames[] = {
     "knob1", "knob2", "knob3", "knob4", "knob5", "knob6", "exp", "fs1", "fs2", "tog1", "tog2",
     "lfoA", "lfoB", "lfoC", "lfoD", "lfoE", "lfoF", "lfoG", "lfoH", "env1", "env2", "env3", "env4",
+    "beat", "engaged",
 };
 static_assert(sizeof(kSourceNames) / sizeof(kSourceNames[0]) == (size_t) ModSource::Count, "a name per source");
 const char *const kModeNames[] = {"abs", "offset", "trigger", "range", "long", "double"};

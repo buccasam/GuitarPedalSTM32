@@ -5,7 +5,8 @@
 //
 //   bench-all --list            prints every module's parameters instead (the chain editor's catalog)
 //   bench-all --check [m3 ...]  checks every module's sound instead, or those modules' (check.cpp)
-//   bench-all --play m3 in.f32 out.f32   plays a sound through one module (hwtest.py compares the pedal with it)
+//   bench-all --play m3 in.f32 out.f32 [drive=0.5 ...]   plays a sound through one module (hwtest.py compares the
+//                                                         pedal with it), at its defaults but for the settings given
 #include <chrono>
 #include <cstdarg>
 #include <cstdio>
@@ -46,7 +47,7 @@ void     AudioIO_Unlock() {}
 int main(int argc, char **argv)
 {
     if (argc > 1 && strcmp(argv[1], "--check") == 0) return Check_Modules(argc - 2, argv + 2) ? 1 : 0;
-    if (argc == 5 && strcmp(argv[1], "--play") == 0) return Play_Module(argv[2], argv[3], argv[4]);
+    if (argc >= 5 && strcmp(argv[1], "--play") == 0) return Play_Module(argv[2], argv[3], argv[4], argc - 5, argv + 5);
     Engine::Init(kSampleRate, 120.0f);
     if (argc > 1 && strcmp(argv[1], "--list") == 0) {
         Commands_Run("list", [](const char *s) { Print(s); });

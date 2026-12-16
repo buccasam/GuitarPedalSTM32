@@ -16,7 +16,7 @@ namespace {
 using Plugin = airwindows::GrooveWear_::GrooveWear;
 
 const ParamDesc kParams[] = {
-    {"wear", "Wear", 0.0f, 1.0f, 0.064f, "", Curve::Linear},
+    {"wear", "Wear", 0.0f, 1.0f, 0.7f, "", Curve::Linear},
     {"drywet", "Dry/Wet", 0.0f, 1.0f, 1.0f, "", Curve::Linear},
 };
 const unsigned char kSteps[] = {0, 0};
