@@ -25,7 +25,9 @@
 // Once fired it draws its shape, from wherever the output is: rise to `peak` in `attack` ms, move to `holdend`
 // over `hold` ms, then fall from `holdend` to 0 in `release` ms. `holdby` trigger: the hold stays at `peak` while
 // the trigger is on, then makes its move. Attack, hold and release each have a curve: linear, fast (quick start,
-// slow finish), slow (the opposite), s-curve.
+// slow finish), slow (the opposite), s-curve. The hold has one more, follow-trigger, a plain on/off: up to 1 in
+// `attack` ms, 1 for as long as the trigger is on, then the release. `peak`, `hold`, `holdend` and `holdby` don't
+// count with it.
 //
 // Parameters (env1.level, ...):
 //   on       off, on    off: no triggers, output 0, so what it's routed to rests at that end
@@ -77,6 +79,8 @@ private:
     void  Rewindow(const Detector &detector);  // The window's sum again, after its length or floor changed
     float Floored(float sq) const { return sq < floorPow_ ? 0.0f : sq; }
     void  Tick();           // Moves the stage clock on one sample
+    // In the hold, kept at the peak by the trigger
+    bool  Held() const { return holdByTrigger_ && triggerOn_ && stage_ == StageId::Hold; }
     float Current() const;  // The output now (once per block, and when it fires)
 
     float sampleRate_ = 48000.0f;

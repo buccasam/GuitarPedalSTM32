@@ -44,7 +44,7 @@ param env1.acurve "Attack curve" 0 3 0 "" step linear fast slow s-curve
 param env1.peak "Peak" 0 1 1 "" lin
 param env1.hold "Hold" 0 1000 30 "ms" lin
 param env1.holdend "Hold end" 0 1 1 "" lin
-param env1.hcurve "Hold curve" 0 3 0 "" step linear fast slow s-curve
+param env1.hcurve "Hold curve" 0 4 0 "" step linear fast slow s-curve follow-trigger
 param env1.release "Release" 1 5000 300 "ms" log
 param env1.rcurve "Release curve" 0 3 1 "" step linear fast slow s-curve
 param env2.on "On" 0 1 1 "" step off on
@@ -65,7 +65,7 @@ param env2.acurve "Attack curve" 0 3 0 "" step linear fast slow s-curve
 param env2.peak "Peak" 0 1 1 "" lin
 param env2.hold "Hold" 0 1000 30 "ms" lin
 param env2.holdend "Hold end" 0 1 1 "" lin
-param env2.hcurve "Hold curve" 0 3 0 "" step linear fast slow s-curve
+param env2.hcurve "Hold curve" 0 4 0 "" step linear fast slow s-curve follow-trigger
 param env2.release "Release" 1 5000 300 "ms" log
 param env2.rcurve "Release curve" 0 3 1 "" step linear fast slow s-curve
 chain flinch

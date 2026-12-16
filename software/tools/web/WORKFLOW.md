@@ -157,7 +157,8 @@ is what it was.
 Only the instrument sources read the input. Each envelope has its own level detector, so its window, floor and
 reset can differ from the others' (one shared Hilbert pair does the expensive part once). What it draws once fired
 is its shape; `holdby` says whether the hold lasts its own time (`time`) or as long as the trigger stays on
-(`trigger`: the note sounding, or the pedal held down).
+(`trigger`: the note sounding, or the pedal held down). For a plain on/off, `hcurve follow-trigger`: up to 1, 1 for
+as long as the trigger is on, then the release (`peak`, `hold`, `holdend` and `holdby` grey out).
 
 Where each setting lives:
 

@@ -1579,6 +1579,8 @@ const ONLY_WHEN = [
     why: 'only when Trigger on uses the level' },
   { keys: ['dlevel', 'drearm'], on: 'measure', is: ['delta', 'level-or-delta', 'level-and-delta'],
     why: 'only when Trigger on uses the delta (the change in level over one RMS window)' },
+  { keys: ['peak', 'hold', 'holdend', 'holdby'], on: 'hcurve', is: ['linear', 'fast', 'slow', 's-curve'],
+    why: 'not with Hold curve: follow-trigger (it stays at 1 for as long as the trigger is on)' },
   { keys: ['explevel'], on: 'source', is: ['exp'], why: 'only with Trigger source: exp' },
 ];
 function onlyWhen(p, wrap) {

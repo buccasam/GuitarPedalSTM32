@@ -174,6 +174,39 @@ void HoldBy()
     Check(e.env.Stage() == 3, "holdby trigger: releases when the pedal comes up", "not releasing");
 }
 
+void FollowTrigger()
+{
+    Rig r;  // attack 5, release 300; the settings it ignores set to get in the way
+    r.Set("hcurve", 4);
+    r.Set("peak", 0.5f);
+    r.Set("holdend", 0.2f);
+    r.Set("hold", 500);
+    r.Play(50, -120);
+    r.Play(2000, -20);
+    Check(r.env.Stage() == 2 && r.env.Value() == 1.0f, "follow-trigger: 1 while the note sounds", "not at 1");
+    r.Play(50, -60);
+    Check(r.env.Stage() == 3 && r.env.Value() < 1.0f, "follow-trigger: releases once the note stops", "not releasing");
+    r.Play(400, -120);
+    Check(r.env.Stage() == 0 && r.env.Value() == 0.0f, "follow-trigger: ends at 0", "not idle");
+
+    Rig e;
+    e.Set("hcurve", 4);
+    e.Set("source", 2);
+    e.Set("hold", 0);
+    e.Play(300, -120, 0.9f);
+    Check(e.env.Stage() == 2 && e.env.Value() == 1.0f, "follow-trigger: 1 while the pedal is down", "not at 1");
+    e.Play(2, -120, 0.1f);
+    Check(e.env.Stage() == 3, "follow-trigger: releases at once when the pedal comes up", "not releasing");
+
+    Rig h;  // The same hold without the curve: no hold time of its own, still held by the trigger
+    h.Set("holdby", 1);
+    h.Set("hold", 0);
+    h.Set("holdend", 0.2f);
+    h.Play(50, -120);
+    h.Play(300, -20);
+    Check(h.env.Stage() == 2 && h.env.Value() == 1.0f, "holdby trigger with hold 0: holds at the peak", "not holding");
+}
+
 void WindowAndFloor()
 {
     Rig r;
@@ -226,6 +259,7 @@ int main()
     Delta();
     ExpSource();
     HoldBy();
+    FollowTrigger();
     WindowAndFloor();
     PerEnvelope();
     return failures ? 1 : 0;

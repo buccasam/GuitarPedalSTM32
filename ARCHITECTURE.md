@@ -254,7 +254,8 @@ per-sample levels.
   The Envelope tab shows that line dashed.
 - **Shape** (`attack`, `acurve`, `peak`, `hold`, `holdend`, `hcurve`, `release`, `rcurve`). From wherever the
   output is (so a retrigger doesn't click): rise to `peak` in `attack`, slide to `holdend` over `hold`, then fall
-  from `holdend` to 0 in `release`. Attack, hold and release each have a curve: linear, fast, slow, s-curve. The
+  from `holdend` to 0 in `release`. Attack, hold and release each have a curve: linear, fast, slow, s-curve (and for the
+  hold `follow-trigger`, a plain on/off: at 1 for as long as the trigger is on, then the release). The
   hold curve defaults to linear, the straight slide it always was, so an envelope file without `hcurve` sounds as
   before (and loading a file in the web app puts a setting it doesn't name back to its default).
   Per sample an envelope only compares and counts (about 10 cycles); its curve is worked out once per block.

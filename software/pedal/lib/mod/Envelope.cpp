@@ -12,7 +12,8 @@ const char *const kMeasureLabels[] = {"level", "delta", "level-or-delta", "level
 const char *const kHoldByLabels[] = {"time", "trigger"};
 const char *const kRetrigLabels[] = {"always", "when-idle"};
 const char *const kCurveLabels[] = {"linear", "fast", "slow", "s-curve"};
-enum { kLinear, kFast, kSlow, kSCurve };
+const char *const kHoldCurveLabels[] = {"linear", "fast", "slow", "s-curve", "follow-trigger"};
+enum { kLinear, kFast, kSlow, kSCurve, kFollowTrigger };
 
 constexpr float kExpHysteresis = 0.05f;
 
@@ -39,7 +40,7 @@ const ParamDesc kParams[] = {
     {"peak",     "Peak",                0.0f,    1.0f,    1.0f,   "",   Curve::Linear},
     {"hold",     "Hold",                0.0f,    1000.0f, 30.0f,  "ms", Curve::Linear},
     {"holdend",  "Hold end",            0.0f,    1.0f,    1.0f,   "",   Curve::Linear},
-    {"hcurve",   "Hold curve",          0.0f,    3.0f,    0.0f,   "",   Curve::Stepped, kCurveLabels},
+    {"hcurve",   "Hold curve",          0.0f,    4.0f,    0.0f,   "",   Curve::Stepped, kHoldCurveLabels},
     {"release",  "Release",             1.0f,    5000.0f, 300.0f, "ms", Curve::Log},
     {"rcurve",   "Release curve",       0.0f,    3.0f,    1.0f,   "",   Curve::Stepped, kCurveLabels},
 };
@@ -127,6 +128,11 @@ void Envelope::Update(const float *p, const Context &)
     aCurve_ = (int) lroundf(p[kACurve]);
     hCurve_ = (int) lroundf(p[kHCurve]);
     rCurve_ = (int) lroundf(p[kRCurve]);
+    if (hCurve_ == kFollowTrigger) {  // On at 1 until the trigger goes off, then straight into the release
+        holdByTrigger_ = true;
+        hold_ = 0.0f;
+        peak_ = holdEnd_ = 1.0f;
+    }
 }
 
 void Envelope::Rewindow(const Detector &detector)
@@ -209,8 +215,6 @@ void Envelope::Process(const Detector &detector, float exp, size_t frames)
         } else if (rearm) {
             armed_ = true;
         }
-        // Hold lasts while the trigger is on: the hold doesn't start moving until it goes off
-        if (holdByTrigger_ && stage_ == StageId::Hold && triggerOn_) t_ = 0.0f;
         Tick();
     }
 
@@ -242,6 +246,7 @@ void Envelope::Tick()
     if (stage_ == StageId::Idle) return;
     t_ += 1.0f;
     if (stage_ == StageId::Attack && t_ >= attack_) { stage_ = StageId::Hold; t_ = 0.0f; }
+    if (Held()) { t_ = 0.0f; return; }  // The hold doesn't start moving until the trigger goes off
     if (stage_ == StageId::Hold && t_ >= hold_) { stage_ = StageId::Release; t_ = 0.0f; from_ = holdEnd_; }
     if (stage_ == StageId::Release && t_ >= release_) stage_ = StageId::Idle;
 }
@@ -250,7 +255,9 @@ float Envelope::Current() const
 {
     switch (stage_) {
     case StageId::Attack:  return from_ + (peak_ - from_) * Shape(aCurve_, t_ / attack_);
-    case StageId::Hold:    return hold_ > 0.0f ? peak_ + (holdEnd_ - peak_) * Shape(hCurve_, t_ / hold_) : holdEnd_;
+    case StageId::Hold:
+        if (Held()) return peak_;
+        return hold_ > 0.0f ? peak_ + (holdEnd_ - peak_) * Shape(hCurve_, t_ / hold_) : holdEnd_;
     case StageId::Release: return from_ * (1.0f - Shape(rCurve_, t_ / release_));
     default:               return 0.0f;
     }

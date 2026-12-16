@@ -16,6 +16,8 @@ export const ENV_COLORS = [
 const DB_MIN = -80, DB_MAX = 0;
 
 // The firmware's curves (lib/mod/Envelope.cpp Shape): 0 linear, 1 fast, 2 slow, 3 s-curve
+// (and for the hold only, FOLLOW_TRIGGER: 1 for as long as the trigger is on)
+export const FOLLOW_TRIGGER = 4;
 export function shape(curve, t) {
   if (t <= 0) return 0;
   if (t >= 1) return 1;
@@ -225,6 +227,9 @@ export class EnvScope {
 export function drawCurve(canvas, l, color, active) {
   const { g, w, h } = fitCanvas(canvas);
   g.clearRect(0, 0, w, h);
+  // Follow trigger: at 1 for as long as the trigger is on, drawn dashed at a set width as it has no time of its own
+  const follow = l.hCurve === FOLLOW_TRIGGER;
+  if (follow) l = { ...l, peak: 1, holdEnd: 1, hold: l.attack + l.release };
   const total = l.attack + l.hold + l.release;
   const pad = 4, top = 6, bottom = h - 14;
   const x = (ms) => pad + (ms / total) * (w - 2 * pad);
@@ -237,7 +242,13 @@ export function drawCurve(canvas, l, color, active) {
   g.beginPath();
   const steps = 60;
   for (let i = 0; i <= steps; i++) g[i ? 'lineTo' : 'moveTo'](x((l.attack * i) / steps), y(l.peak * shape(l.aCurve, i / steps)));
-  for (let i = 1; i <= steps; i++) g.lineTo(x(l.attack + (l.hold * i) / steps), y(l.peak + (l.holdEnd - l.peak) * shape(l.hCurve ?? 0, i / steps)));
+  if (follow) {
+    g.stroke();
+    g.setLineDash([5, 4]);
+    g.beginPath(); g.moveTo(x(l.attack), y(1)); g.lineTo(x(l.attack + l.hold), y(1)); g.stroke();
+    g.setLineDash([]);
+    g.beginPath(); g.moveTo(x(l.attack + l.hold), y(1));
+  } else for (let i = 1; i <= steps; i++) g.lineTo(x(l.attack + (l.hold * i) / steps), y(l.peak + (l.holdEnd - l.peak) * shape(l.hCurve ?? 0, i / steps)));
   for (let i = 1; i <= steps; i++) g.lineTo(x(l.attack + l.hold + (l.release * i) / steps), y(l.holdEnd * (1 - shape(l.rCurve, i / steps))));
   g.stroke();
   g.globalAlpha = 1;
@@ -247,7 +258,7 @@ export function drawCurve(canvas, l, color, active) {
   g.textAlign = 'left';
   g.fillText(`A ${ms(l.attack)}`, pad, h - 2);
   g.textAlign = 'center';
-  g.fillText(`H ${ms(l.hold)}`, w / 2, h - 2);
+  g.fillText(follow ? 'H while triggered' : `H ${ms(l.hold)}`, w / 2, h - 2);
   g.textAlign = 'right';
   g.fillText(`R ${ms(l.release)}`, w - pad, h - 2);
 }
