@@ -10,6 +10,10 @@
    "five_band_clip": {
     "bytes": 83304,
     "date": "2026-12-16"
+   },
+   "synth1": {
+    "bytes": 125816,
+    "date": "2026-12-16"
    }
   },
   "bytes": 131072,
@@ -1569,7 +1573,7 @@
    "libm/w_asin": 89,
    "libm/w_fmod": 80,
    "libm/w_sqrt": 72,
-   "pedal/effects/airwindows/AwADT.cpp": 12,
+   "pedal/effects/airwindows/AwADT.cpp": 3711,
    "pedal/effects/airwindows/AwAir3.cpp": 2372,
    "pedal/effects/airwindows/AwBassAmp.cpp": 7020,
    "pedal/effects/airwindows/AwBassDrive.cpp": 5482,
@@ -1715,10 +1719,10 @@
    "pedal/effects/synth/Synth.cpp": 3107,
    "pedal/effects/teensy/TyFreeverb.cpp": 1296,
    "pedal/effects/tremolo/Tremolo.cpp": 1075,
-   "pedal/lib/dsp/Biquad.cpp": 952,
+   "pedal/lib/dsp/Biquad.cpp": 1416,
    "pedal/lib/dsp/DbGain.cpp": 72,
    "pedal/lib/dsp/Fft.cpp": 416,
-   "pedal/lib/dsp/Mixer.cpp": 1615,
+   "pedal/lib/dsp/Mixer.cpp": 1607,
    "pedal/lib/pitch/PitchDetector.cpp": 15425
   },
   "pitch": [
@@ -2482,9 +2486,9 @@
   "Bpf": {
    "pc": 11826987,
    "pcWorst": "slope at max",
-   "pedal": 9833466,
-   "pedalChain": "hwtest",
-   "pedalDate": "2026-12-16",
+   "pedal": 12816433,
+   "pedalChain": "five_band_clip",
+   "pedalDate": "2026-12-15",
    "pedalWorst": "all at max"
   },
   "CdDiodeClipper": {
@@ -2694,17 +2698,17 @@
   "Hpf": {
    "pc": 7736080,
    "pcWorst": "all at max",
-   "pedal": 6390366,
-   "pedalChain": "hwtest",
-   "pedalDate": "2026-12-16",
+   "pedal": 7917866,
+   "pedalChain": "five_band_clip",
+   "pedalDate": "2026-12-15",
    "pedalWorst": "all at max"
   },
   "Lpf": {
    "pc": 7864657,
    "pcWorst": "all at max",
-   "pedal": 6394766,
-   "pedalChain": "hwtest",
-   "pedalDate": "2026-12-16",
+   "pedal": 8060966,
+   "pedalChain": "five_band_clip",
+   "pedalDate": "2026-12-15",
    "pedalWorst": "all at max"
   },
   "MiClouds": {
@@ -2737,7 +2741,11 @@
   },
   "Mixer": {
    "pc": 2016524,
-   "pcWorst": "gainB at max"
+   "pcWorst": "gainB at max",
+   "pedal": 8693033,
+   "pedalChain": "five_band_clip",
+   "pedalDate": "2026-12-15",
+   "pedalWorst": "all at max"
   },
   "NamFull": {
    "pc": 417859740,
@@ -2790,9 +2798,9 @@
   "SoftClip": {
    "pc": 30449296,
    "pcWorst": "level at max",
-   "pedal": 25172000,
-   "pedalChain": "hwtest",
-   "pedalDate": "2026-12-16",
+   "pedal": 27161766,
+   "pedalChain": "five_band_clip",
+   "pedalDate": "2026-12-15",
    "pedalWorst": "all at max"
   },
   "Synth": {
