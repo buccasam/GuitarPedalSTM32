@@ -524,7 +524,7 @@ async function sync() {
   await link.command('watch off', { quiet: true });
   const list = await link.command('list', { quiet: true });
   const dump = await link.command('dump', { quiet: true });
-  if (!list.ok || !dump.ok) { log('could not read the pedal state', 'err'); return; }
+  if (!list.ok || !dump.ok) { log('could not read the pedal state', 'err'); return false; }
   state.reset();
   state.live = true;
   state.loadList(list.lines);
@@ -535,6 +535,7 @@ async function sync() {
   if (link.virtual) savedChainBuilt();
   else session.pedalConnected(state.chain);
   log(`pedal: chain '${state.chain}', ${state.params.length} parameters, ${state.routes.length} routes`, 'info');
+  return true;
 }
 
 // ---- Read from pedal: back to what the pedal has, after too much fiddling ----
@@ -1241,7 +1242,8 @@ function moduleBox(module, params) {
     addRow(on.id, () => { cb.checked = on.value >= 0.5; });
   }
   head.append(h('h3', { textContent: module === 'chain' ? 'All effects' : module,
-    title: module === 'chain' ? 'The whole chain on or off: off, the guitar passes through as it came' : '' }));
+    title: module === 'chain' ? 'Around the whole chain. Guitar → triggers and envelopes measure it → Input gain → the effects, mixed with '
+      + 'the signal before them (Mix: 1 is the effects alone) → Output gain. Off: the guitar passes through as it came, with neither gain' : '' }));
   const cls = moduleClasses.map.get(module);
   if (cls && cls.toLowerCase() !== module.toLowerCase()) head.append(h('span', { className: 'hint module-cls', textContent: cls }));
   if (on) head.append(routeChip(on, head));
@@ -3074,12 +3076,64 @@ async function chooseStartup(name) {
 
 $('chain-save').addEventListener('click', saveChain);
 
+// While a chain goes on the pedal nothing else can be used: another screen would work on a pedal that's restarting.
+// name: the chain, or null when it's over
+let flashingChain = null, flashingSince = 0, flashingTimer = 0;
+function showFlashing(name) {
+  flashingChain = name;
+  $('flashing').hidden = !name;
+  for (const el of document.querySelectorAll('header, main')) el.inert = Boolean(name);
+  clearInterval(flashingTimer);
+  if (!name) return;
+  flashingSince = performance.now();
+  $('flashing-what').textContent = `Putting '${name}' on the pedal`;
+  const base = 'Building and flashing…';
+  const tick = () => flashingStep($('flashing-step').dataset.text);
+  flashingStep(base);
+  flashingTimer = setInterval(tick, 1000);
+}
+function flashingStep(text) {
+  $('flashing-step').dataset.text = text;
+  $('flashing-step').textContent = `${text} ${Math.round((performance.now() - flashingSince) / 1000)} s`;
+}
+
+// The chain just flashed, on every screen (the Preset screen's parameters, routes and start-up preset), before any
+// of them is opened. False: the pedal didn't answer
+async function showFlashedChain(name) {
+  let ok = true;
+  if (link.connected && !link.virtual) {
+    // It's restarting: until it says it runs this chain
+    const until = performance.now() + 15000;
+    for (ok = false; !ok && link.connected && performance.now() < until;) {
+      const r = await link.command('list', { quiet: true, timeout: 1500 });
+      if (r.ok && r.lines.includes(`chain ${name}`)) ok = (await sync()) ?? false;
+      else await new Promise((res) => setTimeout(res, 300));
+    }
+  }
+  if (!link.connected) {  // Not connected here, or lost while flashing: the model
+    ok = true;
+    await selectChain(name, { force: true });
+  }
+  if (!ok || state.chain !== name) return false;
+  const { preset = '', trigger = '' } = session.chain?.name === name ? session.chain.startup : {};
+  if (link.connected && trigger && (session.trigger?.name !== trigger || session.trigger.dirty)) {
+    session.openTrigger({ name: trigger, builtin: lib.isBuiltin('trigger', trigger) });
+  }
+  if (preset) session.openPreset({ name: preset, builtin: lib.isBuiltin('preset', preset, name), madeFor: name });
+  else session.closePreset();
+  await setPresetBaseline();
+  await buildPresets();
+  return true;
+}
+
 async function buildChain(flash) {
   const name = session.chainDirty || isUserChain(editing.name) || !session.chain ? await saveChain() : session.chain.name;
   if (!name) return;
   if (flash && isUserChain(name) && !(await chooseStartup(name))) return;
   const buttons = [$('chain-build'), $('chain-flash')];
   buttons.forEach((b) => { b.disabled = true; });
+  const toPedal = flash && (!hosted || (link.connected && !link.virtual));  // Hosted with no pedal: only a download
+  if (toPedal) showFlashing(name);
   chainMsg(flash ? `building and flashing ${name}…` : `building ${name}…`);
   $('chain-log').textContent = '';
   try {
@@ -3089,7 +3143,7 @@ async function buildChain(flash) {
     if (r.tooBig) chainMsg(r.tooBig, true);
     else if (!r.ok) chainMsg(`${flash && !hosted ? 'flash' : 'build'} failed (${r.seconds} s)`, true);
     else if (flash && hosted && link.connected && !link.virtual) {
-      await serialFlash(name, (text) => chainMsg(`flashing ${name}: ${text}`));
+      await serialFlash(name, (text) => { chainMsg(`flashing ${name}: ${text}`); flashingStep(text); });
       chainMsg(`built and flashed ${name}${size}`);
     } else if (flash && hosted) {
       if (await saveBuild(name)) {
@@ -3099,18 +3153,19 @@ async function buildChain(flash) {
         chainMsg(`built ${name} in ${r.seconds} s${size}: downloading pedal-${name}.hex, ${FLASH_HINT}`);
       }
     } else chainMsg(`${flash ? 'flashed' : 'built'} ${name} in ${r.seconds} s${size}`);
-    if (r.ok && !(flash && hosted && !(link.connected && !link.virtual)) && await saveBuild(name)) {
+    if (r.ok && (toPedal || !flash) && await saveBuild(name)) {
       log(`saved builds/${name}.hex and .bin in ${lib.where}`, 'info');
     }
-    if (r.ok && flash && (!hosted || (link.connected && !link.virtual))) session.chainFlashed();
+    if (r.ok && toPedal) session.chainFlashed();
     else if (r.ok && !flash) session.chainBuilt();
-    if (r.ok && flash && !hosted && link.connected) {
-      log(`flashed '${name}': reading the pedal again`, 'info');
-      await new Promise((res) => setTimeout(res, 2500));
-      await sync();
+    if (r.ok && toPedal) {
+      flashingStep('Flashed. Reading the pedal…');
+      if (!(await showFlashedChain(name))) chainMsg(`flashed ${name}, but the pedal isn't answering: Connect it again`, true);
     }
   } catch (e) {
     chainMsg(e.message, true);
+  } finally {
+    if (toPedal) showFlashing(null);
   }
   buttons.forEach((b) => { b.disabled = false; });
 }
@@ -4259,7 +4314,7 @@ $('vp-start').addEventListener('click', async () => {
 // ---- Leaving the page with unsaved work, or live changes the pedal won't start with ----
 
 window.addEventListener('beforeunload', (e) => {
-  if (!session.unsaved().length && !session.lostAtPowerOff().length) return;
+  if (!flashingChain && !session.unsaved().length && !session.lostAtPowerOff().length) return;
   e.preventDefault();
   e.returnValue = '';
 });

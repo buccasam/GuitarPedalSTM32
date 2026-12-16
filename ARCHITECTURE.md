@@ -131,6 +131,9 @@ Every `Effect` gets two parameters from the base class, so effects don't impleme
 - `<name>.on`: bypass, with a short crossfade. A bypassed effect isn't processed at all, so it costs no CPU.
 - `<name>.mix`: dry/wet
 
+The whole chain has the same, with a gain before and after it: `chain.on`, `chain.input`, `chain.mix`, `chain.output`
+(`ChainFrame` in `Engine.cpp`). The envelopes and the pitch detector read the input before any of it.
+
 Operations without parameters are plain functions in `lib/dsp/Blocks.h`: `Split` (copy one signal into two buffers)
 and `Multiply` (sample-by-sample product, for ring modulation).
 

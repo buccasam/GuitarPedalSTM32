@@ -495,7 +495,14 @@ Each file in [`software/pedal/app/chains/`](software/pedal/app/chains/) is one b
 The sound always goes through the pedal's chip: the bypass relay is switched on at start-up and stays on. Unless a chain
 or preset says otherwise, FS1 turns all the effects on and off (`chain.on`; LED1 is lit while they're on) and FS2 taps the
 tempo (LED2 flashes to it). A preset always loads with the effects on. These are only default routes
-(`kCommonSetup` in `Engine.cpp`, then the chain's `kChainSetup`, where `unroute all` drops the common ones):
+(`kCommonSetup` in `Engine.cpp`, then the chain's `kChainSetup`, where `unroute all` drops the common ones).
+
+Around every chain (**All effects** on the Preset screen): the triggers, envelopes and pitch detector read the guitar as
+it comes in, then `chain.input` (-24..24 dB), then the effects mixed with the signal before them (`chain.mix`, 1: the
+effects alone), then `chain.output` (-24..24 dB). Both gains start at 0 dB. With `chain.on` off the guitar passes through
+as it came, with neither gain.
+
+The chain's routes and parameters live:
 `routes` lists them and `route`/`unroute` change them live. Over the UART console: `list` shows the chain's parameters, `set <id> <value>` changes one, and
 `cpu` shows the audio load. With everything in `playground` on at 48 dB/oct, the load is about 19 % of the budget.
 

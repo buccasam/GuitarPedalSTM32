@@ -60,6 +60,10 @@ Build + flash and Back to it. Disconnecting carries on offline with the chain on
 but won't start with (a preset or triggers other than, or changed from, what was flashed) show **⚠ Reflash to
 keep** in the steps row: Save, then Build + flash.
 
+While a chain is being flashed, a wheel covers the page and no other screen can be opened. Then the page waits for the
+pedal to say it runs the new chain, and shows its parameters, routes and start-up preset on every screen before it lets
+go. A pedal that doesn't answer within 15 s gets a message on the Chain screen.
+
 **⤓ Read from pedal**, on every screen (pedal or virtual pedal connected), goes back to what the pedal has after
 too much fiddling. Every change already reaches the pedal as it's made, so that is what it starts with at power-up:
 Triggers and Preset send `startup triggers` / `startup preset` (firmware: the start-up lines again, the triggers'

@@ -9,6 +9,9 @@ param flinch.duty "Duty" 10 200 100 "%" step
 param flinch.div "Division" 0 5 3 "" step 1/4 1/8 1/8T 1/16 1/16T 1/32
 param flinch.edge "Edge" 0.5 10 3 "ms" log
 param chain.on "All effects" 0 1 1 "" step
+param chain.input "Input gain" -24 24 0 "dB" lin
+param chain.mix "Mix" 0 1 1 "" lin
+param chain.output "Output gain" -24 24 0 "dB" lin
 param led.1 "LED 1" 0 1 0 "" lin
 param led.2 "LED 2" 0 1 0 "" lin
 param lfoA.rate "Rate" 0.02 20 1 "Hz" log
@@ -74,6 +77,9 @@ set flinch.duty 100
 set flinch.div 3
 set flinch.edge 3
 set chain.on 1
+set chain.input 0
+set chain.mix 1
+set chain.output 0
 set led.1 0
 set led.2 0
 set lfoA.rate 1
