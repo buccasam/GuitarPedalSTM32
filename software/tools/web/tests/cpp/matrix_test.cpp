@@ -125,10 +125,30 @@ void SweepEnds()
     Near(n.Pos(kFreq), n.reg.BasePos(kFreq), "an end without a sweep does nothing");
 }
 
+void TurnedInThePage()
+{
+    Rig r;
+    r.m.AddRoute(ModSource::Env1, kFreq, 1.0f, RouteMode::Range, 0.4f, 0.6f);
+    r.m.AddRoute(ModSource::Knob5, kFreq, 1.0f, RouteMode::Range, 0.1f, 0.5f, RoutePart::Lo);
+    r.m.SetEnv(0, 0.0f);
+    r.m.SetSource(ModSource::Knob5, 1.0f);
+    r.m.TurnSource(ModSource::Knob5, 0.25f);
+    for (int i = 0; i < 1000; i++) r.m.SetSource(ModSource::Knob5, i % 2 ? 1.0f : 0.996f);  // The real one, still
+    Near(r.Pos(kFreq), 0.2f, "turned in the page: stays, though the real knob is elsewhere");
+    r.m.TurnSource(ModSource::Knob5, 0.0f);
+    r.m.SetSource(ModSource::Knob5, 1.0f);
+    Near(r.Pos(kFreq), 0.1f, "turned again");
+    r.m.SetSource(ModSource::Knob5, 0.9f);
+    Near(r.Pos(kFreq), 0.46f, "until the real knob moves");
+    r.m.SetSource(ModSource::Knob5, 0.5f);
+    Near(r.Pos(kFreq), 0.3f, "which then has it");
+}
+
 }  // namespace
 
 int main()
 {
+    TurnedInThePage();
     OneKnobTwoParams();
     SweepEnds();
     return failures ? 1 : 0;

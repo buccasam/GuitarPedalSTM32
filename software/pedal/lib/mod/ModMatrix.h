@@ -92,6 +92,9 @@ public:
 
     // ---- Sources (main loop) ----
     void  SetSource(ModSource s, float value);  // Raw reading; footswitches 0/1
+    // A control turned from somewhere else (the web page's picture of the pedal). A knob or the expression pedal stays
+    // there until the real one is moved
+    void  TurnSource(ModSource s, float value);
     float SourceValue(ModSource s) const { return out_[(int) s]; }
     const volatile float *Sources() const { return out_; }  // Every source's value, by ModSource
     void  SetLatch(ModSource fs, bool latch);   // Footswitch momentary (false) or latching (true)
@@ -174,6 +177,8 @@ private:
     static constexpr int kSources = (int) ModSource::Count;
     float         raw_[kSources] = {};
     volatile float out_[kSources] = {};
+    float         real_[kSources] = {};    // Knobs and expression: the real one's last reading
+    bool          turned_[kSources] = {};  // Turned from elsewhere since the real one last moved
     float         heldAt_[kSources] = {};  // Knobs: where it was when a value it drives was last set some other way
     bool          latch_[kSources] = {};
     bool          rising_[kSources] = {};  // Press not yet handled by ControlUpdate

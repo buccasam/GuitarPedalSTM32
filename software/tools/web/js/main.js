@@ -904,7 +904,7 @@ function knobValue(r) {
   return splitDest(r.dest).part === 'width' ? `${Math.round(v * 100)}%` : display(p, v);
 }
 
-// No pedal to turn it: a knob turned in the picture sets every parameter it drives, each between its own ends, and
+// Not the virtual pedal's: a knob turned in the picture sets every parameter it drives, each between its own ends, and
 // moves what it sweeps
 function turnKnob(src, pos) {
   state.sources[src] = pos;
@@ -912,8 +912,11 @@ function turnKnob(src, pos) {
     const p = state.byId.get(r.dest);
     setParam(p.id, fromPos(p, controlPos(p, r, pos)));
   }
-  if (!link.connected && state.routesFrom(src).some((r) => r.mode === 'range')) {
+  if (state.routesFrom(src).some((r) => r.mode === 'range')) {
+    // The pedal holds it there until its real knob is moved
+    hwTouched.set(src, performance.now());
     mirror(`source ${src} ${fmt(pos)}`);
+    queueCommand('source ' + src, `source ${src} ${fmt(pos)}`);
   }
   refreshPedal();
   showLfos();

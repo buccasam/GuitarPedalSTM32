@@ -17,6 +17,7 @@ const char *const kPartNames[] = {"", "lo", "hi", "centre", "width"};
 
 constexpr float kTakeoverWindow = 0.02f;  // A knob within 2% of the value takes over
 constexpr float kJoinMove = 0.02f;  // A knob turned this far brings along the other parameters it drives
+constexpr float kRealMove = 0.02f;  // The real knob moved this far takes over from one turned in the page
 constexpr float kHysteresis = 0.005f;  // Ignore knob changes smaller than this (ADC noise is about +-0.004 after smoothing)
 
 }  // namespace
@@ -31,6 +32,13 @@ void ModMatrix::Init(ParamRegistry *registry)
 void ModMatrix::SetSource(ModSource s, float value)
 {
     int i = (int) s;
+    if (s <= ModSource::Exp) {
+        if (turned_[i]) {
+            if (fabsf(value - real_[i]) <= kRealMove) return;  // real_ stays where it was when the other was turned
+            turned_[i] = false;
+        }
+        real_[i] = value;
+    }
     if (s == ModSource::Exp) {
         float range = expToe_ - expHeel_;
         value = range != 0.0f ? (value - expHeel_) / range : 0.0f;
@@ -49,6 +57,20 @@ void ModMatrix::SetSource(ModSource s, float value)
     // ADC noise would have a filter work out its coefficients again every block
     if (s <= ModSource::Exp && fabsf(value - out_[i]) <= kHysteresis && value > 0.0f && value < 1.0f) return;
     out_[i] = value;
+}
+
+void ModMatrix::TurnSource(ModSource s, float value)
+{
+    int i = (int) s;
+    if (s > ModSource::Exp) {
+        SetSource(s, value);
+        return;
+    }
+    float real = real_[i];
+    turned_[i] = false;
+    SetSource(s, value);
+    real_[i] = real;
+    turned_[i] = true;
 }
 
 void ModMatrix::SetLatch(ModSource fs, bool latch)

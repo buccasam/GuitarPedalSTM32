@@ -404,7 +404,7 @@ bool Commands_Run(const char *line, CommandOutput out)
         float v;
         if (!ModMatrix::ParseSource(w[1], &s)) return Fail("unknown source '%s'", w[1]);
         if (!ParseNumber(w[2], &v)) return Fail("bad value '%s'", w[2]);
-        matrix.SetSource(s, v);  // Like a hand on the control: knob routes still use soft takeover
+        matrix.TurnSource(s, v);  // Like a hand on the control: knob routes still use soft takeover
     } else if (strcasecmp(cmd, "sources") == 0 && n == 1) {
         Sources();
     } else if (strcasecmp(cmd, "range") == 0 && n == 4) {
