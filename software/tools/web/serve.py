@@ -1589,10 +1589,10 @@ def main():
     server = ThreadingHTTPServer((args.bind, args.port), Handler)
     server.daemon_threads = True
     if HOSTED:
-        print('Pedal web app, hosted: http://%s:%d  (put a reverse proxy with HTTPS and logins in front)' % (args.bind, args.port))
+        print('Denistone Pedal Creator, hosted: http://%s:%d  (put a reverse proxy with HTTPS and logins in front)' % (args.bind, args.port))
         print('Workspaces: %s' % WORKSPACES)
     else:
-        print('Pedal web app: http://localhost:%d  (Chrome or Edge, for Web Serial)' % args.port)
+        print('Denistone Pedal Creator: http://localhost:%d  (Chrome or Edge, for Web Serial)' % args.port)
     print('Samples: %s' % (', '.join(sample_dirs) or 'none (use --samples DIR)'))
     try:
         server.serve_forever()

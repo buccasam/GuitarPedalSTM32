@@ -1,6 +1,6 @@
 # Web app workflow: modes, files and what goes where
 
-How the web app is organised for the people using it: what they choose, in what order, what each file holds,
+How Denistone Pedal Creator, the web app, is organised for the people using it: what they choose, in what order, what each file holds,
 what changes live and what needs Build + flash, and how the page keeps them from losing work. This is the design
 the UI is being changed towards; where the app works differently today, [From today's app](#from-todays-app)
 says what changes.
