@@ -154,6 +154,7 @@ class Audio:
     """Plays notes through the pedal and compares what comes back with the PC's version of the same effect"""
 
     def __init__(self, device, channel, patience, mods):
+        os.makedirs(BUILD, exist_ok=True)
         self.device, self.channel, self.patience = device, str(channel), patience
         self.index = {m['cls']: 'm%d' % i for i, m in enumerate(mods)}
         bench.list_modules(mods)  # Builds the PC's version of them all

@@ -2,13 +2,13 @@
  "clockHz": 280000000.0,
  "flash": {
   "base": {
-   "bytes": 99612,
+   "bytes": 77380,
    "chain": "five_band_clip",
    "date": "2026-12-16"
   },
   "builds": {
    "five_band_clip": {
-    "bytes": 105536,
+    "bytes": 83304,
     "date": "2026-12-16"
    }
   },
@@ -1769,7 +1769,11 @@
   },
   "AwBigAmp": {
    "pc": 501567980,
-   "pcWorst": "tone at min"
+   "pcWorst": "tone at min",
+   "pedal": 537505833,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "output at max"
   },
   "AwBitGlitter": {
    "pc": 680985028,
@@ -1937,7 +1941,11 @@
   },
   "AwFireAmp": {
    "pc": 341900437,
-   "pcWorst": "at its defaults"
+   "pcWorst": "at its defaults",
+   "pedal": 504818366,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
   },
   "AwFlutter2": {
    "pc": 64080884,
@@ -1981,7 +1989,11 @@
   },
   "AwGrindAmp": {
    "pc": 9417736333,
-   "pcWorst": "gain at min"
+   "pcWorst": "gain at min",
+   "pedal": 570540833,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "gain at min"
   },
   "AwGringer": {
    "pc": 62589385,
@@ -2065,15 +2077,27 @@
   },
   "AwKPlateA": {
    "pc": 200420182,
-   "pcWorst": "lowcut at max"
+   "pcWorst": "lowcut at max",
+   "pedal": 351205500,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "wetness at max"
   },
   "AwLeadAmp": {
    "pc": 410095802,
-   "pcWorst": "gain at min"
+   "pcWorst": "gain at min",
+   "pedal": 583351000,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "gain at max"
   },
   "AwLilAmp": {
    "pc": 473561657,
-   "pcWorst": "gain at min"
+   "pcWorst": "gain at min",
+   "pedal": 439135133,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "drywet at min"
   },
   "AwLogical4": {
    "pc": 308446714,
@@ -2101,7 +2125,11 @@
   },
   "AwMidAmp": {
    "pc": 460663191,
-   "pcWorst": "gain at min"
+   "pcWorst": "gain at min",
+   "pedal": 506613833,
+   "pedalChain": "hwtest",
+   "pedalDate": "2026-12-16",
+   "pedalWorst": "all at max"
   },
   "AwMojo": {
    "pc": 93527275,

@@ -1,4 +1,4 @@
-# Command-line build for the STM32H7B0 guitar pedal (mirrors the CubeIDE Debug config).
+# Command-line build for the STM32H7B0 guitar pedal (as the CubeIDE Debug config, with the drivers built small).
 #   make            build build/pedal.elf/.hex/.bin
 #   make BENCH=1    also build in "bench pitch" (app/Bench.h): measures what the pitch detector costs on this
 #                   chip. It adds ~34 KB, about a quarter of the 128 KB flash, so it's off by default.
@@ -58,7 +58,8 @@ INCS := -ICore/Inc -IDrivers/STM32H7xx_HAL_Driver/Inc -IDrivers/STM32H7xx_HAL_Dr
         -I$(PEDAL) -I$(DAISYSP) -I$(DAISYSP)/Utility -I$(UTIL) -isystem $(DEPS) -isystem $(DEPS)/mutable
 COMMON := $(MCU) $(DEFS) $(INCS) -g3 -ffunction-sections -fdata-sections -Wall -MMD -MP --specs=nano.specs
 
-CFLAGS   := $(COMMON) -std=gnu11 -O0
+# The drivers (C) are built small: -O0 takes 22 KB more of the 128 KB flash. To step through them, put -O0 back
+CFLAGS   := $(COMMON) -std=gnu11 -Os
 CXXFLAGS := $(COMMON) -std=gnu++20 -O3 -fno-exceptions -fno-rtti -fno-use-cxa-atexit
 # The linker script: tools/bench gives one with more flash, to size a firmware of every module (too big to fit)
 LDSCRIPT ?= STM32H7B0VBTX_FLASH.ld
@@ -78,8 +79,10 @@ all: $(OUT)/$(TARGET).elf $(OUT)/$(TARGET).hex $(OUT)/$(TARGET).bin
 $(CHAIN_OBJ): $(CHAIN_DIR)/$(CHAIN).cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(ENV_OBJS): $(OUT)/envelopes/%.o: $(ENV_DIR)/% ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 
-# C under pedal/ is an effect's audio code: for speed, as the C++ (the drivers are built -O0)
+# C under pedal/ is an effect's audio code: for speed, as the C++ (the drivers are built small)
 $(BUILD)/_up/pedal/%: CFLAGS := $(COMMON) -std=gnu11 -O3
+# Built again when the flags here change
+$(call obj,$(C_SRCS)): Makefile
 $(BUILD)/_up/%.c.o: ../%.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
 $(BUILD)/_up/%.cpp.o: ../%.cpp ; @mkdir -p $(@D); $(CXX) $(CXXFLAGS) -c $< -o $@
 $(BUILD)/%.c.o: %.c ; @mkdir -p $(@D); $(CC) $(CFLAGS) -c $< -o $@
