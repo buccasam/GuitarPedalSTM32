@@ -80,31 +80,158 @@ the isolators' supply ranges.
 - **Finding the pedal:** the page looks for ST's USB vendor ID (0x0483). It needs the new bridge's.
 - **Entering the bootloader:** `platform/Bootloader.cpp` jumps to the STM32's bootloader address, which will differ.
 
+### Audio path: inputs, outputs, mono/stereo, dry/wet, mute and bypass
+
+Two inputs and two outputs, analog dry plus digital wet on each side, and one set of rules for mute and bypass. The pedal still works
+as a plain mono pedal. v3.2 builds the left half of this (one channel, see v3.2 below), so it can be proven on a mono board first.
+
+**Why stereo.** Wide modulation, ping-pong delays and stereo reverb need two outputs. Two inputs allow a stereo source (a keyboard, the
+end of a stereo board) or two mono instruments, for example guitar on L and bass or vocals on R. Each can have its own effects, or one
+can drive the other's (its envelope sweeping a filter on the other: sidechain).
+
+**Why analog dry.** At the moment the guitar only reaches the codec while the bypass relay is on, so an effect can't hear what was
+played before it is engaged, and switching the relay costs a few ms plus a click mute. (`fx/flinch` works around this by keeping the
+relay on and passing dry through the codec, which adds about 1 ms and an A/D/A conversion.) With an always-on buffer the codec always
+hears the instrument, and the dry signal has no latency or conversion.
+
+**Most of the digital path is stereo already.** The CS4270 is a stereo codec, and the SAI DMA already carries both channels. The
+firmware reads only the left input and sends silence to the right output (`platform/AudioIO.cpp`). The reverb already computes L and
+R and averages them to mono.
+
+#### Signal path (one channel; L and R are the same)
+
+```
+                  ┌── dry (analog) ──────── [dry mute] ──┐
+IN ─[K1]─ buffer ─┤                                      ├─ summing op-amp ─[K1]─ OUT
+                  └── codec ADC ─ MCU ─ codec DAC ─ wet ─┘
+   K1 de-energised (pedal off): IN wired straight to OUT
+```
+
+- **Input buffer, always on:** about 1 MΩ (op-amp or JFET), so either input takes a guitar or bass. An instrument/line switch per
+  input would suit keyboards and synths too. It feeds the codec ADC and the analog dry path.
+- **Dry mute:** an analog switch IC per channel, driven by an MCU GPIO, not a relay: it switches in microseconds with no contact
+  bounce. Candidates: TS5A3159, DG419, MAX4544. Soften the edge with an RC on the control line or a series resistor. A JFET mute with
+  an RC ramp, or a VCA or digital pot for a real dry/wet crossfade, are the alternatives.
+- **Summing op-amp:** an inverting mixer adds dry and the DAC's wet.
+- **Wet mute:** none in hardware. The firmware writes zeros to the DAC.
+- **Bypass relay:** only a power-off fail-safe (see the table below). It switches both the input and the output of each channel, so
+  an unpowered buffer never loads the instrument: 2 poles per channel, 4 in all. K1 (HFD4/5-SR) is 2-pole and serves one channel
+  today, so fit two of them or one 4-pole relay. **It must drop back to bypass when power goes**: a non-latching relay does this by
+  itself; a latching one needs a reserve capacitor to pulse it back. Check which kind HFD4/5-SR is before keeping it.
+
+#### Jacks
+
+- **Switched jacks with a GPIO on each switch,** so the pedal knows what is plugged in. Only IN R and OUT R need detecting: IN L and
+  OUT L are always assumed.
+- **IN R is normalled to the L buffer's output.** With no plug in IN R, its switch feeds the R buffer from L, so both ADC channels and
+  both dry paths carry the guitar. Mono in, stereo out then works without any digital copying, and the dry is still analog on both
+  sides.
+- **OUT L is also the mono output.** With no plug in OUT R, the firmware puts the whole mix on L.
+
+#### Modes, chosen from the jacks
+
+| IN R | OUT R | Mode | Dry | Wet |
+|---|---|---|---|---|
+| empty | empty | Mono in, mono out (as today) | L analog; R muted | Chain's L (or mono sum) on DAC L |
+| empty | plugged | Mono in, stereo out (the usual: mono drive and filters, then stereo modulation, delay and reverb) | Both sides analog (R via the normal) | Chain's L and R |
+| plugged | plugged | Stereo in and out, or dual mono (two separate paths): the chain decides | Each side analog | Chain's L and R |
+| plugged | empty | Stereo in, mono out, or two instruments into one amp | Both analog dry muted; dry R can't reach OUT L, so dry goes through the codec (about 1 ms) | Dry and wet of both sides summed on DAC L |
+
+- **Mono-safe sum.** Wide stereo chorus can thin out or cancel when L and R are added, so wherever the output is summed to mono the
+  chain needs a mono-safe setting (narrower width, or L only).
+- A chain can override what the jacks imply (for example: keep R as a separate path even with OUT R empty, if R is a sidechain only).
+
+#### Mute and bypass states (per channel)
+
+| State | Relay | Dry mute | Wet (firmware) |
+|---|---|---|---|
+| Effect on | energised | open or muted, per the mode above, and per the chain (a 100% wet effect mutes dry) | chain output |
+| Bypass (footswitch off) | energised | open | zeros, or trails: delay and reverb tails ring out with their input cut |
+| Kill / tuner mute | energised | muted | zeros (the tuner still reads the input) |
+| Starting up, or firmware fault | de-energised | n/a | n/a |
+| Power off | de-energised | n/a | n/a |
+
+Bypass is buffered, not true bypass: the relay stays energised while powered, so the codec keeps hearing the instrument and effects
+re-engage without a gap. At startup the firmware sets the dry mutes and starts the codec before energising the relays, so the change
+from hard-wired to buffered is a single step. A watchdog reset drops the relays back to hard-wired.
+
+#### Layout and parts
+
+- **Keep the two channels apart:** matched paths, and the same care with noise for both. Crosstalk between two instruments in dual
+  mono is audible.
+- **Codec:** keep a stereo codec at least as good as the CS4270.
+
+#### Open questions
+
+- Which switch IC (or JFET, VCA, digital pot) to use for the dry mutes.
+- Wet lags dry by about 1 ms, so any time both are audible (crossfades, dry/wet mix effects) there is slight comb filtering.
+- Stereo in, mono out takes its dry through the codec. The alternative is a third analog switch that adds dry R into the L sum, which
+  keeps it analog at the cost of one more switch and GPIO.
+- Whether HFD4/5-SR is latching (see the bypass relay above).
+
+#### CPU and memory
+
+Effects don't need stereo versions. A mono effect runs once on one path, or as two copies for both paths (twice its CPU and RAM).
+Only naturally stereo effects (chorus, delay, reverb, auto-pan) get stereo versions with 2 inputs and 2 outputs, which cost little
+more than mono. A mono front end and a stereo back end is cheap; everything doubled is not.
+
+Delay memory doubles in stereo. Today one copy of Tape Delay, Multi-Tap or Granular Delay reserves 512 KB (2.7 s of floats), and the
+Looper 750 KB (8 s at 16 bits). One stereo long delay is 1 MB and a stereo looper 1.5 MB, which is more than the GD32H7's internal
+SRAM (about 1 MB; check the exact part). See Memory below.
+
+#### Firmware and web app impact
+
+- **Audio I/O and engine:** pass L and R through. The module interface (`Process(float *buf)`) stays the same.
+- **Jacks, mutes and relays:** read the IN R and OUT R detect GPIOs, pick the mode, drive two dry mutes and the relays, and follow the
+  startup order above. Debounce jack changes and mute briefly while switching modes.
+- **Chain editor and generator:** L and R ports on the input and output nodes, a stereo effect node with 2 inputs and 2 outputs, and
+  linked copies (two copies sharing one set of settings, for a stereo filter or compressor). This is the largest piece. Existing
+  mono chains stay valid: the input feeds the path, and the output is copied to both sides.
+- **Envelopes and pitch detection:** a setting for which input they hear (L, R or both). Pitch detection on both inputs costs
+  twice the detector (about 15 KB flash, plus its CPU).
+- **PC tools:** the render tool reads and writes stereo WAV (it mixes down to mono today); the virtual pedal takes a second input
+  channel (it can already output 1 or 2 channels).
+- **Web app:** stereo playback and Before/After, a mode indicator (which jacks are in), and the CPU and flash figures count each copy.
+- **Presets and routes:** no change; parameters stay named per module.
+
+### Memory: external PSRAM and flash (both fitted, exact parts TBD)
+
+The GD32H7 has far more internal flash than today's 128 KB, so code fits on the chip, stereo included: each effect is a few KB. RAM
+runs out first, and stereo makes it worse. Saved content (several chains, presets, samples, loops) needs somewhere to live that
+survives power-off. One chip can't do both well: PSRAM forgets everything at power-off, and flash is slow to write and wears out.
+Both are cheap, so fit both.
+
+**PSRAM: 8 MB, quad SPI, SOP-8, 3.3 V,** on its own OctoSPI port.
+- Candidates, all with the same pinout (1 CE#, 2 SIO1, 3 SIO2, 4 VSS, 5 SIO0, 6 SCLK, 7 SIO3, 8 VDD): APS6404L-3SQR (AP Memory),
+  LY68L6400SLIT (Lyontek), ESP-PSRAM64H (Espressif), IPS6404LSQ (IPUS), VTI7064MSME (Vilsion; check it has quad mode).
+- Holds the long buffers: delays, the looper, granular delay, freezes. These read only a few samples per output sample, so the
+  external RAM's latency is fine. Keep short buffers that are read many times per sample in internal RAM: chorus, flanger, reverb,
+  and the pitch detector's working memory.
+- 8 MB holds about 43 s of stereo 16-bit audio at 48 kHz: long stereo loops, and several long delays at once.
+- Move one block per audio block by DMA (CS# low for at most about 8 µs, which PSRAM refresh requires).
+
+**Flash: 16 MB quad SPI NOR, SOIC-8 (208 mil) or WSON-8,** on the other OctoSPI port.
+- Candidates: W25Q128JV (Winbond), GD25Q128 (GigaDevice). Both come in larger sizes on the same footprint.
+- **Saving several chains.** Chains are compiled code, so this needs a firmware decision: either compile several chains into one
+  image in the GD32H7's internal flash and choose between them at runtime (simplest), or keep chain images in the external flash and
+  copy the chosen one into internal flash or RAM to run. The external flash is useful either way.
+- **Also holds:** presets for each chain, samples, impulse responses for cabinets, wavetables, saved loops, and a firmware update
+  staged before it is applied.
+
+**Wiring (both chips):** traces under about 3 cm, on the digital side of the board away from the codec; 22 to 33 Ω in series with
+the clock; 10 kΩ pull-up on CS#; 100 nF plus 1 µF decoupling at each chip.
+
+**Confirm before drawing:** the GD32H7 part's internal SRAM and flash sizes; that it has two OctoSPI ports and which pins are free
+alongside the codec's SAI and the serial port; whether its OctoSPI can map PSRAM into memory for writes as well as reads (or whether
+buffers need copying in blocks); and whether it can limit how long CS# stays low.
+
 ## v3.2 (planned)
 
 ### Analog dry + digital wet, summed at the output
 
-At the moment the guitar only reaches the codec while the bypass relay is on. An effect therefore can't hear what was played
-before it is engaged, and switching the relay costs a few ms plus a click mute. The `fx/flinch` firmware works around
-this by keeping the relay on and passing the dry signal through the codec, which adds roughly 1 ms of latency and an A/D/A conversion.
-
-```
-            ┌──────────── dry (analog) ── [mute switch] ──┐
-in ─ buffer ┤                                             ├─ summing op-amp ─ out
-            └─ codec ADC ─ MCU ─ codec DAC ── wet ────────┘
-```
-
-- **Always-on input buffer:** high impedance (about 1 MΩ, op-amp or JFET). It feeds both the codec and an analog dry path,
-  so the codec always hears the guitar and the dry signal has no latency or conversion.
-- **Output summing op-amp:** an inverting mixer adds dry and the DAC's wet signal.
-- **Dry mute:** an analog switch IC driven by an MCU GPIO, not the relay. It switches in microseconds and has no contact bounce.
-  Candidates: TS5A3159, DG419, MAX4544. Soften the edge with an RC on the control line or a series resistor. A JFET mute with
-  an RC ramp, or a VCA or digital pot for a real dry/wet crossfade, are the alternatives.
-- **Bypass relay (K1):** kept only as a power-off fail-safe that hard-wires in to out when the pedal is unpowered.
-
-Open questions:
-- Which switch IC (or JFET, VCA, digital pot) to use for the dry mute.
-- Wet lags dry by about 1 ms, so any time both are audible (crossfades, dry/wet mix effects) there is slight comb filtering.
+Build the left (mono) half of v4.0's audio path: always-on input buffer, analog dry path with a dry mute, summing op-amp, and K1 kept
+only as the power-off fail-safe. The design, mute and bypass states, and open questions are under v4.0's "Audio path" above, so
+there is one description for both boards. v3.2 has no IN R or OUT R, so it always runs in "mono in, mono out".
 
 ### Other candidates
 
